@@ -1,4 +1,4 @@
-const pdfParse = require('pdf-parse');
+const { PDFParse } = require('pdf-parse');
 
 const timestampRegex = /(\d{4}-\d{2}-\d{2})(\d{2}:\d{2}:\d{2})\s*-06:00/;
 const personIdRegex = /^\d+$/;
@@ -69,8 +69,13 @@ function parseChecadorPdfText(text) {
 }
 
 async function parseChecadorPdfBuffer(buffer) {
-  const parsed = await pdfParse(buffer);
-  return parseChecadorPdfText(parsed.text || '');
+  const parser = new PDFParse({ data: buffer });
+  try {
+    const parsed = await parser.getText();
+    return parseChecadorPdfText(parsed?.text || '');
+  } finally {
+    await parser.destroy().catch(() => undefined);
+  }
 }
 
 module.exports = { parseChecadorPdfBuffer, parseChecadorPdfText };
