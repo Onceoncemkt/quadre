@@ -31,7 +31,7 @@ async function publicRequest<T>(method: string, path: string, body?: unknown): P
   return json as T
 }
 
-export type TableShape = 'CUADRADA' | 'REDONDA' | 'RECTANGULAR'
+export type TableShape = 'CUADRADA' | 'REDONDA' | 'RECTANGULAR' | 'RECTANGULAR_VERTICAL'
 export type OrderStatus = 'ABIERTA' | 'PIDIO_CUENTA' | 'PAGADA' | 'CANCELADA'
 export type ItemStatus = 'CAPTURADO' | 'ENVIADO' | 'LISTO' | 'ENTREGADO' | 'CANCELADO'
 export type PayMethod = 'EFECTIVO' | 'TARJETA' | 'TRANSFERENCIA' | 'APP' | 'OTRO'

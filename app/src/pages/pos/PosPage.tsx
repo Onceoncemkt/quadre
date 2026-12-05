@@ -23,7 +23,7 @@ import './pos.css'
 const MAP_W = 1000
 const MAP_H = 600
 const managerRoles = ['OWNER', 'ADMIN', 'MANAGER']
-const shapeLabels: Record<TableShape, string> = { CUADRADA: 'Cuadrada', REDONDA: 'Redonda', RECTANGULAR: 'Rectangular' }
+const shapeLabels: Record<TableShape, string> = { CUADRADA: 'Cuadrada', REDONDA: 'Redonda', RECTANGULAR: 'Rectangular horizontal', RECTANGULAR_VERTICAL: 'Rectangular vertical' }
 const payMethodLabels: Array<{ value: PayMethod; label: string }> = [
   { value: 'EFECTIVO', label: 'Efectivo' },
   { value: 'TARJETA', label: 'Tarjeta' },
@@ -856,7 +856,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                     <button
                       key={table.id}
                       type="button"
-                      className={`pos-table is-${state} is-${table.shape.toLowerCase()}${table.id === selectedTableId ? ' is-selected' : ''}`}
+                      className={`pos-table is-${state} is-${table.shape.toLowerCase().replace('_', '-')}${table.id === selectedTableId ? ' is-selected' : ''}`}
                       style={{ left: `${(point.x / MAP_W) * 100}%`, top: `${(point.y / MAP_H) * 100}%` }}
                       onClick={() => {
                         if (editMode) return

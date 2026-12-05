@@ -20,7 +20,7 @@ const id = z.string().trim().min(1);
 const areaSchema = z.object({ name: z.string().trim().min(1), sortOrder: z.coerce.number().int().optional() });
 const tableSchema = z.object({
   name: z.string().trim().min(1),
-  shape: z.enum(['CUADRADA', 'REDONDA', 'RECTANGULAR']).optional(),
+  shape: z.enum(['CUADRADA', 'REDONDA', 'RECTANGULAR', 'RECTANGULAR_VERTICAL']).optional(),
   posX: z.coerce.number().int().min(0).max(1000).optional(),
   posY: z.coerce.number().int().min(0).max(600).optional(),
   seats: z.coerce.number().int().min(1).max(99).optional(),
@@ -31,7 +31,7 @@ const tablePatchSchema = z
   .object({
     name: z.string().trim().min(1).optional(),
     seats: z.coerce.number().int().min(1).max(99).optional(),
-    shape: z.enum(['CUADRADA', 'REDONDA', 'RECTANGULAR']).optional(),
+    shape: z.enum(['CUADRADA', 'REDONDA', 'RECTANGULAR', 'RECTANGULAR_VERTICAL']).optional(),
     active: z.boolean().optional(),
   })
   .refine((data) => Object.keys(data).length > 0, { message: 'Debes enviar al menos un campo' });

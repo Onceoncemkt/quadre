@@ -97,6 +97,8 @@ async function main() {
     const table = await call('POST', `/pos/areas/${area.json.area?.id}/tables`, { name: 'Mesa 1', seats: 4 });
     check('crear mesa', table.status === 201, why(table));
     const tableId0 = table.json.table?.id;
+    const upright = await call('PATCH', `/pos/tables/${tableId0}`, { shape: 'RECTANGULAR_VERTICAL' });
+    check('poner una mesa rectangular en vertical', upright.status === 200 && upright.json.table?.shape === 'RECTANGULAR_VERTICAL', why(upright));
     const shaped = await call('PATCH', `/pos/tables/${tableId0}`, { shape: 'REDONDA' });
     check('cambiar la forma de la mesa', shaped.status === 200 && shaped.json.table?.shape === 'REDONDA', why(shaped));
     const layout = await call('PUT', `/pos/areas/${area.json.area?.id}/layout`, {
