@@ -97,6 +97,8 @@ async function main() {
     const table = await call('POST', `/pos/areas/${area.json.area?.id}/tables`, { name: 'Mesa 1', seats: 4 });
     check('crear mesa', table.status === 201, why(table));
     const tableId0 = table.json.table?.id;
+    const upright = await call('PATCH', `/pos/tables/${tableId0}`, { shape: 'RECTANGULAR_VERTICAL' });
+    check('poner una mesa rectangular en vertical', upright.status === 200 && upright.json.table?.shape === 'RECTANGULAR_VERTICAL', why(upright));
     const shaped = await call('PATCH', `/pos/tables/${tableId0}`, { shape: 'REDONDA' });
     check('cambiar la forma de la mesa', shaped.status === 200 && shaped.json.table?.shape === 'REDONDA', why(shaped));
     const layout = await call('PUT', `/pos/areas/${area.json.area?.id}/layout`, {
@@ -145,6 +147,15 @@ async function main() {
     check('dar de alta mesero y gerente con PIN', waiter.status === 201 && boss.status === 201 && waiter.json.staff?.hasPin === true, why(waiter));
     const samePin = await call('POST', `/businesses/${business.id}/pos/staff`, { name: 'Otro', pin: '1234' });
     check('no dejar repetir un PIN', samePin.status === 409, why(samePin));
+    const temp = await call('POST', `/businesses/${business.id}/pos/staff`, { name: 'De paso', pin: '5555' });
+    const gone = await call('DELETE', `/businesses/${business.id}/pos/staff/${temp.json.staff?.id}`);
+    const afterGone = await call('GET', `/businesses/${business.id}/pos/staff`);
+    const gonePin = await call('POST', `/locations/${location.id}/pos/staff/login`, { pin: '5555' });
+    check(
+      'eliminar a alguien del equipo lo quita de la lista y su PIN deja de servir',
+      gone.status === 200 && !afterGone.json.staff?.some((member) => member.name === 'De paso') && gonePin.status === 401,
+      why(gone),
+    );
     const wrongPin = await call('POST', `/locations/${location.id}/pos/staff/login`, { pin: '0000' });
     check('rechazar un PIN incorrecto', wrongPin.status === 401, why(wrongPin));
     const waiterLogin = await call('POST', `/locations/${location.id}/pos/staff/login`, { pin: '1234' });
@@ -274,6 +285,17 @@ async function main() {
     const linkSales = await call('GET', `/locations/${location.id}/pos/sales`, undefined, pass);
     const linkConfig = await call('POST', `/businesses/${business.id}/menu/categories`, { name: 'Intrusa' }, pass);
     check('pero no ve ventas ni cambia el menú', linkSales.status === 403 && linkConfig.status === 403, why(linkSales));
+    const bossLink = await call('POST', `/pos/terminal/${code}/login`, { pin: '9999' }, null);
+    const bossPass = bossLink.json.token;
+    const bossOrder = await call('GET', `/pos/orders/${orderId}`, undefined, bossPass);
+    const bossSales = await call('GET', `/locations/${location.id}/pos/sales`, undefined, bossPass);
+    const bossConfig = await call('POST', `/businesses/${business.id}/menu/categories`, { name: 'Intrusa' }, bossPass);
+    const bossTeam = await call('GET', `/businesses/${business.id}/pos/staff`, undefined, bossPass);
+    check(
+      'el gerente de piso entra a mesas de otros pero no ve ventas, menú ni equipo',
+      bossLink.status === 200 && bossLink.json.staff?.manager === true && bossOrder.status === 200 && bossSales.status === 403 && bossConfig.status === 403 && bossTeam.status === 403,
+      why(bossSales),
+    );
     const side2 = await call('POST', `/locations/${location.id}/pos/orders`, { tableId: table2.json.table?.id }, pass);
     check('abrir una cuenta por el enlace queda a su nombre', side2.status === 201 && side2.json.order?.openedBy?.name === 'Mesero de prueba', why(side2));
     staffToken = bossToken;

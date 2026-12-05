@@ -20,7 +20,7 @@ const id = z.string().trim().min(1);
 const areaSchema = z.object({ name: z.string().trim().min(1), sortOrder: z.coerce.number().int().optional() });
 const tableSchema = z.object({
   name: z.string().trim().min(1),
-  shape: z.enum(['CUADRADA', 'REDONDA', 'RECTANGULAR']).optional(),
+  shape: z.enum(['CUADRADA', 'REDONDA', 'RECTANGULAR', 'RECTANGULAR_VERTICAL']).optional(),
   posX: z.coerce.number().int().min(0).max(1000).optional(),
   posY: z.coerce.number().int().min(0).max(600).optional(),
   seats: z.coerce.number().int().min(1).max(99).optional(),
@@ -31,7 +31,7 @@ const tablePatchSchema = z
   .object({
     name: z.string().trim().min(1).optional(),
     seats: z.coerce.number().int().min(1).max(99).optional(),
-    shape: z.enum(['CUADRADA', 'REDONDA', 'RECTANGULAR']).optional(),
+    shape: z.enum(['CUADRADA', 'REDONDA', 'RECTANGULAR', 'RECTANGULAR_VERTICAL']).optional(),
     active: z.boolean().optional(),
   })
   .refine((data) => Object.keys(data).length > 0, { message: 'Debes enviar al menos un campo' });
@@ -225,7 +225,10 @@ async function requireBusinessAccess(userId, businessId, roles = []) {
     if (userId.businessId !== businessId) throw new HttpError(403, 'No autorizado para esta acción');
     const employee = await activeStaff(userId.staffId, businessId);
     if (!employee) throw new HttpError(401, 'Tu PIN ya no es válido. Vuelve a escribirlo.');
-    const role = employee.posManager ? 'MANAGER' : 'STAFF';
+    // Quien entra con PIN nunca administra, aunque sea gerente de piso: ser
+    // gerente da acceso a todas las mesas, descuentos y cancelaciones, no a
+    // ventas, corte ni configuración.
+    const role = 'STAFF';
     if (roles.length && !roles.includes(role)) throw new HttpError(403, 'No autorizado para esta acción');
     return { role, locationId: userId.locationId };
   }
@@ -812,6 +815,25 @@ posRouter.patch(
     }
     const employee = await prisma.employee.update({ where: { id: employeeId }, data: update });
     res.json({ ok: true, staff: presentStaff(employee) });
+  }),
+);
+
+// Eliminar del equipo: se da de baja (no se borra) para conservar sus ventas.
+posRouter.delete(
+  '/businesses/:businessId/pos/staff/:employeeId',
+  posAuth,
+  handler(async (req, res) => {
+    const { businessId, employeeId } = req.params;
+    await requireBusinessAccess(req.userId, businessId, managerRoles);
+    const current = await prisma.employee.findFirst({ where: { id: employeeId, businessId } });
+    if (!current) throw new HttpError(404, 'Empleado no encontrado');
+    const open = await prisma.posOrder.count({ where: { staffId: employeeId, status: { in: openOrderStatuses } } });
+    if (open > 0) throw new HttpError(409, `${current.name} tiene ${open === 1 ? '1 mesa abierta' : `${open} mesas abiertas`}. Cóbralas o cancélalas primero.`);
+    await prisma.employee.update({
+      where: { id: employeeId },
+      data: { active: false, status: 'INACTIVO', posPinHash: null, posManager: false, fechaBaja: current.fechaBaja || new Date() },
+    });
+    res.json({ ok: true });
   }),
 );
 

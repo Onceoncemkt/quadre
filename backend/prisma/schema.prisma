@@ -695,6 +695,7 @@ enum PosTableShape {
   CUADRADA
   REDONDA
   RECTANGULAR
+  RECTANGULAR_VERTICAL
 }
 
 // Estación de producción: cada monitor muestra una.

@@ -387,6 +387,10 @@
   min-width: 104px;
 }
 
+.pos-table.is-rectangular-vertical {
+  aspect-ratio: 3 / 5;
+}
+
 .pos-map.is-editing .pos-table {
   cursor: grab;
   touch-action: none;
@@ -1306,7 +1310,8 @@ a.pos-link {
   }
 
   .pos-map .pos-table,
-  .pos-map .pos-table.is-rectangular {
+  .pos-map .pos-table.is-rectangular,
+  .pos-map .pos-table.is-rectangular-vertical {
     position: static;
     transform: none;
     width: auto;

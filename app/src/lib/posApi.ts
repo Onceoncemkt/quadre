@@ -31,7 +31,7 @@ async function publicRequest<T>(method: string, path: string, body?: unknown): P
   return json as T
 }
 
-export type TableShape = 'CUADRADA' | 'REDONDA' | 'RECTANGULAR'
+export type TableShape = 'CUADRADA' | 'REDONDA' | 'RECTANGULAR' | 'RECTANGULAR_VERTICAL'
 export type OrderStatus = 'ABIERTA' | 'PIDIO_CUENTA' | 'PAGADA' | 'CANCELADA'
 export type ItemStatus = 'CAPTURADO' | 'ENVIADO' | 'LISTO' | 'ENTREGADO' | 'CANCELADO'
 export type PayMethod = 'EFECTIVO' | 'TARJETA' | 'TRANSFERENCIA' | 'APP' | 'OTRO'
@@ -204,6 +204,8 @@ export const posApi = {
     request<{ staff: StaffMember }>(token, 'POST', `/businesses/${businessId}/pos/staff`, payload),
   staffPatch: (token: string, businessId: string, employeeId: string, payload: { pin?: string | null; posManager?: boolean }) =>
     request<{ staff: StaffMember }>(token, 'PATCH', `/businesses/${businessId}/pos/staff/${employeeId}`, payload),
+  staffRemove: (token: string, businessId: string, employeeId: string) =>
+    request<{ ok: true }>(token, 'DELETE', `/businesses/${businessId}/pos/staff/${employeeId}`),
   closingDraft: (token: string, locationId: string, date: string) =>
     request<ClosingDraft>(token, 'GET', `/locations/${locationId}/pos/closing-draft?date=${encodeURIComponent(date)}`),
   createClosing: (
