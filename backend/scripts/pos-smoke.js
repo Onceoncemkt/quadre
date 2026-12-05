@@ -1,0 +1,198 @@
+// Prueba de punta a punta del punto de venta (fase 1).
+// Crea un negocio temporal, recorre el flujo completo por HTTP contra la
+// app real y al final borra todo lo que creó.
+//
+// Uso, dentro de backend/:  node scripts/pos-smoke.js
+require('dotenv').config();
+
+const { app } = require('../src/app');
+const { prisma } = require('../src/lib/prisma');
+const { signAuthToken } = require('../src/lib/auth');
+
+const stamp = Date.now();
+let passed = 0;
+let failed = 0;
+
+function check(label, condition, detail) {
+  if (condition) {
+    passed += 1;
+    console.log(`  OK     ${label}`);
+  } else {
+    failed += 1;
+    console.log(`  FALLA  ${label}${detail ? `  ->  ${detail}` : ''}`);
+  }
+}
+
+async function main() {
+  const user = await prisma.user.create({
+    data: { email: `prueba-pos-${stamp}@quadre.test`, passwordHash: 'x', name: 'Prueba POS' },
+  });
+  const business = await prisma.business.create({
+    data: { name: `PRUEBA POS ${stamp}`, slug: `prueba-pos-${stamp}` },
+  });
+  const location = await prisma.location.create({ data: { businessId: business.id, name: 'Sucursal de prueba' } });
+  await prisma.membership.create({ data: { userId: user.id, businessId: business.id, role: 'OWNER' } });
+  const token = signAuthToken({ userId: user.id });
+
+  const server = await new Promise((resolve) => {
+    const s = app.listen(0, () => resolve(s));
+  });
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  async function call(method, path, body) {
+    const res = await fetch(base + path, {
+      method,
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    let json = null;
+    try {
+      json = await res.json();
+    } catch (_error) {
+      json = null;
+    }
+    return { status: res.status, json: json || {} };
+  }
+  const why = (r) => `HTTP ${r.status} ${JSON.stringify(r.json).slice(0, 300)}`;
+
+  try {
+    console.log('\nConfiguración');
+    const catAlitas = await call('POST', `/businesses/${business.id}/menu/categories`, { name: 'Alitas' });
+    check('crear categoría Alitas', catAlitas.status === 201, why(catAlitas));
+    const catBebidas = await call('POST', `/businesses/${business.id}/menu/categories`, { name: 'Bebidas' });
+    check('crear categoría Bebidas', catBebidas.status === 201, why(catBebidas));
+
+    const group = await call('POST', `/businesses/${business.id}/menu/modifier-groups`, {
+      name: 'Aderezo',
+      minSelect: 0,
+      maxSelect: 2,
+      options: [{ name: 'Ranch' }, { name: 'Extra aderezo', priceDelta: 15 }],
+    });
+    check('crear grupo de modificadores', group.status === 201, why(group));
+    const extra = (group.json.group?.options || []).find((o) => o.name === 'Extra aderezo');
+
+    const alitas = await call('POST', `/businesses/${business.id}/menu/products`, {
+      categoryId: catAlitas.json.category?.id,
+      name: 'Alitas BBQ',
+      price: 189,
+      modifierGroupIds: [group.json.group?.id],
+    });
+    check('crear producto Alitas BBQ', alitas.status === 201, why(alitas));
+    const cerveza = await call('POST', `/businesses/${business.id}/menu/products`, {
+      categoryId: catBebidas.json.category?.id,
+      name: 'Cerveza clara',
+      price: 55,
+    });
+    check('crear producto Cerveza clara', cerveza.status === 201, why(cerveza));
+
+    const area = await call('POST', `/locations/${location.id}/pos/areas`, { name: 'Salón' });
+    check('crear área', area.status === 201, why(area));
+    const table = await call('POST', `/pos/areas/${area.json.area?.id}/tables`, { name: 'Mesa 1', seats: 4 });
+    check('crear mesa', table.status === 201, why(table));
+    // La estación solo prepara Alitas: la cerveza debe salir como "sin estación".
+    const station = await call('POST', `/locations/${location.id}/pos/stations`, {
+      name: 'Cocina',
+      categoryIds: [catAlitas.json.category?.id],
+    });
+    check('crear estación de cocina', station.status === 201, why(station));
+
+    const config = await call('GET', `/locations/${location.id}/pos/config`);
+    check(
+      'leer configuración completa',
+      config.status === 200 && config.json.areas?.length === 1 && config.json.categories?.length === 2,
+      why(config),
+    );
+
+    console.log('\nOrden');
+    const tableId = table.json.table?.id;
+    const order = await call('POST', `/locations/${location.id}/pos/orders`, { tableId, guests: 2 });
+    check('abrir orden en la mesa (folio 1)', order.status === 201 && order.json.order?.folio === 1, why(order));
+    const orderId = order.json.order?.id;
+
+    const dup = await call('POST', `/locations/${location.id}/pos/orders`, { tableId });
+    check('rechazar segunda orden en la misma mesa', dup.status === 409, why(dup));
+
+    const added = await call('POST', `/pos/orders/${orderId}/items`, {
+      items: [
+        { productId: alitas.json.product?.id, quantity: 2, modifierOptionIds: [extra?.id], notes: 'Sin apio' },
+        { productId: cerveza.json.product?.id, quantity: 1 },
+      ],
+    });
+    // 2 x (189 + 15) + 55 = 463
+    check('agregar productos y calcular total 463.00', added.status === 201 && added.json.order?.total === '463.00', why(added));
+
+    const early = await call('POST', `/pos/orders/${orderId}/pay`, { payments: [{ method: 'EFECTIVO', amount: 463 }] });
+    check('no dejar cobrar con productos sin enviar', early.status === 409, why(early));
+
+    console.log('\nProducción');
+    const sent = await call('POST', `/pos/orders/${orderId}/send`);
+    check(
+      'enviar a producción y avisar del producto sin estación',
+      sent.status === 200 && sent.json.sent === 2 && (sent.json.withoutStation || []).join() === 'Cerveza clara',
+      why(sent),
+    );
+
+    const stationId = station.json.station?.id;
+    const tickets = await call('GET', `/pos/stations/${stationId}/tickets`);
+    const ticket = tickets.json.tickets?.[0];
+    check(
+      'el monitor de cocina muestra solo las alitas, a tiempo',
+      tickets.status === 200 &&
+        tickets.json.tickets?.length === 1 &&
+        ticket.items.length === 1 &&
+        ticket.items[0].name === 'Alitas BBQ' &&
+        ticket.level === 'A_TIEMPO',
+      why(tickets),
+    );
+
+    const ready = await call('POST', `/pos/order-items/${ticket?.items?.[0]?.id}/ready`);
+    check('marcar listo', ready.status === 200 && ready.json.item?.status === 'LISTO', why(ready));
+    const after = await call('GET', `/pos/stations/${stationId}/tickets`);
+    check('el ticket sale del monitor', after.status === 200 && after.json.tickets?.length === 0, why(after));
+
+    console.log('\nSala y cobro');
+    const floor = await call('GET', `/locations/${location.id}/pos/floor`);
+    const floorTable = floor.json.areas?.[0]?.tables?.[0];
+    check('la mesa aparece ocupada con su total', floorTable?.order?.total === '463.00', why(floor));
+
+    const wrong = await call('POST', `/pos/orders/${orderId}/pay`, { payments: [{ method: 'EFECTIVO', amount: 400 }] });
+    check('rechazar pago que no suma el total', wrong.status === 400, why(wrong));
+
+    const paid = await call('POST', `/pos/orders/${orderId}/pay`, {
+      payments: [
+        { method: 'TARJETA', amount: 400, tip: 40 },
+        { method: 'EFECTIVO', amount: 63 },
+      ],
+    });
+    check(
+      'cobrar con pago mixto y propina',
+      paid.status === 200 && paid.json.order?.status === 'PAGADA' && String(paid.json.order?.total) === '463' && paid.json.order?.payments?.length === 2,
+      why(paid),
+    );
+
+    const again = await call('POST', `/pos/orders/${orderId}/pay`, { payments: [{ method: 'EFECTIVO', amount: 463 }] });
+    check('no dejar cobrar dos veces', again.status === 409, why(again));
+
+    const freed = await call('GET', `/locations/${location.id}/pos/floor`);
+    check('la mesa queda libre', freed.json.areas?.[0]?.tables?.[0]?.order === null, why(freed));
+  } finally {
+    server.close();
+    // Limpieza en orden, para no chocar con las relaciones.
+    await prisma.posOrder.deleteMany({ where: { locationId: location.id } });
+    await prisma.menuProduct.deleteMany({ where: { businessId: business.id } });
+    await prisma.modifierGroup.deleteMany({ where: { businessId: business.id } });
+    await prisma.menuCategory.deleteMany({ where: { businessId: business.id } });
+    await prisma.business.delete({ where: { id: business.id } });
+    await prisma.user.delete({ where: { id: user.id } });
+    await prisma.$disconnect();
+  }
+
+  console.log(`\nResultado: ${passed} bien, ${failed} con falla\n`);
+  process.exitCode = failed ? 1 : 0;
+}
+
+main().catch(async (error) => {
+  console.error('\nLa prueba se detuvo por un error:\n', error);
+  await prisma.$disconnect();
+  process.exitCode = 1;
+});
