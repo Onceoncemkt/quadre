@@ -139,7 +139,22 @@ export type SalesDay = {
   }>
 }
 
+export type ClosingDraft = {
+  date: string
+  ticketCount: number
+  tips: string
+  stillOpen: number
+  alreadyClosed: number
+  lines: Array<{
+    channel: 'PISO' | 'RAPPI' | 'UBER_EATS' | 'DIDI_FOOD' | 'EVENTO' | 'OTRO'
+    method: PayMethod
+    gross: number
+  }>
+}
+
 export const posApi = {
+  closingDraft: (token: string, locationId: string, date: string) =>
+    request<ClosingDraft>(token, 'GET', `/locations/${locationId}/pos/closing-draft?date=${encodeURIComponent(date)}`),
   sales: (token: string, locationId: string, date: string) =>
     request<SalesDay>(token, 'GET', `/locations/${locationId}/pos/sales?date=${encodeURIComponent(date)}`),
   adminConfig: (token: string, locationId: string) =>

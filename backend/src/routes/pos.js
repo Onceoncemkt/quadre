@@ -925,6 +925,49 @@ function mexicoDayRange(dateString) {
   return { start, end: new Date(start.getTime() + 24 * 60 * 60 * 1000) };
 }
 
+// Borrador del corte: lo cobrado ese día que todavía no entra a ningún cierre,
+// agrupado como lo pide el cierre de turno (canal y forma de pago).
+posRouter.get(
+  '/locations/:locationId/pos/closing-draft',
+  authMiddleware,
+  handler(async (req, res) => {
+    const { location } = await requireLocationAccess(req.userId, req.params.locationId, managerRoles);
+    const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' });
+    const date = typeof req.query.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.date) ? req.query.date : today;
+    const range = mexicoDayRange(date);
+    if (!range) throw new HttpError(400, 'Fecha inválida');
+
+    const inDay = { locationId: location.id, openedAt: { gte: range.start, lt: range.end } };
+    const [orders, stillOpen, alreadyClosed] = await Promise.all([
+      prisma.posOrder.findMany({ where: { ...inDay, status: 'PAGADA', shiftId: null }, include: { payments: true } }),
+      prisma.posOrder.count({ where: { ...inDay, status: { in: openOrderStatuses } } }),
+      prisma.posOrder.count({ where: { ...inDay, status: 'PAGADA', shiftId: { not: null } } }),
+    ]);
+
+    const lines = new Map();
+    let tips = 0;
+    orders.forEach((order) => {
+      order.payments.forEach((payment) => {
+        const key = `${order.channel}|${payment.method}`;
+        const line = lines.get(key) || { channel: order.channel, method: payment.method, gross: 0 };
+        line.gross += toCents(payment.amount);
+        lines.set(key, line);
+        tips += toCents(payment.tip);
+      });
+    });
+
+    res.json({
+      ok: true,
+      date,
+      ticketCount: orders.length,
+      tips: fromCents(tips),
+      stillOpen,
+      alreadyClosed,
+      lines: [...lines.values()].map((line) => ({ channel: line.channel, method: line.method, gross: Number(fromCents(line.gross)) })),
+    });
+  }),
+);
+
 posRouter.get(
   '/locations/:locationId/pos/sales',
   authMiddleware,

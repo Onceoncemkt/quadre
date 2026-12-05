@@ -227,6 +227,36 @@ async function main() {
       why(sales),
     );
 
+    console.log('\nCorte de caja');
+    const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' });
+    const draft = await call('GET', `/locations/${location.id}/pos/closing-draft?date=${today}`);
+    const draftCash = draft.json.lines?.find((line) => line.method === 'EFECTIVO');
+    const draftCard = draft.json.lines?.find((line) => line.method === 'TARJETA');
+    check(
+      'el borrador del corte trae lo cobrado por forma de pago',
+      draft.status === 200 && draft.json.ticketCount === 1 && draftCash?.gross === 63 && draftCard?.gross === 400 && draft.json.tips === '40.00',
+      why(draft),
+    );
+    const closing = await call('POST', `/locations/${location.id}/shift-closings`, {
+      date: today,
+      type: 'UNICO',
+      openingCash: 0,
+      cashWithdrawn: 0,
+      countedCash: 63,
+      ticketCount: draft.json.ticketCount,
+      lines: draft.json.lines,
+    });
+    check('crear el cierre con esas ventas y que cuadre', closing.status === 201 && closing.json.cashStatus === 'CUADRO', why(closing));
+    const emptied = await call('GET', `/locations/${location.id}/pos/closing-draft?date=${today}`);
+    check(
+      'lo ya cerrado no vuelve a entrar a otro corte',
+      emptied.json.lines?.length === 0 && emptied.json.alreadyClosed === 1,
+      why(emptied),
+    );
+    const voided = await call('POST', `/shifts/${closing.json.closing?.shiftId}/void`, { reason: 'Prueba' });
+    const restored = await call('GET', `/locations/${location.id}/pos/closing-draft?date=${today}`);
+    check('anular el cierre libera sus ventas', voided.status === 200 && restored.json.ticketCount === 1, why(restored));
+
     console.log('\nÁreas');
     const areaId = area.json.area?.id;
     const renamed = await call('PATCH', `/pos/areas/${areaId}`, { name: 'Salón principal' });
