@@ -285,6 +285,17 @@ async function main() {
     const linkSales = await call('GET', `/locations/${location.id}/pos/sales`, undefined, pass);
     const linkConfig = await call('POST', `/businesses/${business.id}/menu/categories`, { name: 'Intrusa' }, pass);
     check('pero no ve ventas ni cambia el menú', linkSales.status === 403 && linkConfig.status === 403, why(linkSales));
+    const bossLink = await call('POST', `/pos/terminal/${code}/login`, { pin: '9999' }, null);
+    const bossPass = bossLink.json.token;
+    const bossOrder = await call('GET', `/pos/orders/${orderId}`, undefined, bossPass);
+    const bossSales = await call('GET', `/locations/${location.id}/pos/sales`, undefined, bossPass);
+    const bossConfig = await call('POST', `/businesses/${business.id}/menu/categories`, { name: 'Intrusa' }, bossPass);
+    const bossTeam = await call('GET', `/businesses/${business.id}/pos/staff`, undefined, bossPass);
+    check(
+      'el gerente de piso entra a mesas de otros pero no ve ventas, menú ni equipo',
+      bossLink.status === 200 && bossLink.json.staff?.manager === true && bossOrder.status === 200 && bossSales.status === 403 && bossConfig.status === 403 && bossTeam.status === 403,
+      why(bossSales),
+    );
     const side2 = await call('POST', `/locations/${location.id}/pos/orders`, { tableId: table2.json.table?.id }, pass);
     check('abrir una cuenta por el enlace queda a su nombre', side2.status === 201 && side2.json.order?.openedBy?.name === 'Mesero de prueba', why(side2));
     staffToken = bossToken;

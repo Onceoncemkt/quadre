@@ -225,7 +225,10 @@ async function requireBusinessAccess(userId, businessId, roles = []) {
     if (userId.businessId !== businessId) throw new HttpError(403, 'No autorizado para esta acción');
     const employee = await activeStaff(userId.staffId, businessId);
     if (!employee) throw new HttpError(401, 'Tu PIN ya no es válido. Vuelve a escribirlo.');
-    const role = employee.posManager ? 'MANAGER' : 'STAFF';
+    // Quien entra con PIN nunca administra, aunque sea gerente de piso: ser
+    // gerente da acceso a todas las mesas, descuentos y cancelaciones, no a
+    // ventas, corte ni configuración.
+    const role = 'STAFF';
     if (roles.length && !roles.includes(role)) throw new HttpError(403, 'No autorizado para esta acción');
     return { role, locationId: userId.locationId };
   }

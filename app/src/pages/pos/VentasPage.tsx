@@ -41,7 +41,8 @@ export function VentasPage() {
   const location = locations.find((item) => item.id === locationId) || locations[0]
   // Con un mesero identificado por PIN, sus permisos mandan sobre los de la cuenta.
   const staff = getPosStaff()
-  const canManage = staff ? staff.manager : Boolean(location && managerRoles.includes(location.role))
+  // Administrar (ventas, corte, configuración, mapa) es solo de la cuenta; quien entra con PIN no.
+  const canManage = !staff && Boolean(location && managerRoles.includes(location.role))
   const [date, setDate] = useState(todayInMexico)
   const [day, setDay] = useState<SalesDay | null>(null)
   const [error, setError] = useState('')

@@ -41,7 +41,7 @@ function StaffRow({ member, busy, onSave, onRemove }: { member: StaffMember; bus
     <li className="pos-cfg-row">
       <span className="pos-staff-name">
         <strong>{member.name}</strong>
-        <span className="pos-hint">{member.position}{member.posManager ? ', puede autorizar' : ''}</span>
+        <span className="pos-hint">{member.position}{member.posManager ? ', gerente' : ''}</span>
       </span>
       <span className={`pos-chip${member.hasPin ? ' is-listo' : ''}`}>{member.hasPin ? 'Con PIN' : 'Sin PIN'}</span>
       <input
@@ -56,7 +56,7 @@ function StaffRow({ member, busy, onSave, onRemove }: { member: StaffMember; bus
         Guardar PIN
       </button>
       <button type="button" className="pos-btn" disabled={busy} onClick={() => onSave({ posManager: !member.posManager }, 'Permiso actualizado')}>
-        {member.posManager ? 'Quitar permiso de autorizar' : 'Dejar que autorice'}
+        {member.posManager ? 'Quitar gerente' : 'Hacer gerente'}
       </button>
       {member.hasPin && (
         <button type="button" className="pos-btn pos-btn-danger" disabled={busy} onClick={() => onSave({ pin: null }, 'PIN eliminado')}>
@@ -160,7 +160,8 @@ export function ConfigPage() {
   const location = locations.find((item) => item.id === locationId) || locations[0]
   // Con un mesero identificado por PIN, sus permisos mandan sobre los de la cuenta.
   const staff = getPosStaff()
-  const canManage = staff ? staff.manager : Boolean(location && managerRoles.includes(location.role))
+  // Administrar (ventas, corte, configuración, mapa) es solo de la cuenta; quien entra con PIN no.
+  const canManage = !staff && Boolean(location && managerRoles.includes(location.role))
 
   const [config, setConfig] = useState<AdminConfig | null>(null)
   const [tab, setTab] = useState<'menu' | 'stations' | 'team'>('menu')
@@ -387,7 +388,7 @@ export function ConfigPage() {
               className={`pos-tab${newMember.posManager ? ' is-active' : ''}`}
               onClick={() => setNewMember((previous) => ({ ...previous, posManager: !previous.posManager }))}
             >
-              Puede autorizar
+              Es gerente
             </button>
             <button
               type="button"
@@ -401,7 +402,7 @@ export function ConfigPage() {
               Agregar
             </button>
           </div>
-          <p className="pos-hint">Quien puede autorizar da descuentos y cancela productos ya enviados a cocina. El equipo es el mismo de Nómina.</p>
+          <p className="pos-hint">Un gerente entra a todas las mesas, da descuentos y cancela productos ya enviados a cocina. No ve ventas, corte ni configuración. El equipo es el mismo de Nómina.</p>
 
           <div className="pos-cfg-card">
             <h3>Enlace para meseros</h3>

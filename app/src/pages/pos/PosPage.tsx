@@ -97,7 +97,9 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
     session ? { token: '', id: session.staff.id, name: session.staff.name, manager: session.staff.manager } : getPosStaff(),
   )
   const [requirePin, setRequirePin] = useState(false)
-  const canManage = staff ? staff.manager : Boolean(location && managerRoles.includes(location.role))
+  // Administrar (ventas, corte, configuración, mapa) es solo de la cuenta; quien entra con PIN no.
+  const canAuthorize = staff ? staff.manager : Boolean(location && managerRoles.includes(location.role))
+  const canManage = !staff && Boolean(location && managerRoles.includes(location.role))
 
   const [areas, setAreas] = useState<FloorArea[]>([])
   const [categories, setCategories] = useState<MenuCategory[]>([])
@@ -1199,7 +1201,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                         {inKitchen === 1 ? 'Hay 1 producto que cocina aún no entrega.' : `Hay ${inKitchen} productos que cocina aún no entrega.`}
                       </p>
                     )}
-                    {canManage && (
+                    {canAuthorize && (
                       <label className="pos-field">
                         Descuento en pesos
                         <input type="number" min={0} step="0.01" inputMode="decimal" placeholder="0.00" value={discount} onChange={(event) => changeDiscount(event.target.value)} />
