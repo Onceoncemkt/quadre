@@ -44,19 +44,6 @@ const snap = (value: number) => Math.round(value / 10) * 10
 // Para buscar sin importar acentos ni mayúsculas.
 const plain = (text: string) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 
-// Sillas alrededor de la mesa, una por lugar. Devuelve posiciones en porcentaje
-// del tamaño de la mesa; las redondas van en círculo y las demás sobre el borde.
-function chairSpots(shape: TableShape, seats: number) {
-  const count = clamp(seats, 1, 12)
-  return Array.from({ length: count }, (_, index) => {
-    const angle = -Math.PI / 2 + (index * 2 * Math.PI) / count
-    const cos = Math.cos(angle)
-    const sin = Math.sin(angle)
-    const reach = shape === 'REDONDA' ? 1 : 1 / Math.max(Math.abs(cos), Math.abs(sin))
-    return { left: 50 + cos * reach * 50, top: 50 + sin * reach * 50, turn: (angle * 180) / Math.PI + 90 }
-  })
-}
-
 type Point = { x: number; y: number }
 type PayRow = { method: PayMethod; amount: string; tip: string }
 
@@ -556,14 +543,6 @@ export function PosPage() {
                       onPointerUp={onTablePointerUp}
                       onPointerCancel={onTablePointerUp}
                     >
-                      {chairSpots(table.shape, table.seats).map((spot, seat) => (
-                        <span
-                          key={seat}
-                          className="pos-chair"
-                          aria-hidden="true"
-                          style={{ left: `${spot.left}%`, top: `${spot.top}%`, transform: `translate(-50%, -50%) rotate(${spot.turn}deg)` }}
-                        />
-                      ))}
                       <span className="pos-table-name">{table.name.replace(/^Mesa\s+/i, '')}</span>
                       {table.order ? (
                         <>

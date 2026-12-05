@@ -1,5 +1,5 @@
 /* Punto de venta. Idea visual: papel y tinta.
-   La sala es un plano en papel con mesas y sillas dibujadas en tinta; la
+   La sala es un plano en papel con las mesas dibujadas en tinta; la
    cuenta y las comandas son tickets de papel. Solo el estado de una mesa o de
    una comanda lleva color. */
 .pos-shell {
@@ -379,17 +379,6 @@
   width: 17.5%;
   aspect-ratio: 5 / 3;
   min-width: 104px;
-}
-
-/* Sillas: una por lugar, pegadas al borde de la mesa. */
-.pos-chair {
-  position: absolute;
-  width: clamp(12px, 1.5vw, 20px);
-  height: clamp(5px, 0.55vw, 8px);
-  margin-top: clamp(-11px, -0.8vw, -6px);
-  border-radius: 3px 3px 1px 1px;
-  background: var(--ink);
-  pointer-events: none;
 }
 
 .pos-map.is-editing .pos-table {
