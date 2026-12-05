@@ -91,6 +91,7 @@ export type Ticket = {
   order: {
     id: string
     folio: number
+    status: OrderStatus
     type: 'MESA' | 'MOSTRADOR' | 'PARA_LLEVAR' | 'ENTREGA'
     channel: string
     customerName: string | null

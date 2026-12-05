@@ -13,9 +13,34 @@ function ticketTitle(ticket: Ticket) {
   return `${label} ${ticket.order.externalRef || ticket.order.folio}`
 }
 
+// El folio distingue dos comandas de la misma mesa (por ejemplo, la cuenta
+// anterior ya cobrada y la nueva).
 function ticketSubtitle(ticket: Ticket) {
-  if (ticket.order.table) return ticket.order.table.area.name
-  return ticket.order.customerName || (ticket.order.channel !== 'PISO' ? ticket.order.channel.replace('_', ' ') : `Folio ${ticket.order.folio}`)
+  const paid = ticket.order.status === 'PAGADA' ? ' · Ya cobrada' : ''
+  if (ticket.order.table) return `${ticket.order.table.area.name} · Folio ${ticket.order.folio}${paid}`
+  const who = ticket.order.customerName || (ticket.order.channel !== 'PISO' ? ticket.order.channel.replace('_', ' ') : '')
+  return `${who ? `${who} · ` : ''}Folio ${ticket.order.folio}${paid}`
+}
+
+type TicketLine = { key: string; ids: string[]; name: string; quantity: number; detail: string }
+
+// Junta los productos idénticos de una comanda: "2 × Hamburguesa" en vez de dos renglones.
+function ticketLines(ticket: Ticket): TicketLine[] {
+  const lines = new Map<string, TicketLine>()
+  ticket.items.forEach((item) => {
+    const detail = [item.course > 1 ? `Tiempo ${item.course}` : '', ...item.modifiers.map((modifier) => modifier.name), item.notes]
+      .filter(Boolean)
+      .join(' · ')
+    const key = `${item.name}|${detail}`
+    const line = lines.get(key)
+    if (line) {
+      line.ids.push(item.id)
+      line.quantity += item.quantity
+    } else {
+      lines.set(key, { key, ids: [item.id], name: item.name, quantity: item.quantity, detail })
+    }
+  })
+  return [...lines.values()]
 }
 
 function clock(totalSeconds: number) {
@@ -185,27 +210,21 @@ export function MonitorPage() {
                 <div className="pos-ticket-clock q-mono">{clock(seconds(ticket))}</div>
               </header>
               <ul className="pos-ticket-items">
-                {ticket.items.map((item) => (
-                  <li key={item.id}>
+                {ticketLines(ticket).map((line) => (
+                  <li key={line.key}>
                     <div className="pos-ticket-line">
-                      <span>{item.quantity} × {item.name}</span>
+                      <span>{line.quantity} × {line.name}</span>
                       <button
                         type="button"
                         className="pos-btn"
                         disabled={Boolean(busyId)}
-                        aria-label={`${doneLabel}: ${item.quantity} ${item.name}`}
-                        onClick={() => complete([item.id], item.id)}
+                        aria-label={`${doneLabel}: ${line.quantity} ${line.name}`}
+                        onClick={() => complete(line.ids, line.key)}
                       >
                         {doneLabel}
                       </button>
                     </div>
-                    {(item.modifiers.length > 0 || item.notes || item.course > 1) && (
-                      <div className="pos-item-mods">
-                        {[item.course > 1 ? `Tiempo ${item.course}` : '', ...item.modifiers.map((modifier) => modifier.name), item.notes]
-                          .filter(Boolean)
-                          .join(' · ')}
-                      </div>
-                    )}
+                    {line.detail && <div className="pos-item-mods">{line.detail}</div>}
                   </li>
                 ))}
               </ul>

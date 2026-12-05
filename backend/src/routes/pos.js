@@ -613,8 +613,8 @@ posRouter.get(
     // Producción ve lo enviado a su estación; despacho ve todo lo que ya está listo.
     const where =
       station.kind === 'DESPACHO'
-        ? { status: 'LISTO', order: { locationId: station.locationId } }
-        : { status: 'ENVIADO', stationId: station.id };
+        ? { status: 'LISTO', order: { locationId: station.locationId, status: { not: 'CANCELADA' } } }
+        : { status: 'ENVIADO', stationId: station.id, order: { status: { not: 'CANCELADA' } } };
     const items = await prisma.posOrderItem.findMany({
       where,
       orderBy: { sentAt: 'asc' },
@@ -624,6 +624,7 @@ posRouter.get(
           select: {
             id: true,
             folio: true,
+            status: true,
             type: true,
             channel: true,
             customerName: true,
@@ -777,11 +778,20 @@ posRouter.post(
     const { reason } = cancelSchema.parse(req.body);
     const { order } = await requireOrderAccess(req.userId, req.params.orderId, managerRoles);
     if (!openOrderStatuses.includes(order.status)) throw new HttpError(409, 'La orden ya está cerrada');
-    const updated = await prisma.posOrder.update({
-      where: { id: order.id },
-      data: { status: 'CANCELADA', cancelledAt: new Date(), cancelReason: reason },
-      include: orderInclude,
-    });
+    const cancelledAt = new Date();
+    // Al cancelar la orden también se cancela lo que siga pendiente, para que
+    // no se quede como comanda fantasma en los monitores.
+    const [, updated] = await prisma.$transaction([
+      prisma.posOrderItem.updateMany({
+        where: { orderId: order.id, status: { in: ['CAPTURADO', 'ENVIADO', 'LISTO'] } },
+        data: { status: 'CANCELADO', cancelledAt, cancelledById: req.userId, cancelReason: reason },
+      }),
+      prisma.posOrder.update({
+        where: { id: order.id },
+        data: { status: 'CANCELADA', cancelledAt, cancelReason: reason },
+        include: orderInclude,
+      }),
+    ]);
     res.json({ ok: true, order: updated });
   }),
 );
