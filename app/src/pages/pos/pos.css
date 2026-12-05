@@ -38,6 +38,11 @@
 .pos-shell input,
 .pos-shell select {
   font: inherit;
+}
+
+/* El color de los botones lo pone cada clase; aquí solo los campos. */
+.pos-shell input,
+.pos-shell select {
   color: inherit;
 }
 
@@ -499,6 +504,7 @@
   border: 0;
   border-bottom: 1px solid var(--rule);
   background: transparent;
+  color: inherit;
   text-align: left;
   font-weight: 600;
   cursor: pointer;
@@ -523,6 +529,7 @@
   border: 1.5px solid var(--rule);
   border-radius: 10px;
   background: var(--sheet);
+  color: var(--ink);
   text-align: left;
   display: flex;
   flex-direction: column;
