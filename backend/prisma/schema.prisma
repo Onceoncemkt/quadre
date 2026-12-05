@@ -154,6 +154,8 @@ model Location {
   // Código del enlace para meseros: con él se entra a la sala solo con PIN,
   // sin cuenta de Quadre. Se puede regenerar para invalidar el enlace anterior.
   posCode    String?  @unique
+  // Cómo se imprime la cuenta: papel, encabezado, pie y propinas sugeridas.
+  posPrint   Json?
 
   business   Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
   memberships Membership[]

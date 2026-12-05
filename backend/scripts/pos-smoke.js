@@ -115,6 +115,18 @@ async function main() {
     });
     check('crear estación de cocina', station.status === 201, why(station));
 
+    const printBefore = await call('GET', `/locations/${location.id}/pos/config`);
+    const printSaved = await call('PUT', `/locations/${location.id}/pos/print`, {
+      paper: 58, textSize: 'GRANDE', title: 'Mi fonda', header: 'Calle 1\nTel 555', footer: 'Gracias', tips: [15, 10, 15],
+    });
+    const printAfter = await call('GET', `/locations/${location.id}/pos/config`);
+    const printBad = await call('PUT', `/locations/${location.id}/pos/print`, { paper: 70, textSize: 'NORMAL', title: '', header: '', footer: '', tips: [] });
+    check(
+      'guardar cómo se imprime la cuenta',
+      printBefore.json.print?.paper === 80 && printSaved.status === 200 && printAfter.json.print?.paper === 58 &&
+        printAfter.json.print?.title === 'Mi fonda' && JSON.stringify(printAfter.json.print?.tips) === '[10,15]' && printBad.status === 400,
+      why(printSaved),
+    );
     const config = await call('GET', `/locations/${location.id}/pos/config`);
     check(
       'leer configuración completa',

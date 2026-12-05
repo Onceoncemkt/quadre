@@ -396,7 +396,42 @@ posRouter.get(
         include: { options: { where: { active: true }, orderBy: { sortOrder: 'asc' } } },
       }),
     ]);
-    res.json({ ok: true, businessId: location.businessId, areas, stations, categories, modifierGroups });
+    res.json({ ok: true, businessId: location.businessId, areas, stations, categories, modifierGroups, print: printSettings(location) });
+  }),
+);
+
+// Impresión de la cuenta. Lo que no se ha configurado toma estos valores.
+const printDefaults = {
+  paper: 80,
+  textSize: 'NORMAL',
+  title: '',
+  header: '',
+  footer: 'Este ticket no es un comprobante fiscal.\nGracias por su visita.',
+  tips: [10, 15, 20],
+};
+const printSchema = z.object({
+  paper: z.union([z.literal(80), z.literal(58)]),
+  textSize: z.enum(['NORMAL', 'GRANDE']),
+  title: z.string().trim().max(60),
+  header: z.string().max(400),
+  footer: z.string().max(400),
+  tips: z.array(z.number().int().min(1).max(50)).max(4),
+});
+function printSettings(location) {
+  const saved = location.posPrint && typeof location.posPrint === 'object' ? location.posPrint : {};
+  const parsed = printSchema.safeParse({ ...printDefaults, ...saved });
+  return parsed.success ? parsed.data : printDefaults;
+}
+
+posRouter.put(
+  '/locations/:locationId/pos/print',
+  posAuth,
+  handler(async (req, res) => {
+    const { location } = await requireLocationAccess(req.userId, req.params.locationId, managerRoles);
+    const data = printSchema.parse(req.body);
+    data.tips = [...new Set(data.tips)].sort((a, b) => a - b);
+    const updated = await prisma.location.update({ where: { id: location.id }, data: { posPrint: data } });
+    res.json({ ok: true, print: printSettings(updated) });
   }),
 );
 

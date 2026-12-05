@@ -128,7 +128,8 @@ export type Ticket = {
 export type AdminProduct = { id: string; name: string; price: string; active: boolean; categoryId: string }
 export type AdminCategory = { id: string; name: string; active: boolean; products: AdminProduct[] }
 export type AdminStation = Station & { active: boolean; categories: Array<{ categoryId: string }> }
-export type AdminConfig = { businessId: string; stations: AdminStation[]; categories: AdminCategory[] }
+export type PrintSettings = { paper: 80 | 58; textSize: 'NORMAL' | 'GRANDE'; title: string; header: string; footer: string; tips: number[] }
+export type AdminConfig = { businessId: string; stations: AdminStation[]; categories: AdminCategory[]; print: PrintSettings }
 
 export type SalesDay = {
   date: string
@@ -257,7 +258,9 @@ export const posApi = {
   floor: (token: string, locationId: string) =>
     request<{ areas: FloorArea[]; ordersWithoutTable: OrderSummary[] }>(token, 'GET', `/locations/${locationId}/pos/floor`),
   config: (token: string, locationId: string) =>
-    request<{ categories: MenuCategory[]; modifierGroups: ModifierGroup[] }>(token, 'GET', `/locations/${locationId}/pos/config`),
+    request<{ categories: MenuCategory[]; modifierGroups: ModifierGroup[]; print: PrintSettings }>(token, 'GET', `/locations/${locationId}/pos/config`),
+  savePrint: (token: string, locationId: string, payload: PrintSettings) =>
+    request<{ print: PrintSettings }>(token, 'PUT', `/locations/${locationId}/pos/print`, payload),
   createArea: (token: string, locationId: string, name: string) =>
     request<{ area: { id: string } }>(token, 'POST', `/locations/${locationId}/pos/areas`, { name }),
   renameArea: (token: string, areaId: string, name: string) =>
