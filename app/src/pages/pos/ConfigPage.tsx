@@ -34,8 +34,9 @@ function ProductRow({ product, busy, onSave }: { product: AdminProduct; busy: bo
   )
 }
 
-function StaffRow({ member, busy, onSave }: { member: StaffMember; busy: boolean; onSave: (payload: { pin?: string | null; posManager?: boolean }, done: string) => void }) {
+function StaffRow({ member, busy, onSave, onRemove }: { member: StaffMember; busy: boolean; onSave: (payload: { pin?: string | null; posManager?: boolean }, done: string) => void; onRemove: () => void }) {
   const [pin, setPin] = useState('')
+  const [confirming, setConfirming] = useState(false)
   return (
     <li className="pos-cfg-row">
       <span className="pos-staff-name">
@@ -61,6 +62,16 @@ function StaffRow({ member, busy, onSave }: { member: StaffMember; busy: boolean
         <button type="button" className="pos-btn pos-btn-danger" disabled={busy} onClick={() => onSave({ pin: null }, 'PIN eliminado')}>
           Quitar PIN
         </button>
+      )}
+      {!confirming && (
+        <button type="button" className="pos-link" disabled={busy} onClick={() => setConfirming(true)}>Eliminar</button>
+      )}
+      {confirming && (
+        <span className="pos-inline-form">
+          <span className="pos-hint is-warn">Se da de baja también en Nómina. Sus ventas se conservan.</span>
+          <button type="button" className="pos-btn pos-btn-danger" disabled={busy} onClick={() => { setConfirming(false); onRemove() }}>Sí, eliminar a {member.name}</button>
+          <button type="button" className="pos-btn" onClick={() => setConfirming(false)}>No</button>
+        </span>
       )}
     </li>
   )
@@ -356,6 +367,7 @@ export function ConfigPage() {
                 member={member}
                 busy={busy}
                 onSave={(payload, done) => save(() => posApi.staffPatch(token, businessId, member.id, payload), done)}
+                onRemove={() => save(() => posApi.staffRemove(token, businessId, member.id), 'Eliminado del equipo')}
               />
             ))}
           </ul>

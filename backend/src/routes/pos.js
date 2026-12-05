@@ -815,6 +815,25 @@ posRouter.patch(
   }),
 );
 
+// Eliminar del equipo: se da de baja (no se borra) para conservar sus ventas.
+posRouter.delete(
+  '/businesses/:businessId/pos/staff/:employeeId',
+  posAuth,
+  handler(async (req, res) => {
+    const { businessId, employeeId } = req.params;
+    await requireBusinessAccess(req.userId, businessId, managerRoles);
+    const current = await prisma.employee.findFirst({ where: { id: employeeId, businessId } });
+    if (!current) throw new HttpError(404, 'Empleado no encontrado');
+    const open = await prisma.posOrder.count({ where: { staffId: employeeId, status: { in: openOrderStatuses } } });
+    if (open > 0) throw new HttpError(409, `${current.name} tiene ${open === 1 ? '1 mesa abierta' : `${open} mesas abiertas`}. Cóbralas o cancélalas primero.`);
+    await prisma.employee.update({
+      where: { id: employeeId },
+      data: { active: false, status: 'INACTIVO', posPinHash: null, posManager: false, fechaBaja: current.fechaBaja || new Date() },
+    });
+    res.json({ ok: true });
+  }),
+);
+
 // ---------- Sala ----------
 
 posRouter.get(

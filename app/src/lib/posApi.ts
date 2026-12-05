@@ -204,6 +204,8 @@ export const posApi = {
     request<{ staff: StaffMember }>(token, 'POST', `/businesses/${businessId}/pos/staff`, payload),
   staffPatch: (token: string, businessId: string, employeeId: string, payload: { pin?: string | null; posManager?: boolean }) =>
     request<{ staff: StaffMember }>(token, 'PATCH', `/businesses/${businessId}/pos/staff/${employeeId}`, payload),
+  staffRemove: (token: string, businessId: string, employeeId: string) =>
+    request<{ ok: true }>(token, 'DELETE', `/businesses/${businessId}/pos/staff/${employeeId}`),
   closingDraft: (token: string, locationId: string, date: string) =>
     request<ClosingDraft>(token, 'GET', `/locations/${locationId}/pos/closing-draft?date=${encodeURIComponent(date)}`),
   createClosing: (

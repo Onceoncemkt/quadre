@@ -145,6 +145,15 @@ async function main() {
     check('dar de alta mesero y gerente con PIN', waiter.status === 201 && boss.status === 201 && waiter.json.staff?.hasPin === true, why(waiter));
     const samePin = await call('POST', `/businesses/${business.id}/pos/staff`, { name: 'Otro', pin: '1234' });
     check('no dejar repetir un PIN', samePin.status === 409, why(samePin));
+    const extra = await call('POST', `/businesses/${business.id}/pos/staff`, { name: 'De paso', pin: '5555' });
+    const gone = await call('DELETE', `/businesses/${business.id}/pos/staff/${extra.json.staff?.id}`);
+    const afterGone = await call('GET', `/businesses/${business.id}/pos/staff`);
+    const gonePin = await call('POST', `/locations/${location.id}/pos/staff/login`, { pin: '5555' });
+    check(
+      'eliminar a alguien del equipo lo quita de la lista y su PIN deja de servir',
+      gone.status === 200 && !afterGone.json.staff?.some((member) => member.name === 'De paso') && gonePin.status === 401,
+      why(gone),
+    );
     const wrongPin = await call('POST', `/locations/${location.id}/pos/staff/login`, { pin: '0000' });
     check('rechazar un PIN incorrecto', wrongPin.status === 401, why(wrongPin));
     const waiterLogin = await call('POST', `/locations/${location.id}/pos/staff/login`, { pin: '1234' });
