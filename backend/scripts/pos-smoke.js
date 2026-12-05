@@ -89,6 +89,16 @@ async function main() {
     check('crear área', area.status === 201, why(area));
     const table = await call('POST', `/pos/areas/${area.json.area?.id}/tables`, { name: 'Mesa 1', seats: 4 });
     check('crear mesa', table.status === 201, why(table));
+    const tableId0 = table.json.table?.id;
+    const shaped = await call('PATCH', `/pos/tables/${tableId0}`, { shape: 'REDONDA' });
+    check('cambiar la forma de la mesa', shaped.status === 200 && shaped.json.table?.shape === 'REDONDA', why(shaped));
+    const layout = await call('PUT', `/pos/areas/${area.json.area?.id}/layout`, {
+      tables: [{ id: tableId0, posX: 320, posY: 240 }],
+    });
+    check('guardar la posición en el mapa', layout.status === 200 && layout.json.saved === 1, why(layout));
+    const placed = await call('GET', `/locations/${location.id}/pos/floor`);
+    const placedTable = placed.json.areas?.[0]?.tables?.[0];
+    check('el mapa devuelve la posición guardada', placedTable?.posX === 320 && placedTable?.posY === 240, why(placed));
     // La estación solo prepara Alitas: la cerveza debe salir como "sin estación".
     const station = await call('POST', `/locations/${location.id}/pos/stations`, {
       name: 'Cocina',

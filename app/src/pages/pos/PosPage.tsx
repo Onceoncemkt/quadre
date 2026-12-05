@@ -1,0 +1,816 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { PointerEvent as ReactPointerEvent } from 'react'
+import { Link } from 'react-router-dom'
+import { posApi } from '../../lib/posApi'
+import type {
+  FloorArea,
+  FloorTable,
+  MenuCategory,
+  MenuProduct,
+  ModifierGroup,
+  Order,
+  PayMethod,
+  TableShape,
+} from '../../lib/posApi'
+import { useAuth } from '../../state/auth'
+import './pos.css'
+
+// El mapa usa una cuadrícula lógica fija; en pantalla se escala a porcentajes.
+const MAP_W = 1000
+const MAP_H = 600
+const managerRoles = ['OWNER', 'ADMIN', 'MANAGER']
+const shapeLabels: Record<TableShape, string> = { CUADRADA: 'Cuadrada', REDONDA: 'Redonda', RECTANGULAR: 'Rectangular' }
+const payMethodLabels: Array<{ value: PayMethod; label: string }> = [
+  { value: 'EFECTIVO', label: 'Efectivo' },
+  { value: 'TARJETA', label: 'Tarjeta' },
+  { value: 'TRANSFERENCIA', label: 'Transferencia' },
+]
+const itemStatusLabels = {
+  CAPTURADO: 'Sin enviar',
+  ENVIADO: 'En cocina',
+  LISTO: 'Listo',
+  ENTREGADO: 'Entregado',
+  CANCELADO: 'Cancelado',
+}
+
+const money = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' })
+const fmt = (value: string | number) => money.format(Number(value || 0))
+const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
+const snap = (value: number) => Math.round(value / 10) * 10
+
+type Point = { x: number; y: number }
+type PayRow = { method: PayMethod; amount: string; tip: string }
+
+// Posición de una mesa: la guardada o, si aún no se acomoda, una fila automática.
+function tablePoint(table: FloorTable, index: number): Point {
+  if (table.posX !== null && table.posY !== null) return { x: table.posX, y: table.posY }
+  return { x: 100 + (index % 6) * 160, y: 100 + Math.floor(index / 6) * 150 }
+}
+
+function minutesSince(iso: string) {
+  return Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 60000))
+}
+
+export function PosPage() {
+  const { token, memberships } = useAuth()
+
+  const locations = useMemo(
+    () =>
+      memberships.flatMap((membership) =>
+        membership.business.locations
+          .filter((location) => !membership.locationId || membership.locationId === location.id)
+          .map((location) => ({ id: location.id, name: location.name, role: membership.role })),
+      ),
+    [memberships],
+  )
+  const [locationId, setLocationId] = useState('')
+  const location = locations.find((item) => item.id === locationId) || locations[0]
+  const canManage = Boolean(location && managerRoles.includes(location.role))
+
+  const [areas, setAreas] = useState<FloorArea[]>([])
+  const [categories, setCategories] = useState<MenuCategory[]>([])
+  const [modifierGroups, setModifierGroups] = useState<ModifierGroup[]>([])
+  const [areaId, setAreaId] = useState('')
+  const [selectedTableId, setSelectedTableId] = useState('')
+  const [order, setOrder] = useState<Order | null>(null)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [loaded, setLoaded] = useState(false)
+
+  // Edición del mapa
+  const [editMode, setEditMode] = useState(false)
+  const [drafts, setDrafts] = useState<Record<string, Point>>({})
+  const [newArea, setNewArea] = useState('')
+  const [newTable, setNewTable] = useState<{ name: string; seats: number; shape: TableShape }>({
+    name: '',
+    seats: 4,
+    shape: 'CUADRADA',
+  })
+  const mapRef = useRef<HTMLDivElement | null>(null)
+  const dragRef = useRef<string | null>(null)
+
+  // Comandero
+  const [guests, setGuests] = useState(2)
+  const [categoryId, setCategoryId] = useState('')
+  const [picking, setPicking] = useState<MenuProduct | null>(null)
+  const [pickOptions, setPickOptions] = useState<string[]>([])
+  const [pickNotes, setPickNotes] = useState('')
+  const [pickQty, setPickQty] = useState(1)
+  const [cancelId, setCancelId] = useState('')
+  const [cancelReason, setCancelReason] = useState('')
+  const [payRows, setPayRows] = useState<PayRow[] | null>(null)
+
+  const area = areas.find((item) => item.id === areaId) || areas[0]
+  const tables = useMemo(() => area?.tables || [], [area])
+  const selectedTable = tables.find((table) => table.id === selectedTableId) || null
+  const activeCategory = categories.find((category) => category.id === categoryId) || categories[0]
+  const selectedOrderId = selectedTable?.order?.id || ''
+
+  const fail = useCallback((caught: unknown) => {
+    setError(caught instanceof Error ? caught.message : 'Algo salió mal')
+  }, [])
+
+  const loadFloor = useCallback(async () => {
+    if (!token || !location) return
+    const data = await posApi.floor(token, location.id)
+    setAreas(data.areas)
+    setLoaded(true)
+  }, [token, location])
+
+  // Carga inicial y al cambiar de sucursal.
+  useEffect(() => {
+    if (!token || !location) return
+    let cancelled = false
+    setLoaded(false)
+    Promise.all([posApi.floor(token, location.id), posApi.config(token, location.id)])
+      .then(([floor, config]) => {
+        if (cancelled) return
+        setAreas(floor.areas)
+        setCategories(config.categories)
+        setModifierGroups(config.modifierGroups)
+        setLoaded(true)
+      })
+      .catch((caught) => {
+        if (!cancelled) fail(caught)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [token, location, fail])
+
+  // La sala se refresca sola para ver lo que hacen otros meseros y la cocina.
+  useEffect(() => {
+    if (editMode) return
+    const timer = window.setInterval(() => {
+      loadFloor().catch(() => undefined)
+    }, 5000)
+    return () => window.clearInterval(timer)
+  }, [editMode, loadFloor])
+
+  // Trae la orden de la mesa seleccionada.
+  useEffect(() => {
+    if (!token || !selectedOrderId) {
+      setOrder(null)
+      return
+    }
+    let cancelled = false
+    posApi
+      .order(token, selectedOrderId)
+      .then((data) => {
+        if (!cancelled) setOrder(data.order)
+      })
+      .catch((caught) => {
+        if (!cancelled) fail(caught)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [token, selectedOrderId, fail])
+
+  async function run(action: () => Promise<void>) {
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      await action()
+    } catch (caught) {
+      fail(caught)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function selectTable(tableId: string) {
+    setSelectedTableId(tableId)
+    setPicking(null)
+    setPayRows(null)
+    setCancelId('')
+    setError('')
+    setNotice('')
+  }
+
+  // ---------- Edición del mapa ----------
+
+  function pointFor(table: FloorTable, index: number) {
+    return drafts[table.id] || tablePoint(table, index)
+  }
+
+  function onTablePointerDown(event: ReactPointerEvent<HTMLButtonElement>, tableId: string) {
+    if (!editMode) return
+    dragRef.current = tableId
+    event.currentTarget.setPointerCapture(event.pointerId)
+    setSelectedTableId(tableId)
+  }
+
+  function onTablePointerMove(event: ReactPointerEvent<HTMLButtonElement>) {
+    const tableId = dragRef.current
+    const map = mapRef.current
+    if (!editMode || !tableId || !map) return
+    const rect = map.getBoundingClientRect()
+    const x = clamp(snap(((event.clientX - rect.left) / rect.width) * MAP_W), 60, MAP_W - 60)
+    const y = clamp(snap(((event.clientY - rect.top) / rect.height) * MAP_H), 50, MAP_H - 50)
+    setDrafts((previous) => ({ ...previous, [tableId]: { x, y } }))
+  }
+
+  function onTablePointerUp() {
+    dragRef.current = null
+  }
+
+  function saveLayout() {
+    if (!token || !area) return
+    run(async () => {
+      if (tables.length) {
+        const payload = tables.map((table, index) => {
+          const point = pointFor(table, index)
+          return { id: table.id, posX: point.x, posY: point.y }
+        })
+        await posApi.saveLayout(token, area.id, payload)
+      }
+      await loadFloor()
+      setDrafts({})
+      setEditMode(false)
+      setNotice('Mapa guardado')
+    })
+  }
+
+  function addArea() {
+    if (!token || !location || !newArea.trim()) return
+    run(async () => {
+      const created = await posApi.createArea(token, location.id, newArea.trim())
+      setNewArea('')
+      await loadFloor()
+      setAreaId(created.area.id)
+    })
+  }
+
+  function addTable() {
+    if (!token || !area) return
+    const name = newTable.name.trim() || `Mesa ${tables.length + 1}`
+    run(async () => {
+      const spot = tablePoint({ posX: null, posY: null } as FloorTable, tables.length)
+      await posApi.createTable(token, area.id, {
+        name,
+        seats: newTable.seats,
+        shape: newTable.shape,
+        posX: clamp(spot.x, 60, MAP_W - 60),
+        posY: clamp(spot.y, 50, MAP_H - 50),
+      })
+      setNewTable((previous) => ({ ...previous, name: '' }))
+      await loadFloor()
+    })
+  }
+
+  function changeShape(shape: TableShape) {
+    if (!token || !selectedTable) return
+    run(async () => {
+      await posApi.patchTable(token, selectedTable.id, { shape })
+      await loadFloor()
+    })
+  }
+
+  function removeTable() {
+    if (!token || !selectedTable) return
+    run(async () => {
+      await posApi.patchTable(token, selectedTable.id, { active: false })
+      setSelectedTableId('')
+      await loadFloor()
+    })
+  }
+
+  // ---------- Comandero ----------
+
+  function openOrder() {
+    if (!token || !location || !selectedTable) return
+    run(async () => {
+      const data = await posApi.openOrder(token, location.id, { tableId: selectedTable.id, guests })
+      setOrder(data.order)
+      await loadFloor()
+    })
+  }
+
+  function startPick(product: MenuProduct) {
+    if (!order) return
+    if (!product.modifierGroups.length) {
+      addProduct(product, 1, [], '')
+      return
+    }
+    setPicking(product)
+    setPickOptions([])
+    setPickNotes('')
+    setPickQty(1)
+  }
+
+  function addProduct(product: MenuProduct, quantity: number, optionIds: string[], notes: string) {
+    if (!token || !order) return
+    run(async () => {
+      const data = await posApi.addItems(token, order.id, [
+        { productId: product.id, quantity, modifierOptionIds: optionIds, ...(notes.trim() ? { notes: notes.trim() } : {}) },
+      ])
+      setOrder(data.order)
+      setPicking(null)
+      await loadFloor()
+    })
+  }
+
+  function toggleOption(group: ModifierGroup, optionId: string) {
+    setPickOptions((previous) => {
+      if (previous.includes(optionId)) return previous.filter((value) => value !== optionId)
+      const groupIds = group.options.map((option) => option.id)
+      const chosenInGroup = previous.filter((value) => groupIds.includes(value))
+      // Si el grupo ya está lleno, la nueva opción reemplaza a la más antigua.
+      const kept = chosenInGroup.length >= group.maxSelect ? previous.filter((value) => value !== chosenInGroup[0]) : previous
+      return [...kept, optionId]
+    })
+  }
+
+  function sendToKitchen() {
+    if (!token || !order) return
+    run(async () => {
+      const data = await posApi.send(token, order.id)
+      setOrder(data.order)
+      await loadFloor()
+      setNotice(
+        data.withoutStation.length
+          ? `Enviado. Sin estación asignada, no saldrán en ningún monitor: ${data.withoutStation.join(', ')}`
+          : 'Enviado a cocina',
+      )
+    })
+  }
+
+  function confirmCancelItem() {
+    if (!token || !order || !cancelId || !cancelReason.trim()) return
+    run(async () => {
+      await posApi.cancelItem(token, cancelId, cancelReason.trim())
+      const data = await posApi.order(token, order.id)
+      setOrder(data.order)
+      setCancelId('')
+      setCancelReason('')
+      await loadFloor()
+    })
+  }
+
+  function startPay() {
+    if (!order) return
+    setPayRows([{ method: 'EFECTIVO', amount: Number(order.total).toFixed(2), tip: '' }])
+  }
+
+  function updatePayRow(index: number, patch: Partial<PayRow>) {
+    setPayRows((previous) => (previous ? previous.map((row, i) => (i === index ? { ...row, ...patch } : row)) : previous))
+  }
+
+  const paidCents = (payRows || []).reduce((sum, row) => sum + Math.round(Number(row.amount || 0) * 100), 0)
+  const totalCents = Math.round(Number(order?.total || 0) * 100)
+  const remainingCents = totalCents - paidCents
+
+  function addPayRow() {
+    setPayRows((previous) =>
+      previous ? [...previous, { method: 'TARJETA', amount: (Math.max(0, remainingCents) / 100).toFixed(2), tip: '' }] : previous,
+    )
+  }
+
+  function confirmPay() {
+    if (!token || !order || !payRows) return
+    run(async () => {
+      await posApi.pay(
+        token,
+        order.id,
+        payRows
+          .filter((row) => Number(row.amount) > 0)
+          .map((row) => ({ method: row.method, amount: Number(row.amount), ...(Number(row.tip) > 0 ? { tip: Number(row.tip) } : {}) })),
+      )
+      setPayRows(null)
+      setOrder(null)
+      setSelectedTableId('')
+      await loadFloor()
+      setNotice('Cuenta cobrada')
+    })
+  }
+
+  // ---------- Render ----------
+
+  if (!locations.length) {
+    return (
+      <div className="pos-shell">
+        <p className="pos-empty">Tu usuario aún no tiene una sucursal asignada.</p>
+      </div>
+    )
+  }
+
+  const pendingToSend = order ? order.items.filter((item) => item.status === 'CAPTURADO').length : 0
+  const visibleItems = order ? order.items.filter((item) => item.status !== 'CANCELADO') : []
+  const pickGroups = picking
+    ? picking.modifierGroups
+        .map(({ groupId }) => modifierGroups.find((group) => group.id === groupId))
+        .filter((group): group is ModifierGroup => Boolean(group))
+    : []
+  const pickValid = pickGroups.every((group) => {
+    const count = group.options.filter((option) => pickOptions.includes(option.id)).length
+    return count >= group.minSelect && count <= group.maxSelect
+  })
+
+  return (
+    <div className="pos-shell">
+      <header className="pos-top">
+        <div className="pos-brand">
+          <Link to="/app" className="pos-back">
+            Quadre
+          </Link>
+          <span className="pos-title">Sala</span>
+        </div>
+        <div className="pos-top-actions">
+          {locations.length > 1 && (
+            <label className="pos-field">
+              <span className="pos-sr">Sucursal</span>
+              <select
+                value={location.id}
+                onChange={(event) => {
+                  setLocationId(event.target.value)
+                  setSelectedTableId('')
+                  setAreaId('')
+                  setEditMode(false)
+                  setDrafts({})
+                }}
+              >
+                {locations.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {canManage && !editMode && (
+            <button type="button" className="pos-btn" onClick={() => { setEditMode(true); selectTable('') }}>
+              Editar mapa
+            </button>
+          )}
+          {editMode && (
+            <>
+              <button type="button" className="pos-btn" disabled={busy} onClick={() => { setEditMode(false); setDrafts({}) }}>
+                Descartar
+              </button>
+              <button type="button" className="pos-btn pos-btn-primary" disabled={busy} onClick={saveLayout}>
+                Guardar mapa
+              </button>
+            </>
+          )}
+        </div>
+      </header>
+
+      {error && <p className="pos-alert pos-alert-error" role="alert">{error}</p>}
+      {notice && <p className="pos-alert" role="status">{notice}</p>}
+
+      <div className="pos-body">
+        <section className="pos-floor" aria-label="Mapa de mesas">
+          <div className="pos-tabs">
+            {areas.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className={`pos-tab${item.id === area?.id ? ' is-active' : ''}`}
+                onClick={() => { setAreaId(item.id); selectTable('') }}
+              >
+                {item.name}
+              </button>
+            ))}
+            {editMode && (
+              <span className="pos-inline-form">
+                <input
+                  aria-label="Nombre del área nueva"
+                  placeholder="Área nueva, ej. Terraza"
+                  value={newArea}
+                  onChange={(event) => setNewArea(event.target.value)}
+                />
+                <button type="button" className="pos-btn" disabled={busy || !newArea.trim()} onClick={addArea}>
+                  Agregar área
+                </button>
+              </span>
+            )}
+          </div>
+
+          {loaded && !areas.length && (
+            <p className="pos-empty">
+              {canManage
+                ? 'Aún no hay áreas. Entra a "Editar mapa" para crear la primera, por ejemplo Salón.'
+                : 'Aún no hay mesas configuradas. Pídele a un gerente que arme el mapa.'}
+            </p>
+          )}
+
+          {area && (
+            <div className={`pos-map${editMode ? ' is-editing' : ''}`} ref={mapRef}>
+              {!tables.length && <p className="pos-map-hint">Esta área no tiene mesas todavía.</p>}
+              {tables.map((table, index) => {
+                const point = pointFor(table, index)
+                const state = table.order
+                  ? table.order.status === 'PIDIO_CUENTA'
+                    ? 'bill'
+                    : table.order.pendingInKitchen > 0
+                      ? 'kitchen'
+                      : 'busy'
+                  : 'free'
+                return (
+                  <button
+                    key={table.id}
+                    type="button"
+                    className={`pos-table is-${state} is-${table.shape.toLowerCase()}${table.id === selectedTableId ? ' is-selected' : ''}`}
+                    style={{ left: `${(point.x / MAP_W) * 100}%`, top: `${(point.y / MAP_H) * 100}%` }}
+                    onClick={() => { if (!editMode) selectTable(table.id) }}
+                    onPointerDown={(event) => onTablePointerDown(event, table.id)}
+                    onPointerMove={onTablePointerMove}
+                    onPointerUp={onTablePointerUp}
+                    onPointerCancel={onTablePointerUp}
+                  >
+                    <span className="pos-table-name">{table.name}</span>
+                    <span className="pos-table-meta">
+                      {table.order
+                        ? `${fmt(table.order.total)} · ${minutesSince(table.order.openedAt)} min`
+                        : `${table.seats} lugares`}
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+          )}
+
+          {area && !editMode && (
+            <ul className="pos-legend">
+              <li><span className="pos-dot is-free" /> Libre</li>
+              <li><span className="pos-dot is-busy" /> Ocupada</li>
+              <li><span className="pos-dot is-kitchen" /> Esperando cocina</li>
+              <li><span className="pos-dot is-bill" /> Pidió la cuenta</li>
+            </ul>
+          )}
+
+          {area && editMode && (
+            <div className="pos-edit-bar">
+              <div className="pos-inline-form">
+                <input
+                  aria-label="Nombre de la mesa"
+                  placeholder={`Mesa ${tables.length + 1}`}
+                  value={newTable.name}
+                  onChange={(event) => setNewTable((previous) => ({ ...previous, name: event.target.value }))}
+                />
+                <label className="pos-field">
+                  Lugares
+                  <input
+                    type="number"
+                    min={1}
+                    max={99}
+                    value={newTable.seats}
+                    onChange={(event) => setNewTable((previous) => ({ ...previous, seats: clamp(Number(event.target.value) || 1, 1, 99) }))}
+                  />
+                </label>
+                <label className="pos-field">
+                  Forma
+                  <select
+                    value={newTable.shape}
+                    onChange={(event) => setNewTable((previous) => ({ ...previous, shape: event.target.value as TableShape }))}
+                  >
+                    {(Object.keys(shapeLabels) as TableShape[]).map((shape) => (
+                      <option key={shape} value={shape}>{shapeLabels[shape]}</option>
+                    ))}
+                  </select>
+                </label>
+                <button type="button" className="pos-btn" disabled={busy} onClick={addTable}>
+                  Agregar mesa
+                </button>
+              </div>
+              {selectedTable && (
+                <div className="pos-inline-form">
+                  <strong>{selectedTable.name}</strong>
+                  {(Object.keys(shapeLabels) as TableShape[]).map((shape) => (
+                    <button
+                      key={shape}
+                      type="button"
+                      className={`pos-btn${selectedTable.shape === shape ? ' is-active' : ''}`}
+                      disabled={busy}
+                      onClick={() => changeShape(shape)}
+                    >
+                      {shapeLabels[shape]}
+                    </button>
+                  ))}
+                  <button type="button" className="pos-btn pos-btn-danger" disabled={busy} onClick={removeTable}>
+                    Quitar mesa
+                  </button>
+                </div>
+              )}
+              <p className="pos-hint">Arrastra las mesas para acomodarlas como están en el restaurante y guarda el mapa.</p>
+            </div>
+          )}
+        </section>
+
+        {!editMode && (
+          <aside className="pos-panel" aria-label="Comanda">
+            {!selectedTable && <p className="pos-empty">Toca una mesa para abrir o ver su cuenta.</p>}
+
+            {selectedTable && !selectedTable.order && (
+              <div className="pos-open">
+                <h2>{selectedTable.name}</h2>
+                <p className="pos-hint">{selectedTable.seats} lugares · libre</p>
+                <div className="pos-stepper">
+                  <span>Personas</span>
+                  <button type="button" className="pos-btn" aria-label="Una persona menos" onClick={() => setGuests((value) => Math.max(1, value - 1))}>−</button>
+                  <strong>{guests}</strong>
+                  <button type="button" className="pos-btn" aria-label="Una persona más" onClick={() => setGuests((value) => Math.min(99, value + 1))}>+</button>
+                </div>
+                <button type="button" className="pos-btn pos-btn-primary pos-btn-block" disabled={busy} onClick={openOrder}>
+                  Abrir cuenta
+                </button>
+              </div>
+            )}
+
+            {selectedTable && selectedTable.order && !order && <p className="pos-hint">Cargando la cuenta…</p>}
+
+            {selectedTable && order && (
+              <>
+                <div className="pos-panel-head">
+                  <h2>{selectedTable.name}</h2>
+                  <span className="pos-hint">Folio {order.folio} · {order.guests} personas</span>
+                </div>
+
+                <ul className="pos-items">
+                  {!visibleItems.length && <li className="pos-hint">Sin productos todavía.</li>}
+                  {visibleItems.map((item) => (
+                    <li key={item.id} className="pos-item">
+                      <div className="pos-item-line">
+                        <span>{item.quantity} × {item.name}</span>
+                        <span className="q-mono">
+                          {fmt((Number(item.unitPrice) + item.modifiers.reduce((sum, modifier) => sum + Number(modifier.priceDelta), 0)) * item.quantity)}
+                        </span>
+                      </div>
+                      {(item.modifiers.length > 0 || item.notes) && (
+                        <div className="pos-item-mods">
+                          {[...item.modifiers.map((modifier) => modifier.name), item.notes].filter(Boolean).join(' · ')}
+                        </div>
+                      )}
+                      <div className="pos-item-line">
+                        <span className={`pos-chip is-${item.status.toLowerCase()}`}>{itemStatusLabels[item.status]}</span>
+                        {cancelId !== item.id && (
+                          <button type="button" className="pos-link" onClick={() => { setCancelId(item.id); setCancelReason('') }}>
+                            Cancelar
+                          </button>
+                        )}
+                      </div>
+                      {cancelId === item.id && (
+                        <div className="pos-inline-form">
+                          <input
+                            aria-label="Motivo de la cancelación"
+                            placeholder="Motivo"
+                            value={cancelReason}
+                            onChange={(event) => setCancelReason(event.target.value)}
+                          />
+                          <button type="button" className="pos-btn pos-btn-danger" disabled={busy || !cancelReason.trim()} onClick={confirmCancelItem}>
+                            Confirmar
+                          </button>
+                          <button type="button" className="pos-btn" onClick={() => setCancelId('')}>No</button>
+                        </div>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+
+                {!payRows && !picking && (
+                  <div className="pos-menu">
+                    {!categories.length && <p className="pos-hint">Aún no hay menú cargado para este negocio.</p>}
+                    <div className="pos-tabs">
+                      {categories.map((category) => (
+                        <button
+                          key={category.id}
+                          type="button"
+                          className={`pos-tab${category.id === activeCategory?.id ? ' is-active' : ''}`}
+                          onClick={() => setCategoryId(category.id)}
+                        >
+                          {category.name}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="pos-products">
+                      {(activeCategory?.products || []).map((product) => (
+                        <button key={product.id} type="button" className="pos-product" disabled={busy} onClick={() => startPick(product)}>
+                          <span>{product.name}</span>
+                          <span className="q-mono">{fmt(product.price)}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {picking && (
+                  <div className="pos-sheet">
+                    <h3>{picking.name}</h3>
+                    {pickGroups.map((group) => (
+                      <fieldset key={group.id} className="pos-group">
+                        <legend>
+                          {group.name}
+                          <span className="pos-hint">
+                            {group.minSelect > 0 ? ` · elige ${group.minSelect === group.maxSelect ? group.minSelect : `de ${group.minSelect} a ${group.maxSelect}`}` : ` · hasta ${group.maxSelect}`}
+                          </span>
+                        </legend>
+                        {group.options.map((option) => (
+                          <button
+                            key={option.id}
+                            type="button"
+                            aria-pressed={pickOptions.includes(option.id)}
+                            className={`pos-tab${pickOptions.includes(option.id) ? ' is-active' : ''}`}
+                            onClick={() => toggleOption(group, option.id)}
+                          >
+                            {option.name}
+                            {Number(option.priceDelta) > 0 ? ` +${fmt(option.priceDelta)}` : ''}
+                          </button>
+                        ))}
+                      </fieldset>
+                    ))}
+                    <input
+                      aria-label="Nota para cocina"
+                      placeholder="Nota para cocina (opcional)"
+                      value={pickNotes}
+                      onChange={(event) => setPickNotes(event.target.value)}
+                    />
+                    <div className="pos-stepper">
+                      <span>Cantidad</span>
+                      <button type="button" className="pos-btn" aria-label="Uno menos" onClick={() => setPickQty((value) => Math.max(1, value - 1))}>−</button>
+                      <strong>{pickQty}</strong>
+                      <button type="button" className="pos-btn" aria-label="Uno más" onClick={() => setPickQty((value) => Math.min(99, value + 1))}>+</button>
+                    </div>
+                    <div className="pos-actions">
+                      <button type="button" className="pos-btn" onClick={() => setPicking(null)}>Regresar</button>
+                      <button
+                        type="button"
+                        className="pos-btn pos-btn-primary"
+                        disabled={busy || !pickValid}
+                        onClick={() => addProduct(picking, pickQty, pickOptions, pickNotes)}
+                      >
+                        Agregar
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {payRows && (
+                  <div className="pos-sheet">
+                    <h3>Cobrar {fmt(order.total)}</h3>
+                    {payRows.map((row, index) => (
+                      <div key={index} className="pos-pay-row">
+                        <select aria-label="Forma de pago" value={row.method} onChange={(event) => updatePayRow(index, { method: event.target.value as PayMethod })}>
+                          {payMethodLabels.map((method) => (
+                            <option key={method.value} value={method.value}>{method.label}</option>
+                          ))}
+                        </select>
+                        <label className="pos-field">
+                          Monto
+                          <input type="number" min={0} step="0.01" inputMode="decimal" value={row.amount} onChange={(event) => updatePayRow(index, { amount: event.target.value })} />
+                        </label>
+                        <label className="pos-field">
+                          Propina
+                          <input type="number" min={0} step="0.01" inputMode="decimal" value={row.tip} onChange={(event) => updatePayRow(index, { tip: event.target.value })} />
+                        </label>
+                      </div>
+                    ))}
+                    <p className={`pos-hint${remainingCents !== 0 ? ' is-warn' : ''}`}>
+                      {remainingCents === 0
+                        ? 'Los pagos cubren el total.'
+                        : remainingCents > 0
+                          ? `Faltan ${fmt(remainingCents / 100)}`
+                          : `Sobran ${fmt(-remainingCents / 100)}`}
+                    </p>
+                    <div className="pos-actions">
+                      <button type="button" className="pos-btn" onClick={() => setPayRows(null)}>Regresar</button>
+                      <button type="button" className="pos-btn" disabled={remainingCents <= 0} onClick={addPayRow}>Otro pago</button>
+                      <button type="button" className="pos-btn pos-btn-primary" disabled={busy || remainingCents !== 0} onClick={confirmPay}>
+                        Confirmar cobro
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {!payRows && !picking && (
+                  <div className="pos-foot">
+                    <div className="pos-total">
+                      <span>Total</span>
+                      <strong className="q-mono">{fmt(order.total)}</strong>
+                    </div>
+                    <div className="pos-actions">
+                      <button type="button" className="pos-btn" disabled={busy || pendingToSend === 0} onClick={sendToKitchen}>
+                        Enviar a cocina{pendingToSend ? ` (${pendingToSend})` : ''}
+                      </button>
+                      <button
+                        type="button"
+                        className="pos-btn pos-btn-primary"
+                        disabled={busy || !visibleItems.length || pendingToSend > 0}
+                        onClick={startPay}
+                      >
+                        Cobrar
+                      </button>
+                    </div>
+                    {pendingToSend > 0 && <p className="pos-hint">Envía a cocina lo pendiente antes de cobrar.</p>}
+                  </div>
+                )}
+              </>
+            )}
+          </aside>
+        )}
+      </div>
+    </div>
+  )
+}

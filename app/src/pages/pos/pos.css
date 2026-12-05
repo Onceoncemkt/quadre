@@ -1,0 +1,482 @@
+/* Punto de venta: pantalla oscura para sala, pensada para tablet. */
+.pos-shell {
+  --pos-bg: var(--tinta);
+  --pos-card: var(--tinta2);
+  --pos-line: var(--lineaD);
+  --pos-text: #f7f7f2;
+  --pos-muted: #b9c6cc;
+  --pos-amber: #f5b942;
+  --pos-red: #ff8a75;
+  min-height: 100vh;
+  background: var(--pos-bg);
+  color: var(--pos-text);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.pos-shell button,
+.pos-shell input,
+.pos-shell select {
+  font: inherit;
+}
+
+.pos-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.pos-brand {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.pos-back {
+  color: var(--cuadro);
+  font-weight: 800;
+  font-size: 20px;
+  text-decoration: none;
+}
+
+.pos-title {
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.pos-top-actions,
+.pos-actions,
+.pos-inline-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.pos-btn,
+.pos-tab {
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: 10px;
+  border: 1px solid var(--pos-line);
+  background: var(--pos-card);
+  color: var(--pos-text);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pos-btn:disabled,
+.pos-product:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.pos-btn-primary,
+.pos-tab.is-active,
+.pos-btn.is-active {
+  background: var(--cuadro);
+  border-color: var(--cuadro);
+  color: var(--tinta);
+  font-weight: 800;
+}
+
+.pos-btn-danger {
+  border-color: var(--pos-red);
+  color: var(--pos-red);
+}
+
+.pos-btn-block {
+  width: 100%;
+}
+
+.pos-link {
+  background: none;
+  border: 0;
+  padding: 8px 0;
+  min-height: 44px;
+  color: var(--pos-muted);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.pos-shell input,
+.pos-shell select {
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid var(--pos-line);
+  background: var(--pos-bg);
+  color: var(--pos-text);
+}
+
+.pos-shell input[type='number'] {
+  width: 96px;
+}
+
+.pos-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--pos-muted);
+}
+
+.pos-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.pos-alert {
+  margin: 0;
+  padding: 12px 16px;
+  border-radius: 10px;
+  background: var(--pos-card);
+  border: 1px solid var(--cuadro);
+}
+
+.pos-alert-error {
+  border-color: var(--pos-red);
+  color: var(--pos-red);
+}
+
+.pos-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.pos-floor {
+  flex: 999 1 560px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.pos-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* El mapa conserva la proporción de la cuadrícula lógica (1000 x 600). */
+.pos-map {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 5 / 3;
+  border-radius: 16px;
+  border: 1px solid var(--pos-line);
+  background: var(--pos-card);
+  overflow: hidden;
+}
+
+.pos-map.is-editing {
+  background-image:
+    linear-gradient(var(--pos-line) 1px, transparent 1px),
+    linear-gradient(90deg, var(--pos-line) 1px, transparent 1px);
+  background-size: 5% 8.3333%;
+}
+
+.pos-map-hint {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  color: var(--pos-muted);
+}
+
+.pos-table {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 11%;
+  aspect-ratio: 1;
+  min-width: 64px;
+  padding: 4px;
+  border-radius: 12px;
+  border: 2px solid var(--pos-line);
+  background: var(--pos-bg);
+  color: var(--pos-text);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  cursor: pointer;
+  overflow: hidden;
+}
+
+.pos-table.is-redonda {
+  border-radius: 50%;
+}
+
+.pos-table.is-rectangular {
+  width: 18%;
+  aspect-ratio: 5 / 3;
+  min-width: 104px;
+}
+
+.pos-map.is-editing .pos-table {
+  cursor: grab;
+  touch-action: none;
+}
+
+.pos-table-name {
+  font-weight: 800;
+  font-size: clamp(12px, 1.3vw, 16px);
+  line-height: 1.1;
+  text-align: center;
+}
+
+.pos-table-meta {
+  font-size: clamp(10px, 1vw, 13px);
+  line-height: 1.1;
+  text-align: center;
+}
+
+/* Estados: cambian color y también claridad, para no depender solo del tono. */
+.pos-table.is-busy {
+  background: #3e5866;
+  border-color: var(--cuadro);
+}
+
+.pos-table.is-kitchen {
+  background: var(--pos-amber);
+  border-color: var(--pos-amber);
+  color: var(--tinta);
+}
+
+.pos-table.is-bill {
+  background: #f7f7f2;
+  border-color: #f7f7f2;
+  color: var(--tinta);
+}
+
+.pos-table.is-selected {
+  outline: 3px solid var(--cuadro);
+  outline-offset: 3px;
+}
+
+.pos-legend {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  font-size: 14px;
+  color: var(--pos-muted);
+}
+
+.pos-legend li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pos-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  border: 2px solid var(--pos-line);
+  background: var(--pos-bg);
+}
+
+.pos-dot.is-busy {
+  background: #3e5866;
+  border-color: var(--cuadro);
+}
+
+.pos-dot.is-kitchen {
+  background: var(--pos-amber);
+  border-color: var(--pos-amber);
+}
+
+.pos-dot.is-bill {
+  background: #f7f7f2;
+  border-color: #f7f7f2;
+}
+
+.pos-edit-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pos-panel {
+  flex: 1 1 360px;
+  min-width: 0;
+  background: var(--pos-card);
+  border: 1px solid var(--pos-line);
+  border-radius: 16px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.pos-panel h2,
+.pos-panel h3 {
+  margin: 0;
+}
+
+.pos-panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pos-open {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.pos-stepper {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.pos-stepper strong {
+  min-width: 28px;
+  text-align: center;
+  font-size: 20px;
+}
+
+.pos-empty,
+.pos-hint {
+  margin: 0;
+  color: var(--pos-muted);
+  font-size: 14px;
+}
+
+.pos-hint.is-warn {
+  color: var(--pos-amber);
+}
+
+.pos-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 34vh;
+  overflow-y: auto;
+}
+
+.pos-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--pos-line);
+}
+
+.pos-item-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-weight: 600;
+}
+
+.pos-item-mods {
+  font-size: 14px;
+  color: var(--pos-amber);
+}
+
+.pos-chip {
+  font-size: 12px;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--pos-line);
+  color: var(--pos-muted);
+}
+
+.pos-chip.is-enviado {
+  border-color: var(--pos-amber);
+  color: var(--pos-amber);
+}
+
+.pos-chip.is-listo,
+.pos-chip.is-entregado {
+  border-color: var(--cuadro);
+  color: var(--cuadro);
+}
+
+.pos-menu,
+.pos-sheet,
+.pos-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pos-products {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 8px;
+}
+
+.pos-product {
+  min-height: 64px;
+  padding: 10px;
+  border-radius: 10px;
+  border: 1px solid var(--pos-line);
+  background: var(--pos-bg);
+  color: var(--pos-text);
+  text-align: left;
+  font-weight: 600;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.pos-group {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.pos-group legend {
+  padding: 0;
+  margin-bottom: 6px;
+  font-weight: 700;
+}
+
+.pos-pay-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.pos-total {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  border-top: 1px solid var(--pos-line);
+  padding-top: 12px;
+}
+
+.pos-total strong {
+  font-size: 28px;
+}

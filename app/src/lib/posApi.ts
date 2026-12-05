@@ -1,0 +1,108 @@
+// Cliente del punto de venta. Vive aparte de api.ts para no hacerlo crecer más.
+const API_URL = import.meta.env.VITE_API_URL || 'http://127.0.0.1:4000'
+
+async function request<T>(token: string, method: string, path: string, body?: unknown): Promise<T> {
+  const response = await fetch(`${API_URL}${path}`, {
+    method,
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  })
+  const json = await response.json().catch(() => null)
+  if (!response.ok) throw new Error(json?.error || 'Error de red')
+  return json as T
+}
+
+export type TableShape = 'CUADRADA' | 'REDONDA' | 'RECTANGULAR'
+export type OrderStatus = 'ABIERTA' | 'PIDIO_CUENTA' | 'PAGADA' | 'CANCELADA'
+export type ItemStatus = 'CAPTURADO' | 'ENVIADO' | 'LISTO' | 'ENTREGADO' | 'CANCELADO'
+export type PayMethod = 'EFECTIVO' | 'TARJETA' | 'TRANSFERENCIA' | 'APP' | 'OTRO'
+
+export type OrderSummary = {
+  id: string
+  folio: number
+  tableId: string | null
+  type: string
+  status: OrderStatus
+  guests: number
+  customerName: string | null
+  openedAt: string
+  total: string
+  pendingInKitchen: number
+}
+
+export type FloorTable = {
+  id: string
+  areaId: string
+  name: string
+  seats: number
+  posX: number | null
+  posY: number | null
+  shape: TableShape
+  order: OrderSummary | null
+}
+
+export type FloorArea = { id: string; name: string; tables: FloorTable[] }
+
+export type ModifierOption = { id: string; name: string; priceDelta: string }
+export type ModifierGroup = { id: string; name: string; minSelect: number; maxSelect: number; options: ModifierOption[] }
+export type MenuProduct = { id: string; name: string; price: string; modifierGroups: Array<{ groupId: string }> }
+export type MenuCategory = { id: string; name: string; products: MenuProduct[] }
+
+export type OrderItem = {
+  id: string
+  name: string
+  unitPrice: string
+  quantity: number
+  notes: string | null
+  status: ItemStatus
+  modifiers: Array<{ id: string; name: string; priceDelta: string }>
+}
+
+export type Order = {
+  id: string
+  folio: number
+  tableId: string | null
+  status: OrderStatus
+  guests: number
+  subtotal: string
+  discount: string
+  total: string
+  items: OrderItem[]
+}
+
+export const posApi = {
+  floor: (token: string, locationId: string) =>
+    request<{ areas: FloorArea[]; ordersWithoutTable: OrderSummary[] }>(token, 'GET', `/locations/${locationId}/pos/floor`),
+  config: (token: string, locationId: string) =>
+    request<{ categories: MenuCategory[]; modifierGroups: ModifierGroup[] }>(token, 'GET', `/locations/${locationId}/pos/config`),
+  createArea: (token: string, locationId: string, name: string) =>
+    request<{ area: { id: string } }>(token, 'POST', `/locations/${locationId}/pos/areas`, { name }),
+  createTable: (
+    token: string,
+    areaId: string,
+    payload: { name: string; seats: number; shape: TableShape; posX: number; posY: number },
+  ) => request<{ table: FloorTable }>(token, 'POST', `/pos/areas/${areaId}/tables`, payload),
+  patchTable: (token: string, tableId: string, payload: { shape?: TableShape; seats?: number; name?: string; active?: boolean }) =>
+    request<{ table: FloorTable }>(token, 'PATCH', `/pos/tables/${tableId}`, payload),
+  saveLayout: (token: string, areaId: string, tables: Array<{ id: string; posX: number; posY: number }>) =>
+    request<{ saved: number }>(token, 'PUT', `/pos/areas/${areaId}/layout`, { tables }),
+  openOrder: (token: string, locationId: string, payload: { tableId: string; guests: number }) =>
+    request<{ order: Order }>(token, 'POST', `/locations/${locationId}/pos/orders`, payload),
+  order: (token: string, orderId: string) => request<{ order: Order }>(token, 'GET', `/pos/orders/${orderId}`),
+  addItems: (
+    token: string,
+    orderId: string,
+    items: Array<{ productId: string; quantity: number; notes?: string; modifierOptionIds?: string[] }>,
+  ) => request<{ order: Order }>(token, 'POST', `/pos/orders/${orderId}/items`, { items }),
+  send: (token: string, orderId: string) =>
+    request<{ order: Order; sent: number; withoutStation: string[] }>(token, 'POST', `/pos/orders/${orderId}/send`),
+  requestBill: (token: string, orderId: string) =>
+    request<{ order: Order }>(token, 'POST', `/pos/orders/${orderId}/request-bill`),
+  cancelItem: (token: string, itemId: string, reason: string) =>
+    request<{ item: OrderItem }>(token, 'POST', `/pos/order-items/${itemId}/cancel`, { reason }),
+  pay: (
+    token: string,
+    orderId: string,
+    payments: Array<{ method: PayMethod; amount: number; tip?: number }>,
+  ) => request<{ order: Order }>(token, 'POST', `/pos/orders/${orderId}/pay`, { payments }),
+}

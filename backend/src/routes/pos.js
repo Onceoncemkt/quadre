@@ -16,8 +16,30 @@ const id = z.string().trim().min(1);
 const areaSchema = z.object({ name: z.string().trim().min(1), sortOrder: z.coerce.number().int().optional() });
 const tableSchema = z.object({
   name: z.string().trim().min(1),
+  shape: z.enum(['CUADRADA', 'REDONDA', 'RECTANGULAR']).optional(),
+  posX: z.coerce.number().int().min(0).max(1000).optional(),
+  posY: z.coerce.number().int().min(0).max(600).optional(),
   seats: z.coerce.number().int().min(1).max(99).optional(),
   sortOrder: z.coerce.number().int().optional(),
+});
+const tablePatchSchema = z
+  .object({
+    name: z.string().trim().min(1).optional(),
+    seats: z.coerce.number().int().min(1).max(99).optional(),
+    shape: z.enum(['CUADRADA', 'REDONDA', 'RECTANGULAR']).optional(),
+    active: z.boolean().optional(),
+  })
+  .refine((data) => Object.keys(data).length > 0, { message: 'Debes enviar al menos un campo' });
+const layoutSchema = z.object({
+  tables: z
+    .array(
+      z.object({
+        id,
+        posX: z.coerce.number().int().min(0).max(1000),
+        posY: z.coerce.number().int().min(0).max(600),
+      }),
+    )
+    .min(1),
 });
 const stationSchema = z
   .object({
@@ -238,6 +260,47 @@ posRouter.post(
     const data = tableSchema.parse(req.body);
     const table = await prisma.posTable.create({ data: { ...data, areaId: area.id } });
     res.status(201).json({ ok: true, table });
+  }),
+);
+
+posRouter.patch(
+  '/pos/tables/:tableId',
+  authMiddleware,
+  handler(async (req, res) => {
+    const current = await prisma.posTable.findUnique({ where: { id: req.params.tableId }, include: { area: true } });
+    if (!current) throw new HttpError(404, 'Mesa no encontrada');
+    await requireLocationAccess(req.userId, current.area.locationId, managerRoles);
+    const data = tablePatchSchema.parse(req.body);
+    if (data.active === false) {
+      const busy = await prisma.posOrder.findFirst({
+        where: { tableId: current.id, status: { in: openOrderStatuses } },
+        select: { id: true },
+      });
+      if (busy) throw new HttpError(409, 'La mesa tiene una orden abierta');
+    }
+    const table = await prisma.posTable.update({ where: { id: current.id }, data });
+    res.json({ ok: true, table });
+  }),
+);
+
+// Guarda de una vez la posición de las mesas de un área en el mapa.
+posRouter.put(
+  '/pos/areas/:areaId/layout',
+  authMiddleware,
+  handler(async (req, res) => {
+    const area = await prisma.posArea.findUnique({ where: { id: req.params.areaId } });
+    if (!area) throw new HttpError(404, 'Área no encontrada');
+    await requireLocationAccess(req.userId, area.locationId, managerRoles);
+    const { tables } = layoutSchema.parse(req.body);
+    const ids = [...new Set(tables.map((table) => table.id))];
+    const found = await prisma.posTable.count({ where: { id: { in: ids }, areaId: area.id } });
+    if (found !== ids.length) throw new HttpError(400, 'Alguna mesa no pertenece a esta área');
+    await prisma.$transaction(
+      tables.map((table) =>
+        prisma.posTable.update({ where: { id: table.id }, data: { posX: table.posX, posY: table.posY } }),
+      ),
+    );
+    res.json({ ok: true, saved: tables.length });
   }),
 );
 

@@ -669,11 +669,22 @@ model PosTable {
   seats     Int      @default(4)
   sortOrder Int      @default(0)
   active    Boolean  @default(true)
+  // Posición en el mapa de la sala, en una cuadrícula lógica de 1000 x 600.
+  // Null = aún sin acomodar; la pantalla la coloca en fila.
+  posX      Int?
+  posY      Int?
+  shape     PosTableShape @default(CUADRADA)
 
   area      PosArea  @relation(fields: [areaId], references: [id], onDelete: Cascade)
   orders    PosOrder[]
 
   @@unique([areaId, name])
+}
+
+enum PosTableShape {
+  CUADRADA
+  REDONDA
+  RECTANGULAR
 }
 
 // Estación de producción: cada monitor muestra una.
