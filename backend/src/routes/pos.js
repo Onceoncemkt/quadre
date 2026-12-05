@@ -1317,6 +1317,52 @@ posRouter.get(
   }),
 );
 
+// Lo que lleva vendido hoy quien entró con su PIN: solo sus cuentas.
+posRouter.get(
+  '/locations/:locationId/pos/my-sales',
+  posAuth,
+  handler(async (req, res) => {
+    const { location } = await requireLocationAccess(req.userId, req.params.locationId);
+    const staff = await staffFrom(req, location.businessId);
+    if (!staff) throw new HttpError(403, 'Entra con tu PIN para ver tus ventas');
+    const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' });
+    const range = mexicoDayRange(today);
+
+    const orders = await prisma.posOrder.findMany({
+      where: { locationId: location.id, staffId: staff.id, status: { not: 'CANCELADA' }, openedAt: { gte: range.start, lt: range.end } },
+      orderBy: { openedAt: 'desc' },
+      include: { table: { select: { name: true } }, items: { include: { modifiers: true } }, payments: true },
+    });
+
+    const totals = { sales: 0, total: 0, tips: 0, open: 0, openTotal: 0 };
+    const rows = orders.map((order) => {
+      const paid = order.status === 'PAGADA';
+      const tips = order.payments.reduce((sum, payment) => sum + toCents(payment.tip), 0);
+      const total = paid ? toCents(order.total) : Math.max(0, orderSubtotalCents(order.items) - toCents(order.discount));
+      if (paid) {
+        totals.sales += 1;
+        totals.total += total;
+        totals.tips += tips;
+      } else {
+        totals.open += 1;
+        totals.openTotal += total;
+      }
+      return { id: order.id, folio: order.folio, paid, table: order.table ? order.table.name : null, total: fromCents(total), tips: fromCents(tips) };
+    });
+
+    res.json({
+      ok: true,
+      name: staff.name,
+      sales: totals.sales,
+      total: fromCents(totals.total),
+      tips: fromCents(totals.tips),
+      open: totals.open,
+      openTotal: fromCents(totals.openTotal),
+      orders: rows,
+    });
+  }),
+);
+
 posRouter.get(
   '/locations/:locationId/pos/sales',
   posAuth,

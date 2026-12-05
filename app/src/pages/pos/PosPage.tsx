@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { posApi } from '../../lib/posApi'
+import type { MySales } from '../../lib/posApi'
 import type {
   FloorArea,
   FloorTable,
@@ -163,6 +164,11 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
     }
     setError(message)
   }, [onSessionLock])
+  const [mine, setMine] = useState<MySales | null>(null)
+  function openMine() {
+    if (!token || !location) return
+    posApi.mySales(token, location.id).then(setMine).catch(fail)
+  }
 
   const loadFloor = useCallback(async () => {
     if (!token || !location) return
@@ -212,13 +218,14 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
     }
   }, [token, location, accountIsAdmin, viaLink])
 
-  // Si nadie toca la pantalla en dos minutos, se bloquea para el siguiente mesero.
+  // En la tablet compartida, si nadie toca la pantalla en diez minutos se bloquea
+  // para el siguiente mesero. En el celular de cada quien la sesión se queda abierta.
   useEffect(() => {
-    if ((!requirePin && !viaLink) || !staff) return
-    let timer = window.setTimeout(lock, 120000)
+    if (!requirePin || viaLink || !staff) return
+    let timer = window.setTimeout(lock, 600000)
     const reset = () => {
       window.clearTimeout(timer)
-      timer = window.setTimeout(lock, 120000)
+      timer = window.setTimeout(lock, 600000)
     }
     window.addEventListener('pointerdown', reset)
     window.addEventListener('keydown', reset)
@@ -687,6 +694,9 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
           {staff && (
             <>
               <span className="pos-place">{staff.name}</span>
+              <button type="button" className="pos-btn" aria-expanded={Boolean(mine)} onClick={() => (mine ? setMine(null) : openMine())}>
+                Mis ventas
+              </button>
               <button type="button" className="pos-btn" onClick={() => { if (pendingToSend > 0) setLeaveTo('map'); else lock() }}>
                 Bloquear
               </button>
@@ -744,6 +754,44 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
             <button type="button" className="pos-link" disabled={busy} onClick={() => go(leaveTo)}>Salir sin enviar</button>
           </div>
         </div>
+      )}
+
+      {mine && (
+        <section className="pos-mine" aria-label="Mis ventas de hoy">
+          <div className="pos-mine-head">
+            <h2>Mis ventas de hoy</h2>
+            <button type="button" className="pos-btn" onClick={() => setMine(null)}>Cerrar</button>
+          </div>
+          <dl className="pos-mine-nums">
+            <div>
+              <dt>Vendido</dt>
+              <dd>{money.format(Number(mine.total))}</dd>
+              <small>{mine.sales === 1 ? '1 cuenta cobrada' : `${mine.sales} cuentas cobradas`}</small>
+            </div>
+            <div>
+              <dt>Propinas</dt>
+              <dd>{money.format(Number(mine.tips))}</dd>
+              <small>de las cuentas ya cobradas</small>
+            </div>
+            <div>
+              <dt>Por cobrar</dt>
+              <dd>{money.format(Number(mine.openTotal))}</dd>
+              <small>{mine.open === 1 ? '1 mesa abierta' : `${mine.open} mesas abiertas`}</small>
+            </div>
+          </dl>
+          {mine.orders.length === 0 && <p className="pos-hint">Todavía no abres ninguna cuenta hoy.</p>}
+          {mine.orders.length > 0 && (
+            <ul className="pos-mine-list">
+              {mine.orders.map((order) => (
+                <li key={order.id}>
+                  <span>{order.table || 'Sin mesa'}, cuenta {order.folio}</span>
+                  <span>{order.paid ? (Number(order.tips) > 0 ? `propina ${money.format(Number(order.tips))}` : 'sin propina') : 'abierta'}</span>
+                  <strong>{money.format(Number(order.total))}</strong>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
       )}
 
       <div className="pos-body">

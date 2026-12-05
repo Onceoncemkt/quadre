@@ -175,6 +175,16 @@ export type ClosingDraft = {
 
 export type StaffMember = { id: string; name: string; position: string; hasPin: boolean; posManager: boolean; active: boolean }
 
+export type MySales = {
+  name: string
+  sales: number
+  total: string
+  tips: string
+  open: number
+  openTotal: string
+  orders: Array<{ id: string; folio: number; paid: boolean; table: string | null; total: string; tips: string }>
+}
+
 export const posApi = {
   terminalInfo: (code: string) =>
     publicRequest<{ location: { id: string; name: string }; business: string }>('GET', `/pos/terminal/${encodeURIComponent(code)}`),
@@ -210,6 +220,7 @@ export const posApi = {
       lines: ClosingDraft['lines']
     },
   ) => request<{ cashStatus: 'CUADRO' | 'FALTANTE'; closing: { difference: string } }>(token, 'POST', `/locations/${locationId}/shift-closings`, payload),
+  mySales: (token: string, locationId: string) => request<MySales>(token, 'GET', `/locations/${locationId}/pos/my-sales`),
   sales: (token: string, locationId: string, date: string) =>
     request<SalesDay>(token, 'GET', `/locations/${locationId}/pos/sales?date=${encodeURIComponent(date)}`),
   adminConfig: (token: string, locationId: string) =>

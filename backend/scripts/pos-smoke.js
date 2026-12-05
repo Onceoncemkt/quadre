@@ -303,6 +303,13 @@ async function main() {
       why(paid),
     );
 
+    const mine = await call('GET', `/locations/${location.id}/pos/my-sales`, undefined, pass);
+    check(
+      'el mesero ve sus ventas y propinas del día',
+      mine.status === 200 && mine.json.sales === 1 && Number(mine.json.total) === 463 && Number(mine.json.tips) === 40,
+      why(mine),
+    );
+
     const again = await call('POST', `/pos/orders/${orderId}/pay`, { payments: [{ method: 'EFECTIVO', amount: 463 }] });
     check('no dejar cobrar dos veces', again.status === 409, why(again));
 
