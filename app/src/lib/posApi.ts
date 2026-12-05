@@ -70,7 +70,46 @@ export type Order = {
   items: OrderItem[]
 }
 
+export type Station = {
+  id: string
+  name: string
+  kind: 'PRODUCCION' | 'DESPACHO'
+  warnAfterMin: number
+  lateAfterMin: number
+}
+
+export type TicketItem = {
+  id: string
+  name: string
+  quantity: number
+  course: number
+  notes: string | null
+  modifiers: Array<{ id: string; name: string }>
+}
+
+export type Ticket = {
+  order: {
+    id: string
+    folio: number
+    type: 'MESA' | 'MOSTRADOR' | 'PARA_LLEVAR' | 'ENTREGA'
+    channel: string
+    customerName: string | null
+    externalRef: string | null
+    table: { name: string; area: { name: string } } | null
+  }
+  since: string | null
+  items: TicketItem[]
+}
+
 export const posApi = {
+  stations: (token: string, locationId: string) =>
+    request<{ stations: Station[] }>(token, 'GET', `/locations/${locationId}/pos/config`),
+  tickets: (token: string, stationId: string) =>
+    request<{ station: Station; serverTime: string; tickets: Ticket[] }>(token, 'GET', `/pos/stations/${stationId}/tickets`),
+  itemReady: (token: string, itemId: string) =>
+    request<{ item: { id: string } }>(token, 'POST', `/pos/order-items/${itemId}/ready`),
+  itemDelivered: (token: string, itemId: string) =>
+    request<{ item: { id: string } }>(token, 'POST', `/pos/order-items/${itemId}/delivered`),
   floor: (token: string, locationId: string) =>
     request<{ areas: FloorArea[]; ordersWithoutTable: OrderSummary[] }>(token, 'GET', `/locations/${locationId}/pos/floor`),
   config: (token: string, locationId: string) =>

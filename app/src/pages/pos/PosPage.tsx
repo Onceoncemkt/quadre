@@ -443,6 +443,11 @@ export function PosPage() {
               </select>
             </label>
           )}
+          {!editMode && (
+            <Link to="/pos/monitor" className="pos-btn pos-btn-link">
+              Monitor de cocina
+            </Link>
+          )}
           {canManage && !editMode && (
             <button type="button" className="pos-btn" onClick={() => { setEditMode(true); selectTable('') }}>
               Editar mapa

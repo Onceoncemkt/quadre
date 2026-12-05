@@ -481,3 +481,98 @@
 .pos-total strong {
   font-size: 28px;
 }
+
+/* ---------- Monitor de producción ---------- */
+.pos-kds {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+
+.pos-kds-empty {
+  margin: 48px 0;
+  text-align: center;
+  font-size: 22px;
+  color: var(--pos-muted);
+}
+
+.pos-ticket {
+  background: var(--pos-card);
+  border: 1px solid var(--pos-line);
+  border-radius: 14px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-bottom: 14px;
+}
+
+/* El encabezado cambia de color y de claridad según el tiempo de espera. */
+.pos-ticket-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  background: var(--cuadro);
+  color: var(--tinta);
+}
+
+.pos-ticket.is-warn .pos-ticket-head {
+  background: var(--pos-amber);
+}
+
+.pos-ticket.is-late .pos-ticket-head {
+  background: #c8391f;
+  color: #ffffff;
+}
+
+.pos-ticket.is-late {
+  border-color: #c8391f;
+}
+
+.pos-ticket-title {
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 1.1;
+}
+
+.pos-ticket-sub {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.pos-ticket-clock {
+  font-size: 24px;
+  font-weight: 700;
+}
+
+.pos-ticket-items {
+  list-style: none;
+  margin: 0;
+  padding: 0 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pos-ticket-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.pos-ticket > .pos-btn-block {
+  width: auto;
+  margin: 0 16px;
+}
+
+.pos-btn-link {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
