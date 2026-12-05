@@ -1,10 +1,17 @@
 // Cliente del punto de venta. Vive aparte de api.ts para no hacerlo crecer más.
+import { getPosStaff } from './posStaff'
+
 const API_URL = import.meta.env.VITE_API_URL || 'http://127.0.0.1:4000'
 
 async function request<T>(token: string, method: string, path: string, body?: unknown): Promise<T> {
+  const staff = getPosStaff()
   const response = await fetch(`${API_URL}${path}`, {
     method,
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+      ...(staff ? { 'X-Pos-Staff': staff.token } : {}),
+    },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   })
   const json = await response.json().catch(() => null)
@@ -125,6 +132,7 @@ export type SalesDay = {
     cancelled: number
   }
   byMethod: Array<{ method: PayMethod; amount: string; tips: string }>
+  byWaiter: Array<{ name: string; sales: number; total: string; tips: string }>
   orders: Array<{
     id: string
     folio: number
@@ -152,7 +160,17 @@ export type ClosingDraft = {
   }>
 }
 
+export type StaffMember = { id: string; name: string; position: string; hasPin: boolean; posManager: boolean; active: boolean }
+
 export const posApi = {
+  staffInfo: (token: string, locationId: string) => request<{ requirePin: boolean }>(token, 'GET', `/locations/${locationId}/pos/staff`),
+  staffLogin: (token: string, locationId: string, pin: string) =>
+    request<{ token: string; staff: { id: string; name: string; manager: boolean } }>(token, 'POST', `/locations/${locationId}/pos/staff/login`, { pin }),
+  staffList: (token: string, businessId: string) => request<{ staff: StaffMember[] }>(token, 'GET', `/businesses/${businessId}/pos/staff`),
+  staffCreate: (token: string, businessId: string, payload: { name: string; pin: string; posManager: boolean }) =>
+    request<{ staff: StaffMember }>(token, 'POST', `/businesses/${businessId}/pos/staff`, payload),
+  staffPatch: (token: string, businessId: string, employeeId: string, payload: { pin?: string | null; posManager?: boolean }) =>
+    request<{ staff: StaffMember }>(token, 'PATCH', `/businesses/${businessId}/pos/staff/${employeeId}`, payload),
   closingDraft: (token: string, locationId: string, date: string) =>
     request<ClosingDraft>(token, 'GET', `/locations/${locationId}/pos/closing-draft?date=${encodeURIComponent(date)}`),
   createClosing: (

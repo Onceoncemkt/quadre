@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { posApi } from '../../lib/posApi'
 import type { ClosingDraft, OrderStatus, PayMethod, SalesDay } from '../../lib/posApi'
+import { getPosStaff } from '../../lib/posStaff'
 import { useAuth } from '../../state/auth'
 import './pos.css'
 
@@ -38,7 +39,9 @@ export function VentasPage() {
   )
   const [locationId, setLocationId] = useState('')
   const location = locations.find((item) => item.id === locationId) || locations[0]
-  const canManage = Boolean(location && managerRoles.includes(location.role))
+  // Con un mesero identificado por PIN, sus permisos mandan sobre los de la cuenta.
+  const staff = getPosStaff()
+  const canManage = staff ? staff.manager : Boolean(location && managerRoles.includes(location.role))
   const [date, setDate] = useState(todayInMexico)
   const [day, setDay] = useState<SalesDay | null>(null)
   const [error, setError] = useState('')
@@ -326,6 +329,29 @@ export function VentasPage() {
               </div>
             )}
           </section>
+
+          {day.byWaiter.length > 0 && (
+            <section aria-label="Ventas por mesero">
+              <h3>Ventas por mesero</h3>
+              <div className="pos-table-scroll">
+                <table className="pos-data">
+                  <thead>
+                    <tr><th>Atendió</th><th className="is-num">Cuentas</th><th className="is-num">Vendió</th><th className="is-num">Propinas</th></tr>
+                  </thead>
+                  <tbody>
+                    {day.byWaiter.map((entry) => (
+                      <tr key={entry.name}>
+                        <td>{entry.name}</td>
+                        <td className="is-num q-mono">{entry.sales}</td>
+                        <td className="is-num q-mono">{fmt(entry.total)}</td>
+                        <td className="is-num q-mono">{fmt(entry.tips)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
 
           <section aria-label="Cuentas del día">
             <h3>Cuentas del día</h3>

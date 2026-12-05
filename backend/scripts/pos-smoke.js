@@ -39,10 +39,12 @@ async function main() {
   });
   const base = `http://127.0.0.1:${server.address().port}`;
 
+  // Pase del empleado identificado con PIN; vacío = sin PIN.
+  let staffToken = '';
   async function call(method, path, body) {
     const res = await fetch(base + path, {
       method,
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, ...(staffToken ? { 'X-Pos-Staff': staffToken } : {}) },
       body: body ? JSON.stringify(body) : undefined,
     });
     let json = null;
@@ -130,10 +132,32 @@ async function main() {
     );
     await call('PATCH', `/businesses/${business.id}/menu/categories/${catBebidas.json.category?.id}`, { active: true });
 
+    console.log('\nMeseros');
+    const noPin = await call('GET', `/locations/${location.id}/pos/staff`);
+    check('sin PIN configurado no se pide PIN', noPin.status === 200 && noPin.json.requirePin === false, why(noPin));
+    const waiter = await call('POST', `/businesses/${business.id}/pos/staff`, { name: 'Mesero de prueba', pin: '1234' });
+    const boss = await call('POST', `/businesses/${business.id}/pos/staff`, { name: 'Gerente de prueba', pin: '9999', posManager: true });
+    check('dar de alta mesero y gerente con PIN', waiter.status === 201 && boss.status === 201 && waiter.json.staff?.hasPin === true, why(waiter));
+    const samePin = await call('POST', `/businesses/${business.id}/pos/staff`, { name: 'Otro', pin: '1234' });
+    check('no dejar repetir un PIN', samePin.status === 409, why(samePin));
+    const wrongPin = await call('POST', `/locations/${location.id}/pos/staff/login`, { pin: '0000' });
+    check('rechazar un PIN incorrecto', wrongPin.status === 401, why(wrongPin));
+    const waiterLogin = await call('POST', `/locations/${location.id}/pos/staff/login`, { pin: '1234' });
+    const bossLogin = await call('POST', `/locations/${location.id}/pos/staff/login`, { pin: '9999' });
+    check(
+      'entrar con PIN',
+      waiterLogin.status === 200 && waiterLogin.json.staff?.name === 'Mesero de prueba' && bossLogin.json.staff?.manager === true,
+      why(waiterLogin),
+    );
+    const waiterToken = waiterLogin.json.token;
+    const bossToken = bossLogin.json.token;
+    staffToken = waiterToken;
+
     console.log('\nOrden');
     const tableId = table.json.table?.id;
     const order = await call('POST', `/locations/${location.id}/pos/orders`, { tableId, guests: 2 });
     check('abrir orden en la mesa (folio 1)', order.status === 201 && order.json.order?.folio === 1, why(order));
+    check('la cuenta queda a nombre del mesero del PIN', order.json.order?.openedBy?.name === 'Mesero de prueba', why(order));
     const orderId = order.json.order?.id;
 
     const dup = await call('POST', `/locations/${location.id}/pos/orders`, { tableId });
@@ -198,6 +222,22 @@ async function main() {
     );
     await call('POST', `/pos/orders/${orderId}/move`, { tableId });
 
+    console.log('\nAutorizaciones');
+    const side = await call('POST', `/locations/${location.id}/pos/orders`, { tableId: table2.json.table?.id });
+    const sideItems = await call('POST', `/pos/orders/${side.json.order?.id}/items`, { items: [{ productId: cerveza.json.product?.id }] });
+    await call('POST', `/pos/orders/${side.json.order?.id}/send`);
+    const sideItemId = sideItems.json.order?.items?.[0]?.id;
+    const waiterCancel = await call('POST', `/pos/order-items/${sideItemId}/cancel`, { reason: 'Prueba' });
+    check('un mesero no puede cancelar algo ya enviado', waiterCancel.status === 403, why(waiterCancel));
+    const waiterDiscount = await call('POST', `/pos/orders/${orderId}/pay`, { discount: 10, payments: [{ method: 'EFECTIVO', amount: 453 }] });
+    check('un mesero no puede dar descuento', waiterDiscount.status === 403, why(waiterDiscount));
+    staffToken = bossToken;
+    const bossCancel = await call('POST', `/pos/order-items/${sideItemId}/cancel`, { reason: 'Prueba' });
+    check('un gerente sí puede cancelarlo con su PIN', bossCancel.status === 200, why(bossCancel));
+    const sideCancel = await call('POST', `/pos/orders/${side.json.order?.id}/cancel`, { reason: 'Prueba' });
+    check('y cancelar la cuenta completa', sideCancel.status === 200, why(sideCancel));
+    staffToken = waiterToken;
+
     console.log('\nSala y cobro');
     const floor = await call('GET', `/locations/${location.id}/pos/floor`);
     const floorTable = floor.json.areas?.[0]?.tables?.[0];
@@ -235,9 +275,13 @@ async function main() {
         sales.json.summary?.tips === '40.00' &&
         sales.json.summary?.averagePerGuest === '231.50' &&
         card?.amount === '400.00' &&
-        cash?.amount === '63.00',
+        cash?.amount === '63.00' &&
+        sales.json.byWaiter?.[0]?.name === 'Mesero de prueba',
       why(sales),
     );
+
+    // Lo que sigue son tareas de administración: se hacen con la cuenta, sin PIN.
+    staffToken = '';
 
     console.log('\nCorte de caja');
     const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' });

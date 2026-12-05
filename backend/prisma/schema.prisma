@@ -502,9 +502,16 @@ model Employee {
   biometricId String?  // ID en el checador para el import
   active      Boolean  @default(true)
   hiredAt     DateTime? @db.Date
+  // Punto de venta: PIN de 4 dígitos (guardado cifrado) para identificarse en
+  // la tablet, y si puede autorizar descuentos y cancelaciones.
+  posPinHash  String?
+  posManager  Boolean  @default(false)
 
   business    Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
   location    Location? @relation(fields: [locationId], references: [id])
+  posOrders   PosOrder[] @relation("PosOrderStaff")
+  posItemsCancelled PosOrderItem[] @relation("PosOrderItemCancelledByStaff")
+  posPayments PosPayment[] @relation("PosPaymentStaff")
   attendance  AttendanceRecord[]
   payrollEntries PayrollEntry[]
   schedules   EmployeeSchedule[]
@@ -812,6 +819,7 @@ model PosOrder {
   discount    Decimal  @default(0) @db.Decimal(12, 2)
   total       Decimal  @default(0) @db.Decimal(12, 2)
   openedById  String?
+  staffId     String?  // empleado que atiende, identificado con su PIN
   openedAt    DateTime @default(now())
   closedAt    DateTime?
   cancelledAt DateTime?
@@ -821,6 +829,7 @@ model PosOrder {
   shift       Shift?    @relation(fields: [shiftId], references: [id], onDelete: SetNull)
   table       PosTable? @relation(fields: [tableId], references: [id], onDelete: SetNull)
   openedBy    User?     @relation("PosOrderOpenedBy", fields: [openedById], references: [id], onDelete: SetNull)
+  staff       Employee? @relation("PosOrderStaff", fields: [staffId], references: [id], onDelete: SetNull)
   items       PosOrderItem[]
   payments    PosPayment[]
 
@@ -862,12 +871,14 @@ model PosOrderItem {
   deliveredAt DateTime?
   cancelledAt DateTime?
   cancelledById String?
+  cancelledByStaffId String?
   cancelReason String?
 
   order       PosOrder     @relation(fields: [orderId], references: [id], onDelete: Cascade)
   product     MenuProduct? @relation(fields: [productId], references: [id], onDelete: SetNull)
   station     PosStation?  @relation(fields: [stationId], references: [id], onDelete: SetNull)
   cancelledBy User?        @relation("PosOrderItemCancelledBy", fields: [cancelledById], references: [id], onDelete: SetNull)
+  cancelledByStaff Employee? @relation("PosOrderItemCancelledByStaff", fields: [cancelledByStaffId], references: [id], onDelete: SetNull)
   modifiers   PosOrderItemModifier[]
 
   @@index([orderId])
@@ -903,9 +914,11 @@ model PosPayment {
   moneyAccountId String?  // terminal o cuenta donde cae el cobro
   reference      String?
   createdById    String?
+  staffId        String?  // empleado que cobró
   createdAt      DateTime @default(now())
 
   order          PosOrder      @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  staff          Employee?     @relation("PosPaymentStaff", fields: [staffId], references: [id], onDelete: SetNull)
   moneyAccount   MoneyAccount? @relation(fields: [moneyAccountId], references: [id], onDelete: SetNull)
   createdBy      User?         @relation(fields: [createdById], references: [id], onDelete: SetNull)
 

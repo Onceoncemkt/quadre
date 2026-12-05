@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { posApi } from '../../lib/posApi'
-import type { AdminCategory, AdminConfig, AdminProduct, AdminStation } from '../../lib/posApi'
+import type { AdminCategory, AdminConfig, AdminProduct, AdminStation, StaffMember } from '../../lib/posApi'
+import { getPosStaff } from '../../lib/posStaff'
 import { useAuth } from '../../state/auth'
 import './pos.css'
 
@@ -29,6 +30,38 @@ function ProductRow({ product, busy, onSave }: { product: AdminProduct; busy: bo
       <button type="button" className="pos-btn" disabled={busy} onClick={() => onSave({ active: !product.active })}>
         {product.active ? 'Ocultar' : 'Mostrar'}
       </button>
+    </li>
+  )
+}
+
+function StaffRow({ member, busy, onSave }: { member: StaffMember; busy: boolean; onSave: (payload: { pin?: string | null; posManager?: boolean }, done: string) => void }) {
+  const [pin, setPin] = useState('')
+  return (
+    <li className="pos-cfg-row">
+      <span className="pos-staff-name">
+        <strong>{member.name}</strong>
+        <span className="pos-hint">{member.position}{member.posManager ? ', puede autorizar' : ''}</span>
+      </span>
+      <span className={`pos-chip${member.hasPin ? ' is-listo' : ''}`}>{member.hasPin ? 'Con PIN' : 'Sin PIN'}</span>
+      <input
+        aria-label={`PIN nuevo para ${member.name}`}
+        placeholder="PIN nuevo"
+        inputMode="numeric"
+        maxLength={4}
+        value={pin}
+        onChange={(event) => setPin(event.target.value.replace(/\D/g, '').slice(0, 4))}
+      />
+      <button type="button" className="pos-btn pos-btn-primary" disabled={busy || pin.length !== 4} onClick={() => { onSave({ pin }, 'PIN guardado'); setPin('') }}>
+        Guardar PIN
+      </button>
+      <button type="button" className="pos-btn" disabled={busy} onClick={() => onSave({ posManager: !member.posManager }, 'Permiso actualizado')}>
+        {member.posManager ? 'Quitar permiso de autorizar' : 'Dejar que autorice'}
+      </button>
+      {member.hasPin && (
+        <button type="button" className="pos-btn pos-btn-danger" disabled={busy} onClick={() => onSave({ pin: null }, 'PIN eliminado')}>
+          Quitar PIN
+        </button>
+      )}
     </li>
   )
 }
@@ -114,10 +147,14 @@ export function ConfigPage() {
   )
   const [locationId, setLocationId] = useState('')
   const location = locations.find((item) => item.id === locationId) || locations[0]
-  const canManage = Boolean(location && managerRoles.includes(location.role))
+  // Con un mesero identificado por PIN, sus permisos mandan sobre los de la cuenta.
+  const staff = getPosStaff()
+  const canManage = staff ? staff.manager : Boolean(location && managerRoles.includes(location.role))
 
   const [config, setConfig] = useState<AdminConfig | null>(null)
-  const [tab, setTab] = useState<'menu' | 'stations'>('menu')
+  const [tab, setTab] = useState<'menu' | 'stations' | 'team'>('menu')
+  const [team, setTeam] = useState<StaffMember[]>([])
+  const [newMember, setNewMember] = useState({ name: '', pin: '', posManager: false })
   const [categoryId, setCategoryId] = useState('')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -129,7 +166,9 @@ export function ConfigPage() {
   const currentLocationId = location?.id || ''
   const load = useCallback(async () => {
     if (!token || !currentLocationId) return
-    setConfig(await posApi.adminConfig(token, currentLocationId))
+    const data = await posApi.adminConfig(token, currentLocationId)
+    setConfig(data)
+    setTeam((await posApi.staffList(token, data.businessId)).staff)
   }, [token, currentLocationId])
 
   useEffect(() => {
@@ -192,6 +231,7 @@ export function ConfigPage() {
         <div className="pos-tabs">
           <button type="button" className={`pos-tab${tab === 'menu' ? ' is-active' : ''}`} onClick={() => setTab('menu')}>Menú</button>
           <button type="button" className={`pos-tab${tab === 'stations' ? ' is-active' : ''}`} onClick={() => setTab('stations')}>Estaciones</button>
+          <button type="button" className={`pos-tab${tab === 'team' ? ' is-active' : ''}`} onClick={() => setTab('team')}>Equipo</button>
         </div>
         <div className="pos-top-actions">
           {locations.length > 1 && (
@@ -297,6 +337,57 @@ export function ConfigPage() {
             )}
           </section>
         </div>
+      )}
+
+      {tab === 'team' && (
+        <section className="pos-main" aria-label="Equipo">
+          <div className="pos-panel-head">
+            <h2>Equipo y PIN</h2>
+            <span className="pos-hint">En cuanto alguien tiene PIN, la sala pide PIN para entrar.</span>
+          </div>
+          <ul className="pos-cfg-rows">
+            {!team.length && <li className="pos-hint">Aún no hay nadie. Agrega al primer mesero aquí abajo.</li>}
+            {team.map((member) => (
+              <StaffRow
+                key={`${member.id}-${member.hasPin}-${member.posManager}`}
+                member={member}
+                busy={busy}
+                onSave={(payload, done) => save(() => posApi.staffPatch(token, businessId, member.id, payload), done)}
+              />
+            ))}
+          </ul>
+          <div className="pos-inline-form">
+            <input aria-label="Nombre de la persona nueva" placeholder="Nombre" value={newMember.name} onChange={(event) => setNewMember((previous) => ({ ...previous, name: event.target.value }))} />
+            <input
+              aria-label="PIN de la persona nueva"
+              placeholder="PIN de 4 dígitos"
+              inputMode="numeric"
+              maxLength={4}
+              value={newMember.pin}
+              onChange={(event) => setNewMember((previous) => ({ ...previous, pin: event.target.value.replace(/\D/g, '').slice(0, 4) }))}
+            />
+            <button
+              type="button"
+              aria-pressed={newMember.posManager}
+              className={`pos-tab${newMember.posManager ? ' is-active' : ''}`}
+              onClick={() => setNewMember((previous) => ({ ...previous, posManager: !previous.posManager }))}
+            >
+              Puede autorizar
+            </button>
+            <button
+              type="button"
+              className="pos-btn pos-btn-primary"
+              disabled={busy || !newMember.name.trim() || newMember.pin.length !== 4}
+              onClick={() => save(async () => {
+                await posApi.staffCreate(token, businessId, { name: newMember.name.trim(), pin: newMember.pin, posManager: newMember.posManager })
+                setNewMember({ name: '', pin: '', posManager: false })
+              }, 'Persona agregada')}
+            >
+              Agregar
+            </button>
+          </div>
+          <p className="pos-hint">Quien puede autorizar da descuentos y cancela productos ya enviados a cocina. El equipo es el mismo de Nómina.</p>
+        </section>
       )}
 
       {tab === 'stations' && (

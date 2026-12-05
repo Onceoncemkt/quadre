@@ -12,7 +12,10 @@ import type {
   PayMethod,
   TableShape,
 } from '../../lib/posApi'
+import { getPosStaff, setPosStaff } from '../../lib/posStaff'
+import type { PosStaff } from '../../lib/posStaff'
 import { useAuth } from '../../state/auth'
+import { PinLock } from './PinLock'
 import './pos.css'
 
 // El mapa usa una cuadrícula lógica fija; en pantalla se escala a porcentajes.
@@ -73,7 +76,10 @@ export function PosPage() {
   )
   const [locationId, setLocationId] = useState('')
   const location = locations.find((item) => item.id === locationId) || locations[0]
-  const canManage = Boolean(location && managerRoles.includes(location.role))
+  // Quién usa la tablet. Si hay alguien con PIN, sus permisos mandan sobre los de la cuenta.
+  const [staff, setStaff] = useState<PosStaff | null>(getPosStaff)
+  const [requirePin, setRequirePin] = useState(false)
+  const canManage = staff ? staff.manager : Boolean(location && managerRoles.includes(location.role))
 
   const [areas, setAreas] = useState<FloorArea[]>([])
   const [categories, setCategories] = useState<MenuCategory[]>([])
@@ -127,7 +133,13 @@ export function PosPage() {
   const selectedOrderId = selectedTable?.order?.id || ''
 
   const fail = useCallback((caught: unknown) => {
-    setError(caught instanceof Error ? caught.message : 'Algo salió mal')
+    const message = caught instanceof Error ? caught.message : 'Algo salió mal'
+    // El pase del PIN venció o lo quitaron: hay que volver a identificarse.
+    if (message.includes('PIN')) {
+      setPosStaff(null)
+      setStaff(null)
+    }
+    setError(message)
   }, [])
 
   const loadFloor = useCallback(async () => {
@@ -136,6 +148,50 @@ export function PosPage() {
     setAreas(data.areas)
     setLoaded(true)
   }, [token, location])
+
+  function lock() {
+    setPosStaff(null)
+    setStaff(null)
+    setSelectedTableId('')
+    setEditMode(false)
+  }
+
+  // ¿Esta sucursal pide PIN? Sí, en cuanto alguien del equipo tiene uno.
+  useEffect(() => {
+    if (!token || !location) return
+    let cancelled = false
+    posApi
+      .staffInfo(token, location.id)
+      .then((data) => {
+        if (cancelled) return
+        setRequirePin(data.requirePin)
+        if (!data.requirePin) {
+          setPosStaff(null)
+          setStaff(null)
+        }
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [token, location])
+
+  // Si nadie toca la pantalla en dos minutos, se bloquea para el siguiente mesero.
+  useEffect(() => {
+    if (!requirePin || !staff) return
+    let timer = window.setTimeout(lock, 120000)
+    const reset = () => {
+      window.clearTimeout(timer)
+      timer = window.setTimeout(lock, 120000)
+    }
+    window.addEventListener('pointerdown', reset)
+    window.addEventListener('keydown', reset)
+    return () => {
+      window.clearTimeout(timer)
+      window.removeEventListener('pointerdown', reset)
+      window.removeEventListener('keydown', reset)
+    }
+  }, [requirePin, staff])
 
   // Carga inicial y al cambiar de sucursal.
   useEffect(() => {
@@ -534,6 +590,10 @@ export function PosPage() {
     )
   }
 
+  if (requirePin && !staff && token) {
+    return <PinLock token={token} locationId={location.id} place={location.name} admin={managerRoles.includes(location.role)} onUnlock={setStaff} />
+  }
+
   const pendingToSend = order ? order.items.filter((item) => item.status === 'CAPTURADO').length : 0
   const visibleItems = order ? order.items.filter((item) => item.status !== 'CANCELADO') : []
   const pickGroups = picking
@@ -574,6 +634,14 @@ export function PosPage() {
           )}
         </nav>
         <div className="pos-top-actions">
+          {staff && (
+            <>
+              <span className="pos-place">{staff.name}</span>
+              <button type="button" className="pos-btn" onClick={() => { if (pendingToSend > 0) setLeaveTo('map'); else lock() }}>
+                Bloquear
+              </button>
+            </>
+          )}
           {locations.length > 1 && (
             <label className="pos-field">
               <span className="pos-sr">Sucursal</span>

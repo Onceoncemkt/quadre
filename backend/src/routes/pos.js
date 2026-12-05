@@ -4,6 +4,8 @@
 // producción y cobro. Los montos se calculan en centavos enteros.
 // ============================================================
 const { Router } = require('express');
+const bcrypt = require('bcryptjs');
+const jwt = require('jsonwebtoken');
 const { z } = require('zod');
 const { prisma } = require('../lib/prisma');
 const { authMiddleware } = require('../middleware/auth');
@@ -134,6 +136,13 @@ const paySchema = z.object({
     .min(1),
 });
 
+const pin = z.string().regex(/^\d{4}$/, 'El PIN son 4 dígitos');
+const staffCreateSchema = z.object({ name: z.string().trim().min(1), pin, posManager: z.boolean().optional(), position: z.string().trim().min(1).optional() });
+const staffPatchSchema = z
+  .object({ pin: z.union([pin, z.null()]).optional(), posManager: z.boolean().optional() })
+  .refine((data) => Object.keys(data).length > 0, { message: 'Debes enviar al menos un campo' });
+const staffLoginSchema = z.object({ pin });
+
 const toCents = (value) => Math.round(Number(value || 0) * 100);
 const fromCents = (cents) => (cents / 100).toFixed(2);
 
@@ -193,6 +202,59 @@ async function requireLocationAccess(userId, locationId, roles = []) {
   return { location, membership };
 }
 
+// ---------- Personal del punto de venta ----------
+// El PIN identifica a quien usa la tablet. Va en el encabezado X-Pos-Staff
+// como un pase firmado de un turno; la sesión de la cuenta sigue siendo la
+// del dispositivo.
+const staffSecret = () => `${process.env.JWT_SECRET || 'change-me'}:pos-staff`;
+const signStaff = (employee) => jwt.sign({ staffId: employee.id, businessId: employee.businessId }, staffSecret(), { expiresIn: '16h' });
+
+async function staffFrom(req, businessId) {
+  const raw = req.headers['x-pos-staff'];
+  if (!raw) return null;
+  let payload;
+  try {
+    payload = jwt.verify(String(raw), staffSecret());
+  } catch (_error) {
+    throw new HttpError(401, 'Tu PIN expiró. Vuelve a escribirlo.');
+  }
+  const employee = await prisma.employee.findFirst({
+    where: { id: payload.staffId, businessId, active: true, status: 'ACTIVO', posPinHash: { not: null } },
+    select: { id: true, name: true, posManager: true },
+  });
+  if (!employee) throw new HttpError(401, 'Tu PIN ya no es válido. Vuelve a escribirlo.');
+  return employee;
+}
+
+// Quién puede autorizar: si hay alguien identificado con PIN, manda su
+// permiso; si no, el rol de la cuenta.
+async function requireAuthorizer(req, location, membership) {
+  const staff = await staffFrom(req, location.businessId);
+  const allowed = staff ? staff.posManager : managerRoles.includes(membership.role);
+  if (!allowed) throw new HttpError(403, 'Esto lo autoriza un gerente');
+  return staff;
+}
+
+async function pinTaken(businessId, pinValue, exceptId) {
+  const others = await prisma.employee.findMany({
+    where: { businessId, posPinHash: { not: null }, ...(exceptId ? { id: { not: exceptId } } : {}) },
+    select: { posPinHash: true },
+  });
+  for (const other of others) {
+    if (await bcrypt.compare(pinValue, other.posPinHash)) return true;
+  }
+  return false;
+}
+
+const presentStaff = (employee) => ({
+  id: employee.id,
+  name: employee.name,
+  position: employee.position,
+  hasPin: Boolean(employee.posPinHash),
+  posManager: employee.posManager,
+  active: employee.active && employee.status === 'ACTIVO',
+});
+
 async function requireOrderAccess(userId, orderId, roles = []) {
   const order = await prisma.posOrder.findUnique({ where: { id: orderId } });
   if (!order) throw new HttpError(404, 'Orden no encontrada');
@@ -212,6 +274,7 @@ function orderSubtotalCents(items) {
 const orderInclude = {
   table: { select: { id: true, name: true, area: { select: { id: true, name: true } } } },
   openedBy: { select: { id: true, name: true } },
+  staff: { select: { id: true, name: true } },
   items: { include: { modifiers: true }, orderBy: { createdAt: 'asc' } },
   payments: true,
 };
@@ -221,6 +284,8 @@ function presentOrder(order) {
   const discount = toCents(order.discount);
   return {
     ...order,
+    // Quien atiende: el empleado identificado con PIN o, si no hay, la cuenta que abrió.
+    openedBy: order.staff || order.openedBy || null,
     subtotal: fromCents(subtotal),
     total: fromCents(Math.max(0, subtotal - discount)),
   };
@@ -519,6 +584,97 @@ posRouter.patch(
   }),
 );
 
+// ---------- Personal ----------
+
+// Para la pantalla de bloqueo: si esta sucursal pide PIN.
+posRouter.get(
+  '/locations/:locationId/pos/staff',
+  authMiddleware,
+  handler(async (req, res) => {
+    const { location } = await requireLocationAccess(req.userId, req.params.locationId);
+    const withPin = await prisma.employee.count({
+      where: { businessId: location.businessId, active: true, status: 'ACTIVO', posPinHash: { not: null } },
+    });
+    res.json({ ok: true, requirePin: withPin > 0 });
+  }),
+);
+
+posRouter.post(
+  '/locations/:locationId/pos/staff/login',
+  authMiddleware,
+  handler(async (req, res) => {
+    const { location } = await requireLocationAccess(req.userId, req.params.locationId);
+    const { pin: pinValue } = staffLoginSchema.parse(req.body);
+    const candidates = await prisma.employee.findMany({
+      where: { businessId: location.businessId, active: true, status: 'ACTIVO', posPinHash: { not: null } },
+    });
+    let found = null;
+    for (const employee of candidates) {
+      if (await bcrypt.compare(pinValue, employee.posPinHash)) {
+        found = employee;
+        break;
+      }
+    }
+    if (!found) throw new HttpError(401, 'PIN incorrecto');
+    res.json({ ok: true, token: signStaff(found), staff: { id: found.id, name: found.name, manager: found.posManager } });
+  }),
+);
+
+posRouter.get(
+  '/businesses/:businessId/pos/staff',
+  authMiddleware,
+  handler(async (req, res) => {
+    await requireBusinessAccess(req.userId, req.params.businessId, managerRoles);
+    const employees = await prisma.employee.findMany({
+      where: { businessId: req.params.businessId, active: true, status: 'ACTIVO' },
+      orderBy: { name: 'asc' },
+    });
+    res.json({ ok: true, staff: employees.map(presentStaff) });
+  }),
+);
+
+posRouter.post(
+  '/businesses/:businessId/pos/staff',
+  authMiddleware,
+  handler(async (req, res) => {
+    const { businessId } = req.params;
+    await requireBusinessAccess(req.userId, businessId, managerRoles);
+    const data = staffCreateSchema.parse(req.body);
+    if (await pinTaken(businessId, data.pin)) throw new HttpError(409, 'Ese PIN ya lo usa otra persona; elige otro');
+    const employee = await prisma.employee.create({
+      data: {
+        businessId,
+        name: data.name,
+        position: data.position || 'Mesero',
+        posManager: Boolean(data.posManager),
+        posPinHash: await bcrypt.hash(data.pin, 8),
+      },
+    });
+    res.status(201).json({ ok: true, staff: presentStaff(employee) });
+  }),
+);
+
+posRouter.patch(
+  '/businesses/:businessId/pos/staff/:employeeId',
+  authMiddleware,
+  handler(async (req, res) => {
+    const { businessId, employeeId } = req.params;
+    await requireBusinessAccess(req.userId, businessId, managerRoles);
+    const data = staffPatchSchema.parse(req.body);
+    const current = await prisma.employee.findFirst({ where: { id: employeeId, businessId } });
+    if (!current) throw new HttpError(404, 'Empleado no encontrado');
+    const update = {};
+    if (data.posManager !== undefined) update.posManager = data.posManager;
+    if (data.pin === null) update.posPinHash = null;
+    if (typeof data.pin === 'string') {
+      if (await pinTaken(businessId, data.pin, employeeId)) throw new HttpError(409, 'Ese PIN ya lo usa otra persona; elige otro');
+      update.posPinHash = await bcrypt.hash(data.pin, 8);
+    }
+    const employee = await prisma.employee.update({ where: { id: employeeId }, data: update });
+    res.json({ ok: true, staff: presentStaff(employee) });
+  }),
+);
+
 // ---------- Sala ----------
 
 posRouter.get(
@@ -534,7 +690,7 @@ posRouter.get(
       }),
       prisma.posOrder.findMany({
         where: { locationId: location.id, status: { in: openOrderStatuses } },
-        include: { items: { include: { modifiers: true } }, openedBy: { select: { name: true } } },
+        include: { items: { include: { modifiers: true } }, openedBy: { select: { name: true } }, staff: { select: { name: true } } },
         orderBy: { openedAt: 'asc' },
       }),
     ]);
@@ -547,7 +703,7 @@ posRouter.get(
       status: order.status,
       guests: order.guests,
       customerName: order.customerName,
-      waiter: order.openedBy ? order.openedBy.name : null,
+      waiter: order.staff ? order.staff.name : order.openedBy ? order.openedBy.name : null,
       openedAt: order.openedAt,
       total: fromCents(Math.max(0, orderSubtotalCents(order.items) - toCents(order.discount))),
       pendingInKitchen: order.items.filter((item) => item.status === 'ENVIADO').length,
@@ -573,6 +729,7 @@ posRouter.post(
   handler(async (req, res) => {
     const { location } = await requireLocationAccess(req.userId, req.params.locationId);
     const data = orderSchema.parse(req.body);
+    const staff = await staffFrom(req, location.businessId);
     const type = data.type || (data.tableId ? 'MESA' : 'MOSTRADOR');
     if (type === 'MESA' && !data.tableId) throw new HttpError(400, 'Una orden de mesa necesita tableId');
 
@@ -600,6 +757,7 @@ posRouter.post(
             locationId: location.id,
             folio: (last._max.folio || 0) + 1,
             openedById: req.userId,
+            staffId: staff ? staff.id : null,
           },
           include: orderInclude,
         });
@@ -870,10 +1028,20 @@ posRouter.post(
     const current = await requireItemAccess(req.userId, req.params.itemId);
     if (current.status === 'CANCELADO') throw new HttpError(409, 'Este producto ya está cancelado');
     if (!openOrderStatuses.includes(current.order.status)) throw new HttpError(409, 'La orden ya está cerrada');
-    if (current.status !== 'CAPTURADO') await requireItemAccess(req.userId, req.params.itemId, managerRoles);
+    const access = await requireLocationAccess(req.userId, current.order.locationId);
+    const staff =
+      current.status !== 'CAPTURADO'
+        ? await requireAuthorizer(req, access.location, access.membership)
+        : await staffFrom(req, access.location.businessId);
     const updated = await prisma.posOrderItem.update({
       where: { id: current.id },
-      data: { status: 'CANCELADO', cancelledAt: new Date(), cancelledById: req.userId, cancelReason: reason },
+      data: {
+        status: 'CANCELADO',
+        cancelledAt: new Date(),
+        cancelledById: req.userId,
+        cancelledByStaffId: staff ? staff.id : null,
+        cancelReason: reason,
+      },
     });
     res.json({ ok: true, item: updated });
   }),
@@ -885,9 +1053,10 @@ posRouter.post(
   '/pos/orders/:orderId/pay',
   authMiddleware,
   handler(async (req, res) => {
-    const { order, location } = await requireOrderAccess(req.userId, req.params.orderId);
+    const { order, location, membership } = await requireOrderAccess(req.userId, req.params.orderId);
     if (!openOrderStatuses.includes(order.status)) throw new HttpError(409, 'La orden ya está cerrada');
     const { payments, discount } = paySchema.parse(req.body);
+    const cashier = await staffFrom(req, location.businessId);
 
     const items = await prisma.posOrderItem.findMany({ where: { orderId: order.id }, include: { modifiers: true } });
     const active = items.filter((item) => item.status !== 'CANCELADO');
@@ -899,7 +1068,7 @@ posRouter.post(
     const subtotal = orderSubtotalCents(items);
     const discountCents = toCents(discount);
     if (discountCents > subtotal) throw new HttpError(400, 'El descuento no puede ser mayor que el subtotal');
-    if (discountCents > 0) await requireLocationAccess(req.userId, order.locationId, managerRoles);
+    if (discountCents > 0) await requireAuthorizer(req, location, membership);
     const total = subtotal - discountCents;
     const paid = payments.reduce((sum, payment) => sum + toCents(payment.amount), 0);
     if (paid !== total) {
@@ -925,6 +1094,7 @@ posRouter.post(
           moneyAccountId: payment.moneyAccountId,
           reference: payment.reference,
           createdById: req.userId,
+          staffId: cashier ? cashier.id : null,
         })),
       }),
       prisma.posOrder.update({
@@ -1013,15 +1183,18 @@ posRouter.get(
       include: {
         table: { select: { name: true } },
         openedBy: { select: { name: true } },
+        staff: { select: { name: true } },
         items: { include: { modifiers: true } },
         payments: true,
       },
     });
 
     const methods = new Map();
+    const waiters = new Map();
     const totals = { sales: 0, total: 0, guests: 0, tips: 0, discounts: 0, open: 0, openTotal: 0, cancelled: 0 };
     const rows = orders.map((order) => {
       const tips = order.payments.reduce((sum, payment) => sum + toCents(payment.tip), 0);
+      const waiter = order.staff ? order.staff.name : order.openedBy ? order.openedBy.name : null;
       const total =
         order.status === 'PAGADA' ? toCents(order.total) : Math.max(0, orderSubtotalCents(order.items) - toCents(order.discount));
       if (order.status === 'PAGADA') {
@@ -1030,6 +1203,11 @@ posRouter.get(
         totals.guests += order.guests;
         totals.tips += tips;
         totals.discounts += toCents(order.discount);
+        const byWaiter = waiters.get(waiter || 'Sin asignar') || { name: waiter || 'Sin asignar', sales: 0, total: 0, tips: 0 };
+        byWaiter.sales += 1;
+        byWaiter.total += total;
+        byWaiter.tips += tips;
+        waiters.set(byWaiter.name, byWaiter);
         order.payments.forEach((payment) => {
           const entry = methods.get(payment.method) || { method: payment.method, amount: 0, tips: 0 };
           entry.amount += toCents(payment.amount);
@@ -1047,7 +1225,7 @@ posRouter.get(
         folio: order.folio,
         status: order.status,
         table: order.table ? order.table.name : null,
-        waiter: order.openedBy ? order.openedBy.name : null,
+        waiter,
         guests: order.guests,
         openedAt: order.openedAt,
         closedAt: order.closedAt,
@@ -1072,6 +1250,9 @@ posRouter.get(
         cancelled: totals.cancelled,
       },
       byMethod: [...methods.values()].map((entry) => ({ method: entry.method, amount: fromCents(entry.amount), tips: fromCents(entry.tips) })),
+      byWaiter: [...waiters.values()]
+        .sort((a, b) => b.total - a.total)
+        .map((entry) => ({ name: entry.name, sales: entry.sales, total: fromCents(entry.total), tips: fromCents(entry.tips) })),
       orders: rows,
     });
   }),
@@ -1082,7 +1263,8 @@ posRouter.post(
   authMiddleware,
   handler(async (req, res) => {
     const { reason } = cancelSchema.parse(req.body);
-    const { order } = await requireOrderAccess(req.userId, req.params.orderId, managerRoles);
+    const { order, location, membership } = await requireOrderAccess(req.userId, req.params.orderId);
+    await requireAuthorizer(req, location, membership);
     if (!openOrderStatuses.includes(order.status)) throw new HttpError(409, 'La orden ya está cerrada');
     const cancelledAt = new Date();
     // Al cancelar la orden también se cancela lo que siga pendiente, para que
