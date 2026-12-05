@@ -1,0 +1,363 @@
+// Prueba de punta a punta del punto de venta (fase 1).
+// Crea un negocio temporal, recorre el flujo completo por HTTP contra la
+// app real y al final borra todo lo que creó.
+//
+// Uso, dentro de backend/:  node scripts/pos-smoke.js
+require('dotenv').config();
+
+const { app } = require('../src/app');
+const { prisma } = require('../src/lib/prisma');
+const { signAuthToken } = require('../src/lib/auth');
+
+const stamp = Date.now();
+let passed = 0;
+let failed = 0;
+
+function check(label, condition, detail) {
+  if (condition) {
+    passed += 1;
+    console.log(`  OK     ${label}`);
+  } else {
+    failed += 1;
+    console.log(`  FALLA  ${label}${detail ? `  ->  ${detail}` : ''}`);
+  }
+}
+
+async function main() {
+  const user = await prisma.user.create({
+    data: { email: `prueba-pos-${stamp}@quadre.test`, passwordHash: 'x', name: 'Prueba POS' },
+  });
+  const business = await prisma.business.create({
+    data: { name: `PRUEBA POS ${stamp}`, slug: `prueba-pos-${stamp}` },
+  });
+  const location = await prisma.location.create({ data: { businessId: business.id, name: 'Sucursal de prueba' } });
+  await prisma.membership.create({ data: { userId: user.id, businessId: business.id, role: 'OWNER' } });
+  const token = signAuthToken({ userId: user.id });
+
+  const server = await new Promise((resolve) => {
+    const s = app.listen(0, () => resolve(s));
+  });
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  // Pase del empleado identificado con PIN; vacío = sin PIN.
+  let staffToken = '';
+  async function call(method, path, body) {
+    const res = await fetch(base + path, {
+      method,
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, ...(staffToken ? { 'X-Pos-Staff': staffToken } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    let json = null;
+    try {
+      json = await res.json();
+    } catch (_error) {
+      json = null;
+    }
+    return { status: res.status, json: json || {} };
+  }
+  const why = (r) => `HTTP ${r.status} ${JSON.stringify(r.json).slice(0, 300)}`;
+
+  try {
+    console.log('\nConfiguración');
+    const catAlitas = await call('POST', `/businesses/${business.id}/menu/categories`, { name: 'Alitas' });
+    check('crear categoría Alitas', catAlitas.status === 201, why(catAlitas));
+    const catBebidas = await call('POST', `/businesses/${business.id}/menu/categories`, { name: 'Bebidas' });
+    check('crear categoría Bebidas', catBebidas.status === 201, why(catBebidas));
+
+    const group = await call('POST', `/businesses/${business.id}/menu/modifier-groups`, {
+      name: 'Aderezo',
+      minSelect: 0,
+      maxSelect: 2,
+      options: [{ name: 'Ranch' }, { name: 'Extra aderezo', priceDelta: 15 }],
+    });
+    check('crear grupo de modificadores', group.status === 201, why(group));
+    const extra = (group.json.group?.options || []).find((o) => o.name === 'Extra aderezo');
+
+    const alitas = await call('POST', `/businesses/${business.id}/menu/products`, {
+      categoryId: catAlitas.json.category?.id,
+      name: 'Alitas BBQ',
+      price: 189,
+      modifierGroupIds: [group.json.group?.id],
+    });
+    check('crear producto Alitas BBQ', alitas.status === 201, why(alitas));
+    const cerveza = await call('POST', `/businesses/${business.id}/menu/products`, {
+      categoryId: catBebidas.json.category?.id,
+      name: 'Cerveza clara',
+      price: 55,
+    });
+    check('crear producto Cerveza clara', cerveza.status === 201, why(cerveza));
+
+    const area = await call('POST', `/locations/${location.id}/pos/areas`, { name: 'Salón' });
+    check('crear área', area.status === 201, why(area));
+    const table = await call('POST', `/pos/areas/${area.json.area?.id}/tables`, { name: 'Mesa 1', seats: 4 });
+    check('crear mesa', table.status === 201, why(table));
+    const tableId0 = table.json.table?.id;
+    const shaped = await call('PATCH', `/pos/tables/${tableId0}`, { shape: 'REDONDA' });
+    check('cambiar la forma de la mesa', shaped.status === 200 && shaped.json.table?.shape === 'REDONDA', why(shaped));
+    const layout = await call('PUT', `/pos/areas/${area.json.area?.id}/layout`, {
+      tables: [{ id: tableId0, posX: 320, posY: 240 }],
+    });
+    check('guardar la posición en el mapa', layout.status === 200 && layout.json.saved === 1, why(layout));
+    const placed = await call('GET', `/locations/${location.id}/pos/floor`);
+    const placedTable = placed.json.areas?.[0]?.tables?.[0];
+    check('el mapa devuelve la posición guardada', placedTable?.posX === 320 && placedTable?.posY === 240, why(placed));
+    // La estación solo prepara Alitas: la cerveza debe salir como "sin estación".
+    const station = await call('POST', `/locations/${location.id}/pos/stations`, {
+      name: 'Cocina',
+      categoryIds: [catAlitas.json.category?.id],
+    });
+    check('crear estación de cocina', station.status === 201, why(station));
+
+    const config = await call('GET', `/locations/${location.id}/pos/config`);
+    check(
+      'leer configuración completa',
+      config.status === 200 && config.json.areas?.length === 1 && config.json.categories?.length === 2,
+      why(config),
+    );
+
+    const repriced = await call('PATCH', `/businesses/${business.id}/menu/products/${cerveza.json.product?.id}`, { price: 58 });
+    check('cambiar el precio de un producto', repriced.status === 200 && String(repriced.json.product?.price) === '58', why(repriced));
+    await call('PATCH', `/businesses/${business.id}/menu/products/${cerveza.json.product?.id}`, { price: 55 });
+    const retimed = await call('PATCH', `/pos/stations/${station.json.station?.id}`, { warnAfterMin: 8, lateAfterMin: 12 });
+    check('cambiar los tiempos de la estación', retimed.status === 200 && retimed.json.station?.lateAfterMin === 12, why(retimed));
+    const badTimes = await call('PATCH', `/pos/stations/${station.json.station?.id}`, { warnAfterMin: 20 });
+    check('rechazar aviso posterior al atraso', badTimes.status === 400, why(badTimes));
+    const hidden = await call('PATCH', `/businesses/${business.id}/menu/categories/${catBebidas.json.category?.id}`, { active: false });
+    const visible = await call('GET', `/locations/${location.id}/pos/config`);
+    const everything = await call('GET', `/locations/${location.id}/pos/config?all=true`);
+    check(
+      'una categoría desactivada sale del comandero pero sigue en configuración',
+      hidden.status === 200 && visible.json.categories?.length === 1 && everything.json.categories?.length === 2,
+      why(visible),
+    );
+    await call('PATCH', `/businesses/${business.id}/menu/categories/${catBebidas.json.category?.id}`, { active: true });
+
+    console.log('\nMeseros');
+    const noPin = await call('GET', `/locations/${location.id}/pos/staff`);
+    check('sin PIN configurado no se pide PIN', noPin.status === 200 && noPin.json.requirePin === false, why(noPin));
+    const waiter = await call('POST', `/businesses/${business.id}/pos/staff`, { name: 'Mesero de prueba', pin: '1234' });
+    const boss = await call('POST', `/businesses/${business.id}/pos/staff`, { name: 'Gerente de prueba', pin: '9999', posManager: true });
+    check('dar de alta mesero y gerente con PIN', waiter.status === 201 && boss.status === 201 && waiter.json.staff?.hasPin === true, why(waiter));
+    const samePin = await call('POST', `/businesses/${business.id}/pos/staff`, { name: 'Otro', pin: '1234' });
+    check('no dejar repetir un PIN', samePin.status === 409, why(samePin));
+    const wrongPin = await call('POST', `/locations/${location.id}/pos/staff/login`, { pin: '0000' });
+    check('rechazar un PIN incorrecto', wrongPin.status === 401, why(wrongPin));
+    const waiterLogin = await call('POST', `/locations/${location.id}/pos/staff/login`, { pin: '1234' });
+    const bossLogin = await call('POST', `/locations/${location.id}/pos/staff/login`, { pin: '9999' });
+    check(
+      'entrar con PIN',
+      waiterLogin.status === 200 && waiterLogin.json.staff?.name === 'Mesero de prueba' && bossLogin.json.staff?.manager === true,
+      why(waiterLogin),
+    );
+    const waiterToken = waiterLogin.json.token;
+    const bossToken = bossLogin.json.token;
+    staffToken = waiterToken;
+
+    console.log('\nOrden');
+    const tableId = table.json.table?.id;
+    const order = await call('POST', `/locations/${location.id}/pos/orders`, { tableId, guests: 2 });
+    check('abrir orden en la mesa (folio 1)', order.status === 201 && order.json.order?.folio === 1, why(order));
+    check('la cuenta queda a nombre del mesero del PIN', order.json.order?.openedBy?.name === 'Mesero de prueba', why(order));
+    const orderId = order.json.order?.id;
+
+    const dup = await call('POST', `/locations/${location.id}/pos/orders`, { tableId });
+    check('rechazar segunda orden en la misma mesa', dup.status === 409, why(dup));
+
+    const added = await call('POST', `/pos/orders/${orderId}/items`, {
+      items: [
+        { productId: alitas.json.product?.id, quantity: 2, modifierOptionIds: [extra?.id], notes: 'Sin apio' },
+        { productId: cerveza.json.product?.id, quantity: 1 },
+      ],
+    });
+    // 2 x (189 + 15) + 55 = 463
+    check('agregar productos y calcular total 463.00', added.status === 201 && added.json.order?.total === '463.00', why(added));
+
+    const beer = added.json.order?.items?.find((item) => item.name === 'Cerveza clara');
+    const noted = await call('PATCH', `/pos/order-items/${beer?.id}`, { notes: 'Bien fría' });
+    check('agregar comentario a un producto sin opciones', noted.status === 200 && noted.json.item?.notes === 'Bien fría', why(noted));
+
+    const unsentFloor = await call('GET', `/locations/${location.id}/pos/floor`);
+    check('el mapa avisa cuántos productos faltan por enviar', unsentFloor.json.areas?.[0]?.tables?.[0]?.order?.unsent === 2, why(unsentFloor));
+
+    const early = await call('POST', `/pos/orders/${orderId}/pay`, { payments: [{ method: 'EFECTIVO', amount: 463 }] });
+    check('no dejar cobrar con productos sin enviar', early.status === 409, why(early));
+
+    console.log('\nProducción');
+    const sent = await call('POST', `/pos/orders/${orderId}/send`);
+    check(
+      'enviar a producción y avisar del producto sin estación',
+      sent.status === 200 && sent.json.sent === 2 && (sent.json.withoutStation || []).join() === 'Cerveza clara',
+      why(sent),
+    );
+
+    const stationId = station.json.station?.id;
+    const tickets = await call('GET', `/pos/stations/${stationId}/tickets`);
+    const ticket = tickets.json.tickets?.[0];
+    check(
+      'el monitor de cocina muestra solo las alitas, a tiempo',
+      tickets.status === 200 &&
+        tickets.json.tickets?.length === 1 &&
+        ticket.items.length === 1 &&
+        ticket.items[0].name === 'Alitas BBQ' &&
+        ticket.level === 'A_TIEMPO',
+      why(tickets),
+    );
+
+    const lateNote = await call('PATCH', `/pos/order-items/${ticket?.items?.[0]?.id}`, { notes: 'Tarde' });
+    check('no dejar cambiar el comentario de algo ya enviado', lateNote.status === 409, why(lateNote));
+    const ready = await call('POST', `/pos/order-items/${ticket?.items?.[0]?.id}/ready`);
+    check('marcar listo', ready.status === 200 && ready.json.item?.status === 'LISTO', why(ready));
+    const after = await call('GET', `/pos/stations/${stationId}/tickets`);
+    check('el ticket sale del monitor', after.status === 200 && after.json.tickets?.length === 0, why(after));
+
+    console.log('\nCambio de mesa');
+    const table2 = await call('POST', `/pos/areas/${area.json.area?.id}/tables`, { name: 'Mesa 2', seats: 2 });
+    const moved = await call('POST', `/pos/orders/${orderId}/move`, { tableId: table2.json.table?.id });
+    const movedFloor = await call('GET', `/locations/${location.id}/pos/floor`);
+    const byName = (name) => movedFloor.json.areas?.[0]?.tables?.find((item) => item.name === name);
+    check(
+      'cambiar la cuenta a otra mesa libre',
+      moved.status === 200 && byName('Mesa 2')?.order?.id === orderId && byName('Mesa 1')?.order === null,
+      why(moved),
+    );
+    await call('POST', `/pos/orders/${orderId}/move`, { tableId });
+
+    console.log('\nAutorizaciones');
+    const side = await call('POST', `/locations/${location.id}/pos/orders`, { tableId: table2.json.table?.id });
+    const sideItems = await call('POST', `/pos/orders/${side.json.order?.id}/items`, { items: [{ productId: cerveza.json.product?.id }] });
+    await call('POST', `/pos/orders/${side.json.order?.id}/send`);
+    const sideItemId = sideItems.json.order?.items?.[0]?.id;
+    const waiterCancel = await call('POST', `/pos/order-items/${sideItemId}/cancel`, { reason: 'Prueba' });
+    check('un mesero no puede cancelar algo ya enviado', waiterCancel.status === 403, why(waiterCancel));
+    const waiterDiscount = await call('POST', `/pos/orders/${orderId}/pay`, { discount: 10, payments: [{ method: 'EFECTIVO', amount: 453 }] });
+    check('un mesero no puede dar descuento', waiterDiscount.status === 403, why(waiterDiscount));
+    const other = await call('POST', `/businesses/${business.id}/pos/staff`, { name: 'Otro mesero', pin: '5678' });
+    const otherLogin = await call('POST', `/locations/${location.id}/pos/staff/login`, { pin: '5678' });
+    staffToken = otherLogin.json.token;
+    const peek = await call('GET', `/pos/orders/${orderId}`);
+    const sneak = await call('POST', `/pos/orders/${orderId}/items`, { items: [{ productId: cerveza.json.product?.id }] });
+    const otherFloor = await call('GET', `/locations/${location.id}/pos/floor`);
+    const lockedTable = otherFloor.json.areas?.[0]?.tables?.find((item) => item.name === 'Mesa 1');
+    check(
+      'otro mesero ve la mesa ocupada pero no puede entrar ni agregar',
+      other.status === 201 && peek.status === 403 && sneak.status === 403 && lockedTable?.order?.locked === true,
+      why(peek),
+    );
+    staffToken = bossToken;
+    const bossPeek = await call('GET', `/pos/orders/${orderId}`);
+    check('quien puede autorizar entra a cualquier mesa', bossPeek.status === 200, why(bossPeek));
+    const bossCancel = await call('POST', `/pos/order-items/${sideItemId}/cancel`, { reason: 'Prueba' });
+    check('un gerente sí puede cancelarlo con su PIN', bossCancel.status === 200, why(bossCancel));
+    const sideCancel = await call('POST', `/pos/orders/${side.json.order?.id}/cancel`, { reason: 'Prueba' });
+    check('y cancelar la cuenta completa', sideCancel.status === 200, why(sideCancel));
+    staffToken = waiterToken;
+
+    console.log('\nSala y cobro');
+    const floor = await call('GET', `/locations/${location.id}/pos/floor`);
+    const floorTable = floor.json.areas?.[0]?.tables?.[0];
+    check('la mesa aparece ocupada con su total', floorTable?.order?.total === '463.00', why(floor));
+
+    const wrong = await call('POST', `/pos/orders/${orderId}/pay`, { payments: [{ method: 'EFECTIVO', amount: 400 }] });
+    check('rechazar pago que no suma el total', wrong.status === 400, why(wrong));
+
+    const paid = await call('POST', `/pos/orders/${orderId}/pay`, {
+      payments: [
+        { method: 'TARJETA', amount: 400, tip: 40 },
+        { method: 'EFECTIVO', amount: 63 },
+      ],
+    });
+    check(
+      'cobrar con pago mixto y propina',
+      paid.status === 200 && paid.json.order?.status === 'PAGADA' && String(paid.json.order?.total) === '463' && paid.json.order?.payments?.length === 2,
+      why(paid),
+    );
+
+    const again = await call('POST', `/pos/orders/${orderId}/pay`, { payments: [{ method: 'EFECTIVO', amount: 463 }] });
+    check('no dejar cobrar dos veces', again.status === 409, why(again));
+
+    const freed = await call('GET', `/locations/${location.id}/pos/floor`);
+    check('la mesa queda libre', freed.json.areas?.[0]?.tables?.[0]?.order === null, why(freed));
+
+    const sales = await call('GET', `/locations/${location.id}/pos/sales`);
+    const card = sales.json.byMethod?.find((entry) => entry.method === 'TARJETA');
+    const cash = sales.json.byMethod?.find((entry) => entry.method === 'EFECTIVO');
+    check(
+      'las ventas del día suman total, propinas y formas de pago',
+      sales.status === 200 &&
+        sales.json.summary?.sales === 1 &&
+        sales.json.summary?.total === '463.00' &&
+        sales.json.summary?.tips === '40.00' &&
+        sales.json.summary?.averagePerGuest === '231.50' &&
+        card?.amount === '400.00' &&
+        cash?.amount === '63.00' &&
+        sales.json.byWaiter?.[0]?.name === 'Mesero de prueba',
+      why(sales),
+    );
+
+    // Lo que sigue son tareas de administración: se hacen con la cuenta, sin PIN.
+    staffToken = '';
+
+    console.log('\nCorte de caja');
+    const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' });
+    const draft = await call('GET', `/locations/${location.id}/pos/closing-draft?date=${today}`);
+    const draftCash = draft.json.lines?.find((line) => line.method === 'EFECTIVO');
+    const draftCard = draft.json.lines?.find((line) => line.method === 'TARJETA');
+    check(
+      'el borrador del corte trae lo cobrado por forma de pago',
+      draft.status === 200 && draft.json.ticketCount === 1 && draftCash?.gross === 63 && draftCard?.gross === 400 && draft.json.tips === '40.00',
+      why(draft),
+    );
+    const closing = await call('POST', `/locations/${location.id}/shift-closings`, {
+      date: today,
+      type: 'UNICO',
+      openingCash: 0,
+      cashWithdrawn: 0,
+      countedCash: 63,
+      ticketCount: draft.json.ticketCount,
+      lines: draft.json.lines,
+    });
+    check('crear el cierre con esas ventas y que cuadre', closing.status === 201 && closing.json.cashStatus === 'CUADRO', why(closing));
+    const emptied = await call('GET', `/locations/${location.id}/pos/closing-draft?date=${today}`);
+    check(
+      'lo ya cerrado no vuelve a entrar a otro corte',
+      emptied.json.lines?.length === 0 && emptied.json.alreadyClosed === 1,
+      why(emptied),
+    );
+    const voided = await call('POST', `/shifts/${closing.json.closing?.shiftId}/void`, { reason: 'Prueba' });
+    const restored = await call('GET', `/locations/${location.id}/pos/closing-draft?date=${today}`);
+    check('anular el cierre libera sus ventas', voided.status === 200 && restored.json.ticketCount === 1, why(restored));
+
+    console.log('\nÁreas');
+    const areaId = area.json.area?.id;
+    const renamed = await call('PATCH', `/pos/areas/${areaId}`, { name: 'Salón principal' });
+    check('renombrar un área', renamed.status === 200 && renamed.json.area?.name === 'Salón principal', why(renamed));
+    const reopened = await call('POST', `/locations/${location.id}/pos/orders`, { tableId });
+    const blocked = await call('DELETE', `/pos/areas/${areaId}`);
+    check('no dejar eliminar un área con cuentas abiertas', blocked.status === 409, why(blocked));
+    await call('POST', `/pos/orders/${reopened.json.order?.id}/cancel`, { reason: 'Prueba' });
+    const removed = await call('DELETE', `/pos/areas/${areaId}`);
+    const afterRemoval = await call('GET', `/locations/${location.id}/pos/floor`);
+    check('eliminar un área la quita del mapa', removed.status === 200 && afterRemoval.json.areas?.length === 0, why(afterRemoval));
+    const again2 = await call('POST', `/locations/${location.id}/pos/areas`, { name: 'Salón principal' });
+    check('poder crear otra área con el mismo nombre', again2.status === 201, why(again2));
+  } finally {
+    server.close();
+    // Limpieza en orden, para no chocar con las relaciones.
+    await prisma.posOrder.deleteMany({ where: { locationId: location.id } });
+    await prisma.menuProduct.deleteMany({ where: { businessId: business.id } });
+    await prisma.modifierGroup.deleteMany({ where: { businessId: business.id } });
+    await prisma.menuCategory.deleteMany({ where: { businessId: business.id } });
+    await prisma.business.delete({ where: { id: business.id } });
+    await prisma.user.delete({ where: { id: user.id } });
+    await prisma.$disconnect();
+  }
+
+  console.log(`\nResultado: ${passed} bien, ${failed} con falla\n`);
+  process.exitCode = failed ? 1 : 0;
+}
+
+main().catch(async (error) => {
+  console.error('\nLa prueba se detuvo por un error:\n', error);
+  await prisma.$disconnect();
+  process.exitCode = 1;
+});

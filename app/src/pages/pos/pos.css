@@ -1,0 +1,1281 @@
+/* Punto de venta. Idea visual: papel y tinta.
+   La sala es un plano en papel con las mesas dibujadas en tinta; la
+   cuenta y las comandas son tickets de papel. Solo el estado de una mesa o de
+   una comanda lleva color. */
+.pos-shell {
+  --ink: var(--tinta);
+  --ink-soft: #55656e;
+  --paper: var(--papel);
+  --sheet: #ffffff;
+  --rule: #d9dbd0;
+  --lime: var(--cuadro);
+  --amber: #f6b93b;
+  --red: #c8391f;
+  --ground: var(--paper);
+  --text: var(--ink);
+  --muted: var(--ink-soft);
+  --field: var(--sheet);
+  min-height: 100vh;
+  background: var(--ground);
+  color: var(--text);
+  padding: 20px 24px 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  font-size: 16px;
+}
+
+/* La cocina trabaja en oscuro: el papel de las comandas resalta sobre la tinta. */
+.pos-shell.is-dark {
+  --ground: var(--tinta);
+  --text: #f7f7f2;
+  --muted: #b3c0c7;
+  --rule: #40545f;
+  --field: #2c4150;
+}
+
+/* :where() deja estas reglas base sin peso, para que cualquier clase de
+   botón o campo pueda cambiar su tamaño, grosor o color. */
+:where(.pos-shell) button,
+:where(.pos-shell) input,
+:where(.pos-shell) select {
+  font: inherit;
+}
+
+:where(.pos-shell) input,
+:where(.pos-shell) select {
+  color: inherit;
+}
+
+.pos-shell :focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.pos-shell.is-dark :focus-visible {
+  outline-color: var(--lime);
+}
+
+.pos-shell h2,
+.pos-shell h3 {
+  margin: 0;
+  font-stretch: 80%;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+
+.pos-shell h2 {
+  font-size: 34px;
+  line-height: 1;
+}
+
+.pos-shell h3 {
+  font-size: 22px;
+}
+
+/* ---------- Barra superior ---------- */
+.pos-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 28px;
+  padding-bottom: 14px;
+  border-bottom: 2px solid var(--text);
+}
+
+.pos-brand {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.pos-back {
+  font-size: 26px;
+  font-weight: 900;
+  font-stretch: 75%;
+  letter-spacing: -0.02em;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.pos-place {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.pos-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.pos-nav-item {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 999px;
+  color: var(--muted);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.pos-nav-item.is-current {
+  background: var(--text);
+  color: var(--ground);
+}
+
+.pos-top-actions {
+  margin-left: auto;
+}
+
+.pos-top-actions,
+.pos-actions,
+.pos-inline-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* ---------- Controles ---------- */
+.pos-btn,
+.pos-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 46px;
+  padding: 0 18px;
+  border-radius: 10px;
+  border: 1.5px solid var(--text);
+  background: transparent;
+  color: var(--text);
+  font-weight: 650;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.pos-tab {
+  border-color: var(--rule);
+  background: var(--field);
+  border-radius: 999px;
+}
+
+.pos-btn:disabled,
+.pos-product:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Un botón principal apagado sigue siendo legible. */
+.pos-shell .pos-btn-primary:disabled,
+.pos-shell .pos-btn-send:disabled {
+  opacity: 1;
+  background: #e6e8df;
+  border-color: #c9cdc0;
+  color: #5d6a70;
+}
+
+.pos-stations {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.pos-btn-primary {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: #ffffff;
+}
+
+.pos-shell.is-dark .pos-btn-primary {
+  background: var(--lime);
+  border-color: var(--lime);
+  color: var(--ink);
+}
+
+.pos-btn-send {
+  background: var(--lime);
+  border-color: var(--ink);
+  color: var(--ink);
+}
+
+.pos-tab.is-active,
+.pos-btn.is-active {
+  background: var(--lime);
+  border-color: var(--ink);
+  color: var(--ink);
+  font-weight: 800;
+}
+
+.pos-btn-danger {
+  border-color: var(--red);
+  color: var(--red);
+}
+
+.pos-btn-block {
+  width: 100%;
+  min-height: 54px;
+  font-size: 18px;
+}
+
+.pos-btn-link {
+  text-decoration: none;
+}
+
+.pos-count {
+  min-width: 24px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.pos-link {
+  background: none;
+  border: 0;
+  padding: 0 4px;
+  min-height: 44px;
+  color: var(--muted);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+:where(.pos-shell) input,
+:where(.pos-shell) select {
+  min-height: 46px;
+  padding: 0 14px;
+  border-radius: 10px;
+  border: 1.5px solid var(--rule);
+  background: var(--field);
+}
+
+:where(.pos-shell) input[type='number'] {
+  width: 104px;
+}
+
+.pos-shell input::placeholder {
+  color: var(--muted);
+}
+
+.pos-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.pos-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.pos-alert {
+  margin: 0;
+  padding: 12px 16px;
+  border-radius: 10px;
+  border: 1.5px solid var(--ink);
+  background: var(--lime);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.pos-alert-error {
+  border-color: var(--red);
+  background: #fdebe6;
+  color: #8f2412;
+}
+
+.pos-empty,
+.pos-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 15px;
+}
+
+.pos-hint.is-warn {
+  color: #8a5a00;
+  font-weight: 600;
+}
+
+/* ---------- Distribución ---------- */
+.pos-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 24px;
+}
+
+.pos-main {
+  flex: 999 1 560px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.pos-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* ---------- Plano de la sala ---------- */
+/* Proporción fija de la cuadrícula lógica (1000 x 600). */
+.pos-map {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 5 / 3;
+  border: 2px solid var(--ink);
+  border-radius: 6px;
+  background-color: var(--sheet);
+  background-image: radial-gradient(circle, #d3d6c9 1.2px, transparent 1.4px);
+  background-size: 2.5% 4.1667%;
+  background-position: 1.25% 2.08%;
+}
+
+.pos-map.is-editing {
+  border-style: dashed;
+}
+
+.pos-map-hint {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  color: var(--muted);
+}
+
+.pos-table {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 10.5%;
+  aspect-ratio: 1;
+  min-width: 62px;
+  padding: 2px;
+  border: 2px solid var(--ink);
+  border-radius: 10px;
+  background: var(--sheet);
+  color: var(--ink);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  cursor: pointer;
+}
+
+.pos-table.is-redonda {
+  border-radius: 50%;
+}
+
+.pos-table.is-rectangular {
+  width: 17.5%;
+  aspect-ratio: 5 / 3;
+  min-width: 104px;
+}
+
+.pos-map.is-editing .pos-table {
+  cursor: grab;
+  touch-action: none;
+}
+
+.pos-table-name {
+  font-size: clamp(18px, 2.2vw, 30px);
+  font-weight: 900;
+  font-stretch: 75%;
+  line-height: 0.95;
+}
+
+.pos-table-meta {
+  font-size: clamp(10px, 0.95vw, 13px);
+  font-weight: 600;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+
+.pos-table.is-free .pos-table-meta {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+/* Estados: cambian el relleno y también la claridad. */
+.pos-table.is-busy {
+  background: var(--lime);
+}
+
+.pos-table.is-kitchen {
+  background: var(--amber);
+}
+
+.pos-table.is-bill {
+  background: var(--ink);
+  color: #ffffff;
+}
+
+/* Lo más urgente del mapa: se capturó algo y cocina aún no lo recibe. */
+.pos-table.is-unsent {
+  background: var(--red);
+  border-color: var(--red);
+  color: #ffffff;
+}
+
+/* Mesa de otro mesero: ocupada, pero apagada porque no se puede abrir. */
+.pos-table.is-locked {
+  background: repeating-linear-gradient(135deg, #e9ebe2 0 8px, #f7f7f2 8px 16px);
+  border-color: #9aa5aa;
+  color: #5d6a70;
+  cursor: not-allowed;
+}
+
+.pos-table.is-selected {
+  box-shadow: 0 0 0 4px var(--sheet), 0 0 0 7px var(--ink);
+}
+
+.pos-legend {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.pos-legend li {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.pos-dot {
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  border: 2px solid var(--ink);
+  background: var(--sheet);
+}
+
+.pos-dot.is-busy {
+  background: var(--lime);
+}
+
+.pos-dot.is-kitchen {
+  background: var(--amber);
+}
+
+.pos-dot.is-bill {
+  background: var(--ink);
+}
+
+.pos-dot.is-locked {
+  background: repeating-linear-gradient(135deg, #cfd3c8 0 3px, #f7f7f2 3px 6px);
+  border-color: #9aa5aa;
+}
+
+.pos-dot.is-unsent {
+  background: var(--red);
+  border-color: var(--red);
+}
+
+.pos-guard {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 24px;
+  padding: 16px 18px;
+  border: 2px solid var(--red);
+  border-radius: 10px;
+  background: #fdebe6;
+  color: var(--ink);
+}
+
+.pos-guard p {
+  margin: 0;
+  max-width: 60ch;
+}
+
+.pos-edit-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* ---------- Menú para tomar la orden ---------- */
+.pos-menu-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.pos-search {
+  flex: 1 1 260px;
+  min-width: 0;
+  font-size: 18px;
+}
+
+.pos-menu-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.pos-cats {
+  flex: 0 0 210px;
+  display: flex;
+  flex-direction: column;
+  border-top: 1.5px solid var(--ink);
+}
+
+.pos-cat {
+  min-height: 46px;
+  padding: 0 12px;
+  border: 0;
+  border-bottom: 1px solid var(--rule);
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pos-cat.is-active {
+  background: var(--ink);
+  color: #ffffff;
+}
+
+.pos-products {
+  flex: 999 1 320px;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(158px, 1fr));
+  gap: 10px;
+}
+
+.pos-product {
+  min-height: 92px;
+  padding: 12px;
+  border: 1.5px solid var(--rule);
+  border-radius: 10px;
+  background: var(--sheet);
+  color: var(--ink);
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  cursor: pointer;
+}
+
+.pos-product:hover:not(:disabled) {
+  border-color: var(--ink);
+}
+
+.pos-product-name {
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.pos-product-cat {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.pos-product-price {
+  margin-top: auto;
+  font-size: 15px;
+}
+
+.pos-pick {
+  background: var(--sheet);
+  border: 1.5px solid var(--ink);
+  border-radius: 10px;
+  padding: 20px;
+  gap: 18px;
+}
+
+.pos-group {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.pos-group legend {
+  padding: 0;
+  margin-bottom: 8px;
+  font-weight: 800;
+}
+
+.pos-group legend .pos-hint {
+  font-weight: 500;
+}
+
+.pos-stepper {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.pos-stepper strong {
+  min-width: 30px;
+  text-align: center;
+  font-size: 22px;
+}
+
+/* ---------- La cuenta: un ticket de papel ---------- */
+.pos-paper {
+  --notch: 9px;
+  flex: 1 1 360px;
+  max-width: 460px;
+  min-width: 0;
+  position: sticky;
+  top: 16px;
+  background: var(--sheet);
+  color: var(--ink);
+  padding: 22px 22px 30px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  filter: drop-shadow(0 1px 0 var(--rule)) drop-shadow(0 6px 14px rgba(34, 51, 61, 0.12));
+}
+
+/* Orilla inferior dentada, como papel cortado de la impresora. */
+.pos-paper::after,
+.pos-ticket::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 100%;
+  height: var(--notch);
+  background:
+    linear-gradient(135deg, #ffffff 50%, transparent 50%) 0 0 / calc(var(--notch) * 2) 100%,
+    linear-gradient(225deg, #ffffff 50%, transparent 50%) 0 0 / calc(var(--notch) * 2) 100%;
+}
+
+.pos-paper-empty,
+.pos-open {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.pos-paper-head {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-bottom: 14px;
+  border-bottom: 2px dashed var(--ink);
+}
+
+.pos-paper-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 22px;
+  margin: 0;
+}
+
+.pos-paper-meta div {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+}
+
+.pos-paper-meta dt {
+  color: var(--ink-soft);
+  font-size: 14px;
+}
+
+.pos-paper-meta dd {
+  margin: 0;
+  font-weight: 700;
+}
+
+.pos-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  max-height: 36vh;
+  overflow-y: auto;
+}
+
+.pos-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 0;
+  border-bottom: 1px dotted #b9bdb0;
+}
+
+.pos-item-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-weight: 650;
+}
+
+.pos-item-links {
+  display: flex;
+  gap: 14px;
+}
+
+.pos-item .pos-inline-form input {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+
+.pos-item-mods {
+  font-size: 14px;
+  color: var(--ink-soft);
+}
+
+.pos-chip {
+  font-size: 12px;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1.5px solid var(--rule);
+  color: var(--ink-soft);
+}
+
+.pos-chip.is-enviado {
+  border-color: var(--ink);
+  background: var(--amber);
+  color: var(--ink);
+}
+
+.pos-chip.is-listo,
+.pos-chip.is-entregado {
+  border-color: var(--ink);
+  background: var(--lime);
+  color: var(--ink);
+}
+
+.pos-sheet,
+.pos-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.pos-pay-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.pos-total {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding-top: 12px;
+  border-top: 2px dashed var(--ink);
+  font-weight: 600;
+}
+
+.pos-total strong {
+  font-size: 34px;
+  font-weight: 700;
+}
+
+.pos-foot .pos-actions .pos-btn {
+  flex: 1 1 140px;
+  min-height: 54px;
+}
+
+/* ---------- Monitor de producción ---------- */
+.pos-kds {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: 30px 22px;
+  align-items: start;
+  padding-top: 6px;
+}
+
+.pos-kds-empty {
+  margin: 56px 0;
+  text-align: center;
+  font-size: 24px;
+  color: var(--muted);
+}
+
+/* Cada comanda es un ticket de papel. */
+.pos-ticket {
+  --notch: 8px;
+  position: relative;
+  background: #ffffff;
+  color: var(--ink);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-bottom: 14px;
+}
+
+/* El encabezado cambia de color y de claridad según la espera. */
+.pos-ticket-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  background: var(--lime);
+  color: var(--ink);
+}
+
+.pos-ticket.is-warn .pos-ticket-head {
+  background: var(--amber);
+}
+
+.pos-ticket.is-late .pos-ticket-head {
+  background: var(--red);
+  color: #ffffff;
+}
+
+.pos-ticket-title {
+  font-size: 30px;
+  font-weight: 900;
+  font-stretch: 75%;
+  line-height: 1;
+}
+
+.pos-ticket-sub {
+  margin-top: 4px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.pos-ticket-clock {
+  font-size: 30px;
+  font-weight: 700;
+}
+
+.pos-ticket-items {
+  list-style: none;
+  margin: 0;
+  padding: 0 16px;
+  display: flex;
+  flex-direction: column;
+}
+
+.pos-ticket-items li {
+  padding: 10px 0;
+  border-bottom: 1px dotted #b9bdb0;
+}
+
+.pos-ticket-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 19px;
+  font-weight: 750;
+}
+
+.pos-ticket .pos-btn {
+  border-color: var(--ink);
+  color: var(--ink);
+}
+
+.pos-shell.is-dark .pos-ticket .pos-btn-primary {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: #ffffff;
+  margin: 0 16px;
+  width: auto;
+}
+
+.pos-ticket .pos-item-mods {
+  font-size: 15px;
+}
+
+/* ---------- Configuración ---------- */
+.pos-card {
+  flex: 0 1 300px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.pos-cfg-list {
+  display: flex;
+  flex-direction: column;
+  border-top: 1.5px solid var(--ink);
+  max-height: 60vh;
+  overflow-y: auto;
+}
+
+.pos-cfg-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pos-cfg-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.pos-cfg-row > input {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.is-off {
+  opacity: 0.5;
+}
+
+.pos-cfg-stations {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+
+.pos-cfg-card {
+  background: var(--sheet);
+  border: 1.5px solid var(--rule);
+  border-radius: 10px;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.pos-panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .pos-product,
+  .pos-table {
+    transition: border-color 120ms, box-shadow 120ms;
+  }
+}
+
+/* ---------- Cuenta impresa ---------- */
+/* En pantalla no se ve; al imprimir es lo único que sale. Pensada para
+   impresora térmica de 80 mm, pero también sale bien en hoja carta. */
+.pos-print {
+  display: none;
+}
+
+@media print {
+  @page {
+    size: 80mm auto;
+    margin: 4mm;
+  }
+
+  body {
+    background: #ffffff;
+  }
+
+  .pos-shell {
+    min-height: 0;
+    padding: 0;
+    background: #ffffff;
+  }
+
+  .pos-shell > :not(.pos-print) {
+    display: none;
+  }
+
+  .pos-print {
+    display: block;
+    width: 72mm;
+    color: #000000;
+    font-family: 'Spline Sans Mono', ui-monospace, monospace;
+    font-size: 11pt;
+    line-height: 1.35;
+  }
+
+  .pos-print h1 {
+    margin: 0;
+    font-family: 'Archivo', sans-serif;
+    font-size: 16pt;
+    font-weight: 800;
+    text-align: center;
+  }
+
+  .pos-print p {
+    margin: 0;
+  }
+
+  .pos-print-center {
+    text-align: center;
+  }
+
+  .pos-print-rule {
+    margin: 2mm 0;
+    border-top: 1px dashed #000000;
+  }
+
+  .pos-print-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 3mm;
+  }
+
+  .pos-print-row span:last-child {
+    white-space: nowrap;
+  }
+
+  .pos-print-item {
+    margin-bottom: 1mm;
+    break-inside: avoid;
+  }
+
+  .pos-print-sub {
+    padding-left: 4mm;
+    font-size: 9.5pt;
+  }
+
+  .pos-print-total {
+    font-size: 15pt;
+    font-weight: 700;
+  }
+}
+
+/* ---------- Ventas del día ---------- */
+.pos-sales-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 20px 56px;
+  padding: 8px 0 20px;
+  border-bottom: 1.5px solid var(--rule);
+}
+
+.pos-sales-total {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.pos-sales-total strong {
+  font-size: clamp(44px, 6vw, 72px);
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+}
+
+.pos-closing {
+  background: var(--sheet);
+  border: 2px solid var(--ink);
+  border-radius: 10px;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.pos-closing-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 24px 40px;
+}
+
+.pos-closing-body > .pos-table-scroll {
+  flex: 1 1 320px;
+  margin-top: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pos-closing-form {
+  flex: 1 1 340px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.pos-closing-form .pos-field {
+  justify-content: space-between;
+  font-size: 16px;
+  color: var(--ink);
+}
+
+.pos-closing-form .pos-field input,
+.pos-closing-form .pos-field select {
+  width: 150px;
+  text-align: right;
+}
+
+.pos-closing-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 2px dashed var(--ink);
+  border-bottom: 2px dashed var(--ink);
+  font-weight: 700;
+}
+
+.pos-closing-line strong {
+  font-size: 24px;
+}
+
+.pos-closing-line.is-short {
+  color: #8f2412;
+  border-color: var(--red);
+}
+
+.pos-sales-facts {
+  flex: 1 1 420px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 12px 32px;
+  margin: 0;
+}
+
+.pos-sales-facts div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 6px;
+  border-bottom: 1px dotted #b9bdb0;
+}
+
+.pos-sales-facts dt {
+  color: var(--muted);
+}
+
+.pos-sales-facts dd {
+  margin: 0;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.pos-table-scroll {
+  overflow-x: auto;
+  margin-top: 10px;
+}
+
+.pos-data {
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--sheet);
+}
+
+.pos-data th,
+.pos-data td {
+  padding: 11px 14px;
+  text-align: left;
+  border-bottom: 1px solid var(--rule);
+  white-space: nowrap;
+}
+
+.pos-data th {
+  font-size: 14px;
+  font-weight: 700;
+  border-bottom: 1.5px solid var(--ink);
+}
+
+.pos-data .is-num {
+  text-align: right;
+}
+
+/* ---------- Bloqueo con PIN ---------- */
+.pos-lock {
+  align-items: center;
+  justify-content: center;
+}
+
+.pos-lock-box {
+  width: min(340px, 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  text-align: center;
+}
+
+.pos-lock-dots {
+  display: flex;
+  gap: 14px;
+}
+
+.pos-lock-dot {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid var(--ink);
+}
+
+.pos-lock-dot.is-filled {
+  background: var(--ink);
+}
+
+.pos-lock-pad {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.pos-lock-key {
+  min-height: 68px;
+  border: 1.5px solid var(--ink);
+  border-radius: 12px;
+  background: var(--sheet);
+  color: var(--ink);
+  font-size: 28px;
+  font-weight: 800;
+  font-stretch: 80%;
+  cursor: pointer;
+}
+
+.pos-lock-key.is-text {
+  border-color: var(--rule);
+  font-size: 16px;
+  font-weight: 600;
+  font-stretch: 100%;
+}
+
+.pos-lock-key:disabled {
+  opacity: 0.45;
+}
+
+.pos-staff-name {
+  flex: 1 1 200px;
+  display: flex;
+  flex-direction: column;
+}
+
+a.pos-link {
+  display: inline-flex;
+  align-items: center;
+}

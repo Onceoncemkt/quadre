@@ -3,6 +3,10 @@ import { Navigate, Route, Routes } from 'react-router-dom'
 import { PwaInstallBanner } from './components/PwaInstallBanner'
 import { AppShellPage } from './pages/AppShellPage'
 import { LoginPage } from './pages/LoginPage'
+import { ConfigPage } from './pages/pos/ConfigPage'
+import { MonitorPage } from './pages/pos/MonitorPage'
+import { PosPage } from './pages/pos/PosPage'
+import { VentasPage } from './pages/pos/VentasPage'
 import { RegisterPage } from './pages/RegisterPage'
 import { ProtectedRoute } from './router/ProtectedRoute'
 
@@ -24,6 +28,38 @@ function App() {
           element={
             <ProtectedRoute>
               <AppShellPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/pos/ventas"
+          element={
+            <ProtectedRoute>
+              <VentasPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/pos/config"
+          element={
+            <ProtectedRoute>
+              <ConfigPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/pos/monitor"
+          element={
+            <ProtectedRoute>
+              <MonitorPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/pos"
+          element={
+            <ProtectedRoute>
+              <PosPage />
             </ProtectedRoute>
           }
         />

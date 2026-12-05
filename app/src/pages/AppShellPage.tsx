@@ -93,6 +93,7 @@ import {
   type PayrollRow,
   type Settlement,
 } from '../lib/api'
+import { posApi } from '../lib/posApi'
 import { useAuth } from '../state/auth'
 
 const navGroups = [
@@ -891,6 +892,10 @@ export function AppShellPage() {
   const [showCloseForm, setShowCloseForm] = useState(false)
   const [savingClose, setSavingClose] = useState(false)
   const [closeError, setCloseError] = useState('')
+  // Ventas del punto de venta traídas al cierre: número de cuentas y aviso.
+  const [posTicketCount, setPosTicketCount] = useState<number | null>(null)
+  const [posSalesNote, setPosSalesNote] = useState('')
+  const [loadingPosSales, setLoadingPosSales] = useState(false)
   const [waitlistLeads, setWaitlistLeads] = useState<WaitlistLead[]>([])
   const [loadingWaitlist, setLoadingWaitlist] = useState(false)
   const [waitlistError, setWaitlistError] = useState('')
@@ -2935,6 +2940,48 @@ export function AppShellPage() {
     setUseCashBreakdownMode(false)
     setCloseCashBreakdown({})
     setCloseError('')
+    setPosTicketCount(null)
+    setPosSalesNote('')
+  }
+
+  // Llena las ventas del cierre con lo cobrado en el punto de venta ese día.
+  async function handleLoadPosSales() {
+    if (!selectedLocationId || !token) return
+    setLoadingPosSales(true)
+    setCloseError('')
+    setPosSalesNote('')
+    try {
+      const draft = await posApi.closingDraft(token, selectedLocationId, closeDraft.date)
+      if (!draft.lines.length) {
+        setPosTicketCount(null)
+        setPosSalesNote(
+          draft.alreadyClosed > 0
+            ? 'Las ventas del punto de venta de ese día ya están en otro cierre.'
+            : 'No hay cuentas cobradas en el punto de venta ese día.',
+        )
+        return
+      }
+      setCloseDraft((prev) => ({
+        ...prev,
+        lines: draft.lines.map((line) => ({
+          channel: line.channel,
+          method: line.method,
+          gross: line.gross,
+          feePct: defaultFeeByChannel[line.channel],
+        })),
+      }))
+      setPosTicketCount(draft.ticketCount)
+      const parts = [`Se cargaron ${draft.ticketCount} ${draft.ticketCount === 1 ? 'cuenta cobrada' : 'cuentas cobradas'}.`]
+      if (Number(draft.tips) > 0) parts.push(`Propinas del día: $${draft.tips}, no forman parte de la venta.`)
+      if (draft.stillOpen > 0) {
+        parts.push(`Ojo: ${draft.stillOpen === 1 ? 'queda 1 cuenta abierta' : `quedan ${draft.stillOpen} cuentas abiertas`} que no entra en este cierre.`)
+      }
+      setPosSalesNote(parts.join(' '))
+    } catch (error) {
+      setCloseError(error instanceof Error ? error.message : 'No se pudieron traer las ventas del punto de venta')
+    } finally {
+      setLoadingPosSales(false)
+    }
   }
 
   function resetMemberForm() {
@@ -2967,6 +3014,7 @@ export function AppShellPage() {
             ? { cashBreakdown: sanitizeCashBreakdownForPayload(closeCashBreakdown) }
             : {}),
           notes: closeDraft.notes || undefined,
+          ...(posTicketCount !== null ? { ticketCount: posTicketCount } : {}),
           lines: closeDraft.lines.map((line) => ({
             channel: line.channel,
             method: line.method,
@@ -3577,6 +3625,13 @@ export function AppShellPage() {
                     ))}
                   </select>
                 </label>
+              </div>
+
+              <div>
+                <button type="button" className="q-link-btn" disabled={loadingPosSales} onClick={handleLoadPosSales}>
+                  {loadingPosSales ? 'Trayendo ventas…' : 'Traer ventas del punto de venta'}
+                </button>
+                {posSalesNote ? <p>{posSalesNote}</p> : null}
               </div>
 
               <div className="q-field-grid-3">

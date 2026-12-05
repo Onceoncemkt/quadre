@@ -246,6 +246,15 @@ shiftClosingsRouter.post('/locations/:locationId/shift-closings', authMiddleware
         },
       });
 
+      // Las cuentas del punto de venta cobradas ese día y sin cierre quedan
+      // ligadas a este turno, para que no entren dos veces a un corte.
+      const dayStart = new Date(`${parsed.data.date}T00:00:00.000-06:00`);
+      const dayEnd = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000);
+      await tx.posOrder.updateMany({
+        where: { locationId, status: 'PAGADA', shiftId: null, openedAt: { gte: dayStart, lt: dayEnd } },
+        data: { shiftId: shift.id },
+      });
+
       return { shift, closing };
     });
 
@@ -391,6 +400,9 @@ shiftClosingsRouter.post('/shifts/:id/void', authMiddleware, async (req, res, ne
       res.status(404).json({ ok: false, error: 'No existe cierre para este turno' });
       return;
     }
+
+    // Al anular el cierre, sus cuentas del punto de venta vuelven a quedar sin corte.
+    await prisma.posOrder.updateMany({ where: { shiftId: id }, data: { shiftId: null } });
 
     const voidedShift = await prisma.shift.update({
       where: { id },

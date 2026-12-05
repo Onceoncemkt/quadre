@@ -1,0 +1,264 @@
+// Cliente del punto de venta. Vive aparte de api.ts para no hacerlo crecer más.
+import { getPosStaff } from './posStaff'
+
+const API_URL = import.meta.env.VITE_API_URL || 'http://127.0.0.1:4000'
+
+async function request<T>(token: string, method: string, path: string, body?: unknown): Promise<T> {
+  const staff = getPosStaff()
+  const response = await fetch(`${API_URL}${path}`, {
+    method,
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+      ...(staff ? { 'X-Pos-Staff': staff.token } : {}),
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  })
+  const json = await response.json().catch(() => null)
+  if (!response.ok) throw new Error(json?.error || 'Error de red')
+  return json as T
+}
+
+export type TableShape = 'CUADRADA' | 'REDONDA' | 'RECTANGULAR'
+export type OrderStatus = 'ABIERTA' | 'PIDIO_CUENTA' | 'PAGADA' | 'CANCELADA'
+export type ItemStatus = 'CAPTURADO' | 'ENVIADO' | 'LISTO' | 'ENTREGADO' | 'CANCELADO'
+export type PayMethod = 'EFECTIVO' | 'TARJETA' | 'TRANSFERENCIA' | 'APP' | 'OTRO'
+
+export type OrderSummary = {
+  id: string
+  folio: number
+  tableId: string | null
+  type: string
+  status: OrderStatus
+  guests: number
+  customerName: string | null
+  waiter: string | null
+  locked: boolean
+  openedAt: string
+  total: string
+  pendingInKitchen: number
+  unsent: number
+}
+
+export type FloorTable = {
+  id: string
+  areaId: string
+  name: string
+  seats: number
+  posX: number | null
+  posY: number | null
+  shape: TableShape
+  order: OrderSummary | null
+}
+
+export type FloorArea = { id: string; name: string; tables: FloorTable[] }
+
+export type ModifierOption = { id: string; name: string; priceDelta: string }
+export type ModifierGroup = { id: string; name: string; minSelect: number; maxSelect: number; options: ModifierOption[] }
+export type MenuProduct = { id: string; name: string; price: string; modifierGroups: Array<{ groupId: string }> }
+export type MenuCategory = { id: string; name: string; products: MenuProduct[] }
+
+export type OrderItem = {
+  id: string
+  name: string
+  unitPrice: string
+  quantity: number
+  notes: string | null
+  status: ItemStatus
+  modifiers: Array<{ id: string; name: string; priceDelta: string }>
+}
+
+export type Order = {
+  id: string
+  folio: number
+  tableId: string | null
+  status: OrderStatus
+  guests: number
+  subtotal: string
+  discount: string
+  total: string
+  openedBy: { id: string; name: string } | null
+  items: OrderItem[]
+}
+
+export type Station = {
+  id: string
+  name: string
+  kind: 'PRODUCCION' | 'DESPACHO'
+  warnAfterMin: number
+  lateAfterMin: number
+}
+
+export type TicketItem = {
+  id: string
+  name: string
+  quantity: number
+  course: number
+  notes: string | null
+  modifiers: Array<{ id: string; name: string }>
+}
+
+export type Ticket = {
+  order: {
+    id: string
+    folio: number
+    status: OrderStatus
+    type: 'MESA' | 'MOSTRADOR' | 'PARA_LLEVAR' | 'ENTREGA'
+    channel: string
+    customerName: string | null
+    externalRef: string | null
+    table: { name: string; area: { name: string } } | null
+  }
+  since: string | null
+  items: TicketItem[]
+}
+
+export type AdminProduct = { id: string; name: string; price: string; active: boolean; categoryId: string }
+export type AdminCategory = { id: string; name: string; active: boolean; products: AdminProduct[] }
+export type AdminStation = Station & { active: boolean; categories: Array<{ categoryId: string }> }
+export type AdminConfig = { businessId: string; stations: AdminStation[]; categories: AdminCategory[] }
+
+export type SalesDay = {
+  date: string
+  summary: {
+    sales: number
+    total: string
+    averageTicket: string
+    guests: number
+    averagePerGuest: string
+    tips: string
+    discounts: string
+    open: number
+    openTotal: string
+    cancelled: number
+  }
+  byMethod: Array<{ method: PayMethod; amount: string; tips: string }>
+  byWaiter: Array<{ name: string; sales: number; total: string; tips: string }>
+  orders: Array<{
+    id: string
+    folio: number
+    status: OrderStatus
+    table: string | null
+    waiter: string | null
+    guests: number
+    openedAt: string
+    closedAt: string | null
+    total: string
+    tips: string
+  }>
+}
+
+export type ClosingDraft = {
+  date: string
+  ticketCount: number
+  tips: string
+  stillOpen: number
+  alreadyClosed: number
+  lines: Array<{
+    channel: 'PISO' | 'RAPPI' | 'UBER_EATS' | 'DIDI_FOOD' | 'EVENTO' | 'OTRO'
+    method: PayMethod
+    gross: number
+  }>
+}
+
+export type StaffMember = { id: string; name: string; position: string; hasPin: boolean; posManager: boolean; active: boolean }
+
+export const posApi = {
+  staffInfo: (token: string, locationId: string) => request<{ requirePin: boolean }>(token, 'GET', `/locations/${locationId}/pos/staff`),
+  staffLogin: (token: string, locationId: string, pin: string) =>
+    request<{ token: string; staff: { id: string; name: string; manager: boolean } }>(token, 'POST', `/locations/${locationId}/pos/staff/login`, { pin }),
+  staffList: (token: string, businessId: string) => request<{ staff: StaffMember[] }>(token, 'GET', `/businesses/${businessId}/pos/staff`),
+  staffCreate: (token: string, businessId: string, payload: { name: string; pin: string; posManager: boolean }) =>
+    request<{ staff: StaffMember }>(token, 'POST', `/businesses/${businessId}/pos/staff`, payload),
+  staffPatch: (token: string, businessId: string, employeeId: string, payload: { pin?: string | null; posManager?: boolean }) =>
+    request<{ staff: StaffMember }>(token, 'PATCH', `/businesses/${businessId}/pos/staff/${employeeId}`, payload),
+  closingDraft: (token: string, locationId: string, date: string) =>
+    request<ClosingDraft>(token, 'GET', `/locations/${locationId}/pos/closing-draft?date=${encodeURIComponent(date)}`),
+  createClosing: (
+    token: string,
+    locationId: string,
+    payload: {
+      date: string
+      type: 'MATUTINO' | 'VESPERTINO' | 'NOCTURNO' | 'UNICO'
+      openingCash: number
+      cashWithdrawn: number
+      countedCash: number
+      ticketCount: number
+      notes?: string
+      lines: ClosingDraft['lines']
+    },
+  ) => request<{ cashStatus: 'CUADRO' | 'FALTANTE'; closing: { difference: string } }>(token, 'POST', `/locations/${locationId}/shift-closings`, payload),
+  sales: (token: string, locationId: string, date: string) =>
+    request<SalesDay>(token, 'GET', `/locations/${locationId}/pos/sales?date=${encodeURIComponent(date)}`),
+  adminConfig: (token: string, locationId: string) =>
+    request<AdminConfig>(token, 'GET', `/locations/${locationId}/pos/config?all=true`),
+  createCategory: (token: string, businessId: string, name: string) =>
+    request<{ category: { id: string } }>(token, 'POST', `/businesses/${businessId}/menu/categories`, { name }),
+  patchCategory: (token: string, businessId: string, categoryId: string, payload: { name?: string; active?: boolean }) =>
+    request<{ category: { id: string } }>(token, 'PATCH', `/businesses/${businessId}/menu/categories/${categoryId}`, payload),
+  createProduct: (token: string, businessId: string, payload: { categoryId: string; name: string; price: number }) =>
+    request<{ product: { id: string } }>(token, 'POST', `/businesses/${businessId}/menu/products`, payload),
+  patchProduct: (
+    token: string,
+    businessId: string,
+    productId: string,
+    payload: { name?: string; price?: number; active?: boolean },
+  ) => request<{ product: { id: string } }>(token, 'PATCH', `/businesses/${businessId}/menu/products/${productId}`, payload),
+  createStation: (token: string, locationId: string, payload: { name: string; kind: 'PRODUCCION' | 'DESPACHO' }) =>
+    request<{ station: { id: string } }>(token, 'POST', `/locations/${locationId}/pos/stations`, payload),
+  patchStation: (
+    token: string,
+    stationId: string,
+    payload: { name?: string; warnAfterMin?: number; lateAfterMin?: number; active?: boolean; categoryIds?: string[] },
+  ) => request<{ station: { id: string } }>(token, 'PATCH', `/pos/stations/${stationId}`, payload),
+  stations: (token: string, locationId: string) =>
+    request<{ stations: Station[] }>(token, 'GET', `/locations/${locationId}/pos/config`),
+  tickets: (token: string, stationId: string) =>
+    request<{ station: Station; serverTime: string; tickets: Ticket[] }>(token, 'GET', `/pos/stations/${stationId}/tickets`),
+  itemReady: (token: string, itemId: string) =>
+    request<{ item: { id: string } }>(token, 'POST', `/pos/order-items/${itemId}/ready`),
+  itemDelivered: (token: string, itemId: string) =>
+    request<{ item: { id: string } }>(token, 'POST', `/pos/order-items/${itemId}/delivered`),
+  floor: (token: string, locationId: string) =>
+    request<{ areas: FloorArea[]; ordersWithoutTable: OrderSummary[] }>(token, 'GET', `/locations/${locationId}/pos/floor`),
+  config: (token: string, locationId: string) =>
+    request<{ categories: MenuCategory[]; modifierGroups: ModifierGroup[] }>(token, 'GET', `/locations/${locationId}/pos/config`),
+  createArea: (token: string, locationId: string, name: string) =>
+    request<{ area: { id: string } }>(token, 'POST', `/locations/${locationId}/pos/areas`, { name }),
+  renameArea: (token: string, areaId: string, name: string) =>
+    request<{ area: { id: string } }>(token, 'PATCH', `/pos/areas/${areaId}`, { name }),
+  deleteArea: (token: string, areaId: string) => request<{ deleted: boolean }>(token, 'DELETE', `/pos/areas/${areaId}`),
+  createTable: (
+    token: string,
+    areaId: string,
+    payload: { name: string; seats: number; shape: TableShape; posX: number; posY: number },
+  ) => request<{ table: FloorTable }>(token, 'POST', `/pos/areas/${areaId}/tables`, payload),
+  patchTable: (token: string, tableId: string, payload: { shape?: TableShape; seats?: number; name?: string; active?: boolean }) =>
+    request<{ table: FloorTable }>(token, 'PATCH', `/pos/tables/${tableId}`, payload),
+  saveLayout: (token: string, areaId: string, tables: Array<{ id: string; posX: number; posY: number }>) =>
+    request<{ saved: number }>(token, 'PUT', `/pos/areas/${areaId}/layout`, { tables }),
+  openOrder: (token: string, locationId: string, payload: { tableId: string; guests: number }) =>
+    request<{ order: Order }>(token, 'POST', `/locations/${locationId}/pos/orders`, payload),
+  order: (token: string, orderId: string) => request<{ order: Order }>(token, 'GET', `/pos/orders/${orderId}`),
+  addItems: (
+    token: string,
+    orderId: string,
+    items: Array<{ productId: string; quantity: number; notes?: string; modifierOptionIds?: string[] }>,
+  ) => request<{ order: Order }>(token, 'POST', `/pos/orders/${orderId}/items`, { items }),
+  send: (token: string, orderId: string) =>
+    request<{ order: Order; sent: number; withoutStation: string[] }>(token, 'POST', `/pos/orders/${orderId}/send`),
+  requestBill: (token: string, orderId: string) =>
+    request<{ order: Order }>(token, 'POST', `/pos/orders/${orderId}/request-bill`),
+  noteItem: (token: string, itemId: string, notes: string) =>
+    request<{ item: OrderItem }>(token, 'PATCH', `/pos/order-items/${itemId}`, { notes }),
+  cancelItem: (token: string, itemId: string, reason: string) =>
+    request<{ item: OrderItem }>(token, 'POST', `/pos/order-items/${itemId}/cancel`, { reason }),
+  moveOrder: (token: string, orderId: string, tableId: string) =>
+    request<{ order: Order }>(token, 'POST', `/pos/orders/${orderId}/move`, { tableId }),
+  pay: (
+    token: string,
+    orderId: string,
+    payments: Array<{ method: PayMethod; amount: number; tip?: number }>,
+    discount = 0,
+  ) => request<{ order: Order }>(token, 'POST', `/pos/orders/${orderId}/pay`, { payments, ...(discount > 0 ? { discount } : {}) }),
+}
