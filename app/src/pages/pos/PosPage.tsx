@@ -115,6 +115,10 @@ export function PosPage() {
   const [noteText, setNoteText] = useState('')
   const [payRows, setPayRows] = useState<PayRow[] | null>(null)
   const [search, setSearch] = useState('')
+  const [discount, setDiscount] = useState('')
+  const [splitInto, setSplitInto] = useState(2)
+  const [moving, setMoving] = useState(false)
+  const [moveTo, setMoveTo] = useState('')
 
   const area = areas.find((item) => item.id === areaId) || areas[0]
   const tables = useMemo(() => area?.tables || [], [area])
@@ -202,6 +206,7 @@ export function PosPage() {
     setPayRows(null)
     setCancelId('')
     setNoteId('')
+    setMoving(false)
     setSearch('')
     setError('')
     setNotice('')
@@ -445,6 +450,8 @@ export function PosPage() {
 
   function startPay() {
     if (!order) return
+    setDiscount('')
+    setSplitInto(2)
     setPayRows([{ method: 'EFECTIVO', amount: Number(order.total).toFixed(2), tip: '' }])
   }
 
@@ -452,13 +459,34 @@ export function PosPage() {
     setPayRows((previous) => (previous ? previous.map((row, i) => (i === index ? { ...row, ...patch } : row)) : previous))
   }
 
+  const subtotalCents = Math.round(Number(order?.total || 0) * 100)
+  const discountCents = clamp(Math.round(Number(discount || 0) * 100), 0, subtotalCents)
+  const totalCents = subtotalCents - discountCents
   const paidCents = (payRows || []).reduce((sum, row) => sum + Math.round(Number(row.amount || 0) * 100), 0)
-  const totalCents = Math.round(Number(order?.total || 0) * 100)
   const remainingCents = totalCents - paidCents
+
+  // Al cambiar el descuento, un pago único se ajusta solo al nuevo total.
+  function changeDiscount(value: string) {
+    setDiscount(value)
+    const cents = clamp(Math.round(Number(value || 0) * 100), 0, subtotalCents)
+    setPayRows((previous) =>
+      previous && previous.length === 1 ? [{ ...previous[0], amount: ((subtotalCents - cents) / 100).toFixed(2) }] : previous,
+    )
+  }
 
   function addPayRow() {
     setPayRows((previous) =>
       previous ? [...previous, { method: 'TARJETA', amount: (Math.max(0, remainingCents) / 100).toFixed(2), tip: '' }] : previous,
+    )
+  }
+
+  // Reparte el total en partes iguales; los centavos que sobran van al primer pago.
+  function splitEqually() {
+    const parts = clamp(splitInto, 2, 20)
+    const base = Math.floor(totalCents / parts)
+    const extra = totalCents - base * parts
+    setPayRows(
+      Array.from({ length: parts }, (_, index) => ({ method: 'EFECTIVO', amount: ((base + (index === 0 ? extra : 0)) / 100).toFixed(2), tip: '' })),
     )
   }
 
@@ -471,12 +499,28 @@ export function PosPage() {
         payRows
           .filter((row) => Number(row.amount) > 0)
           .map((row) => ({ method: row.method, amount: Number(row.amount), ...(Number(row.tip) > 0 ? { tip: Number(row.tip) } : {}) })),
+        discountCents / 100,
       )
       setPayRows(null)
       setOrder(null)
       setSelectedTableId('')
       await loadFloor()
       setNotice('Cuenta cobrada')
+    })
+  }
+
+  function moveOrder() {
+    if (!token || !order || !moveTo) return
+    run(async () => {
+      const data = await posApi.moveOrder(token, order.id, moveTo)
+      await loadFloor()
+      const target = areas.find((item) => item.tables.some((table) => table.id === moveTo))
+      if (target) setAreaId(target.id)
+      setSelectedTableId(moveTo)
+      setOrder(data.order)
+      setMoving(false)
+      setMoveTo('')
+      setNotice('Cuenta cambiada de mesa')
     })
   }
 
@@ -502,6 +546,8 @@ export function PosPage() {
     return count >= group.minSelect && count <= group.maxSelect
   })
   const ordering = Boolean(!editMode && selectedTable && order)
+  const inKitchen = order ? order.items.filter((item) => item.status === 'ENVIADO').length : 0
+  const freeTables = areas.flatMap((item) => item.tables.filter((table) => !table.order).map((table) => ({ id: table.id, label: `${item.name}: ${table.name}` })))
   const query = plain(search.trim())
   const found = query
     ? categories.flatMap((category) =>
@@ -967,7 +1013,25 @@ export function PosPage() {
 
                 {payRows && (
                   <div className="pos-sheet">
-                    <h3>Cobrar {fmt(order.total)}</h3>
+                    <h3>Cobrar {fmt(totalCents / 100)}</h3>
+                    {inKitchen > 0 && (
+                      <p className="pos-hint is-warn">
+                        {inKitchen === 1 ? 'Hay 1 producto que cocina aún no entrega.' : `Hay ${inKitchen} productos que cocina aún no entrega.`}
+                      </p>
+                    )}
+                    {canManage && (
+                      <label className="pos-field">
+                        Descuento en pesos
+                        <input type="number" min={0} step="0.01" inputMode="decimal" placeholder="0.00" value={discount} onChange={(event) => changeDiscount(event.target.value)} />
+                      </label>
+                    )}
+                    <div className="pos-inline-form">
+                      <span className="pos-hint">Dividir entre</span>
+                      <button type="button" className="pos-btn" aria-label="Una parte menos" onClick={() => setSplitInto((value) => Math.max(2, value - 1))}>−</button>
+                      <strong className="q-mono">{splitInto}</strong>
+                      <button type="button" className="pos-btn" aria-label="Una parte más" onClick={() => setSplitInto((value) => Math.min(20, value + 1))}>+</button>
+                      <button type="button" className="pos-btn" onClick={splitEqually}>Partes iguales</button>
+                    </div>
                     {payRows.map((row, index) => (
                       <div key={index} className="pos-pay-row">
                         <select aria-label="Forma de pago" value={row.method} onChange={(event) => updatePayRow(index, { method: event.target.value as PayMethod })}>
@@ -1002,7 +1066,26 @@ export function PosPage() {
                   </div>
                 )}
 
-                {!payRows && (
+                {!payRows && moving && (
+                  <div className="pos-sheet">
+                    <h3>Cambiar de mesa</h3>
+                    {!freeTables.length && <p className="pos-hint">No hay mesas libres en este momento.</p>}
+                    {freeTables.length > 0 && (
+                      <select aria-label="Mesa de destino" value={moveTo} onChange={(event) => setMoveTo(event.target.value)}>
+                        <option value="">Elige la mesa de destino</option>
+                        {freeTables.map((table) => (
+                          <option key={table.id} value={table.id}>{table.label}</option>
+                        ))}
+                      </select>
+                    )}
+                    <div className="pos-actions">
+                      <button type="button" className="pos-btn" onClick={() => setMoving(false)}>Regresar</button>
+                      <button type="button" className="pos-btn pos-btn-primary" disabled={busy || !moveTo} onClick={moveOrder}>Cambiar</button>
+                    </div>
+                  </div>
+                )}
+
+                {!payRows && !moving && (
                   <div className="pos-foot">
                     <div className="pos-total">
                       <span>Total</span>
@@ -1028,6 +1111,9 @@ export function PosPage() {
                       onClick={printBill}
                     >
                       Imprimir cuenta
+                    </button>
+                    <button type="button" className="pos-link" onClick={() => { setMoving(true); setMoveTo('') }}>
+                      Cambiar de mesa
                     </button>
                     {pendingToSend > 0 && <p className="pos-hint">Envía a cocina lo pendiente antes de cobrar o imprimir.</p>}
                   </div>

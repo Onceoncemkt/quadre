@@ -234,9 +234,12 @@ export const posApi = {
     request<{ item: OrderItem }>(token, 'PATCH', `/pos/order-items/${itemId}`, { notes }),
   cancelItem: (token: string, itemId: string, reason: string) =>
     request<{ item: OrderItem }>(token, 'POST', `/pos/order-items/${itemId}/cancel`, { reason }),
+  moveOrder: (token: string, orderId: string, tableId: string) =>
+    request<{ order: Order }>(token, 'POST', `/pos/orders/${orderId}/move`, { tableId }),
   pay: (
     token: string,
     orderId: string,
     payments: Array<{ method: PayMethod; amount: number; tip?: number }>,
-  ) => request<{ order: Order }>(token, 'POST', `/pos/orders/${orderId}/pay`, { payments }),
+    discount = 0,
+  ) => request<{ order: Order }>(token, 'POST', `/pos/orders/${orderId}/pay`, { payments, ...(discount > 0 ? { discount } : {}) }),
 }

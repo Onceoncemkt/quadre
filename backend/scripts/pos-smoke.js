@@ -186,6 +186,18 @@ async function main() {
     const after = await call('GET', `/pos/stations/${stationId}/tickets`);
     check('el ticket sale del monitor', after.status === 200 && after.json.tickets?.length === 0, why(after));
 
+    console.log('\nCambio de mesa');
+    const table2 = await call('POST', `/pos/areas/${area.json.area?.id}/tables`, { name: 'Mesa 2', seats: 2 });
+    const moved = await call('POST', `/pos/orders/${orderId}/move`, { tableId: table2.json.table?.id });
+    const movedFloor = await call('GET', `/locations/${location.id}/pos/floor`);
+    const byName = (name) => movedFloor.json.areas?.[0]?.tables?.find((item) => item.name === name);
+    check(
+      'cambiar la cuenta a otra mesa libre',
+      moved.status === 200 && byName('Mesa 2')?.order?.id === orderId && byName('Mesa 1')?.order === null,
+      why(moved),
+    );
+    await call('POST', `/pos/orders/${orderId}/move`, { tableId });
+
     console.log('\nSala y cobro');
     const floor = await call('GET', `/locations/${location.id}/pos/floor`);
     const floorTable = floor.json.areas?.[0]?.tables?.[0];

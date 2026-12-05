@@ -117,6 +117,7 @@ const addItemsSchema = z.object({
     .min(1),
 });
 const cancelSchema = z.object({ reason: z.string().trim().min(1) });
+const moveSchema = z.object({ tableId: id });
 const itemNoteSchema = z.object({ notes: z.string().trim().max(200) });
 const paySchema = z.object({
   discount: z.coerce.number().min(0).optional(),
@@ -713,6 +714,33 @@ posRouter.post(
     const updated = await prisma.posOrder.findUnique({ where: { id: order.id }, include: orderInclude });
     // withoutStation: productos cuya categoría no tiene estación; no aparecen en ningún monitor.
     res.json({ ok: true, order: presentOrder(updated), sent: pending.length, withoutStation });
+  }),
+);
+
+// Cambia la cuenta completa a otra mesa libre de la misma sucursal.
+posRouter.post(
+  '/pos/orders/:orderId/move',
+  authMiddleware,
+  handler(async (req, res) => {
+    const { order } = await requireOrderAccess(req.userId, req.params.orderId);
+    if (!openOrderStatuses.includes(order.status)) throw new HttpError(409, 'La orden ya está cerrada');
+    const { tableId } = moveSchema.parse(req.body);
+    if (tableId === order.tableId) throw new HttpError(400, 'La cuenta ya está en esa mesa');
+    const table = await prisma.posTable.findFirst({
+      where: { id: tableId, active: true, area: { locationId: order.locationId, active: true } },
+    });
+    if (!table) throw new HttpError(400, 'La mesa no pertenece a esta sucursal');
+    const busy = await prisma.posOrder.findFirst({
+      where: { tableId, status: { in: openOrderStatuses } },
+      select: { id: true },
+    });
+    if (busy) throw new HttpError(409, 'Esa mesa ya tiene una cuenta abierta');
+    const updated = await prisma.posOrder.update({
+      where: { id: order.id },
+      data: { tableId, type: 'MESA' },
+      include: orderInclude,
+    });
+    res.json({ ok: true, order: presentOrder(updated) });
   }),
 );
 
