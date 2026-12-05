@@ -1458,3 +1458,121 @@ a.pos-link {
 .pos-mine-list strong.is-bad {
   color: var(--red);
 }
+
+/* ---------- Cobro por producto ---------- */
+.pos-pick {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--rule);
+}
+
+.pos-pick li {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 6px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.pos-pick li.is-on {
+  background: color-mix(in srgb, var(--lime) 28%, transparent);
+}
+
+.pos-pick-name {
+  display: flex;
+  flex-direction: column;
+  font-weight: 600;
+}
+
+.pos-pick-name small {
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.pos-pick-qty {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pos-chip.is-pagado {
+  margin-left: 6px;
+  background: var(--ink);
+  color: var(--paper, #f7f7f2);
+  border-color: var(--ink);
+}
+
+/* ---------- Opciones de los productos ---------- */
+.pos-mod-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pos-mod-head {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  align-items: center;
+  gap: 12px;
+}
+
+.pos-mod-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 12px;
+  border-top: 1.5px dashed var(--rule);
+}
+
+.pos-mod-choose {
+  flex: 1 1 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border: 1.5px solid var(--ink);
+  border-radius: 10px;
+  background: var(--sheet);
+}
+
+.pos-mod-choose ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.pos-mod-choose label {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 4px;
+  border-bottom: 1px solid var(--rule);
+  cursor: pointer;
+}
+
+.pos-mod-choose label input {
+  width: 22px;
+  height: 22px;
+  min-height: 0;
+  flex: none;
+}
+
+.pos-mod-choose label span {
+  display: flex;
+  flex-direction: column;
+}
+
+.pos-mod-choose small {
+  color: var(--muted);
+}
+
+.pos-pick-qty strong {
+  white-space: nowrap;
+}

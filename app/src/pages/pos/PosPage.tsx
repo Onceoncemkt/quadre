@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { posApi } from '../../lib/posApi'
-import type { MySales, PrintSettings } from '../../lib/posApi'
+import type { MySales, OrderItem, PrintSettings } from '../../lib/posApi'
 import { TicketFooter, TicketHeader, TicketStyle } from './ticket'
 import type {
   FloorArea,
@@ -141,6 +141,9 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
   const [leaveTo, setLeaveTo] = useState<string | null>(null)
   const [noteText, setNoteText] = useState('')
   const [payRows, setPayRows] = useState<PayRow[] | null>(null)
+  const [picked, setPicked] = useState<Record<string, number> | null>(null)
+  const [pickMethod, setPickMethod] = useState<PayMethod>('EFECTIVO')
+  const [pickTip, setPickTip] = useState('')
   const [search, setSearch] = useState('')
   const [discount, setDiscount] = useState('')
   const [splitInto, setSplitInto] = useState(2)
@@ -567,14 +570,16 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
     if (!order) return
     setDiscount('')
     setSplitInto(2)
-    setPayRows([{ method: 'EFECTIVO', amount: Number(order.total).toFixed(2), tip: '' }])
+    setPicked(null)
+    setPayRows([{ method: 'EFECTIVO', amount: Number(order.due ?? order.total).toFixed(2), tip: '' }])
   }
 
   function updatePayRow(index: number, patch: Partial<PayRow>) {
     setPayRows((previous) => (previous ? previous.map((row, i) => (i === index ? { ...row, ...patch } : row)) : previous))
   }
 
-  const subtotalCents = Math.round(Number(order?.total || 0) * 100)
+  // Si ya se cobraron productos por separado, aquí va solo lo que falta.
+  const subtotalCents = Math.round(Number((order?.due ?? order?.total) || 0) * 100)
   const discountCents = clamp(Math.round(Number(discount || 0) * 100), 0, subtotalCents)
   const totalCents = subtotalCents - discountCents
   const paidCents = (payRows || []).reduce((sum, row) => sum + Math.round(Number(row.amount || 0) * 100), 0)
@@ -621,6 +626,34 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
       setSelectedTableId('')
       await loadFloor()
       setNotice('Cuenta cobrada')
+    })
+  }
+
+  // Cobro por producto: cuántas piezas de cada renglón paga esta persona.
+  const unpaidItems = (order ? order.items : []).filter((item) => item.status !== 'CANCELADO' && !item.paidAt)
+  const unitCents = (item: OrderItem) => Math.round((Number(item.unitPrice) + item.modifiers.reduce((sum, modifier) => sum + Number(modifier.priceDelta), 0)) * 100)
+  const pickedCents = unpaidItems.reduce((sum, item) => sum + unitCents(item) * ((picked && picked[item.id]) || 0), 0)
+
+  function confirmPickedPay() {
+    if (!token || !order || !picked || pickedCents <= 0) return
+    const items = unpaidItems.filter((item) => picked[item.id] > 0).map((item) => ({ itemId: item.id, quantity: picked[item.id] }))
+    run(async () => {
+      const data = await posApi.payItems(token, order.id, items, [
+        { method: pickMethod, amount: pickedCents / 100, ...(Number(pickTip) > 0 ? { tip: Number(pickTip) } : {}) },
+      ])
+      setPicked(data.closed ? null : {})
+      setPickTip('')
+      if (data.closed) {
+        setPayRows(null)
+        setOrder(null)
+        setSelectedTableId('')
+        await loadFloor()
+        setNotice('Cuenta cobrada')
+        return
+      }
+      setOrder(data.order)
+      await loadFloor()
+      setNotice(`Cobrado ${fmt(pickedCents / 100)}. Faltan ${fmt(Number(data.order.due ?? 0))}.`)
     })
   }
 
@@ -1157,14 +1190,17 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                         </div>
                       )}
                       <div className="pos-item-line">
-                        <span className={`pos-chip is-${item.status.toLowerCase()}`}>{itemStatusLabels[item.status]}</span>
+                        <span>
+                          <span className={`pos-chip is-${item.status.toLowerCase()}`}>{itemStatusLabels[item.status]}</span>
+                          {item.paidAt && <span className="pos-chip is-pagado">Pagado</span>}
+                        </span>
                         <span className="pos-item-links">
                           {item.status === 'CAPTURADO' && noteId !== item.id && cancelId !== item.id && (
                             <button type="button" className="pos-link" onClick={() => { setNoteId(item.id); setNoteText(item.notes || ''); setCancelId('') }}>
                               {item.notes ? 'Editar comentario' : 'Comentario'}
                             </button>
                           )}
-                          {cancelId !== item.id && noteId !== item.id && (
+                          {cancelId !== item.id && noteId !== item.id && !item.paidAt && (
                             <button type="button" className="pos-link" onClick={() => { setCancelId(item.id); setCancelReason(''); setNoteId('') }}>
                               Cancelar
                             </button>
@@ -1205,9 +1241,69 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                   ))}
                 </ul>
 
-                {payRows && (
+                {payRows && picked && (
+                  <div className="pos-sheet">
+                    <h3>Cobrar por producto</h3>
+                    <p className="pos-hint">Marca lo que paga esta persona. La cuenta sigue abierta hasta que todo quede pagado.</p>
+                    <ul className="pos-pick">
+                      {unpaidItems.map((item) => {
+                        const count = picked[item.id] || 0
+                        return (
+                          <li key={item.id} className={count > 0 ? 'is-on' : ''}>
+                            <span className="pos-pick-name">
+                              {item.name}
+                              {item.modifiers.length > 0 && <small>{item.modifiers.map((modifier) => modifier.name).join(', ')}</small>}
+                            </span>
+                            <span className="q-mono">{fmt(unitCents(item) / 100)}</span>
+                            {item.quantity === 1 ? (
+                              <button
+                                type="button"
+                                className={`pos-btn${count ? ' is-active' : ''}`}
+                                aria-pressed={count > 0}
+                                onClick={() => setPicked({ ...picked, [item.id]: count ? 0 : 1 })}
+                              >
+                                {count ? 'Marcado' : 'Marcar'}
+                              </button>
+                            ) : (
+                              <span className="pos-pick-qty">
+                                <button type="button" className="pos-btn" aria-label={`Una pieza menos de ${item.name}`} disabled={count === 0} onClick={() => setPicked({ ...picked, [item.id]: count - 1 })}>−</button>
+                                <strong className="q-mono">{count} de {item.quantity}</strong>
+                                <button type="button" className="pos-btn" aria-label={`Una pieza más de ${item.name}`} disabled={count >= item.quantity} onClick={() => setPicked({ ...picked, [item.id]: count + 1 })}>+</button>
+                              </span>
+                            )}
+                          </li>
+                        )
+                      })}
+                    </ul>
+                    <div className="pos-pay-row">
+                      <select aria-label="Forma de pago" value={pickMethod} onChange={(event) => setPickMethod(event.target.value as PayMethod)}>
+                        {payMethodLabels.map((method) => (
+                          <option key={method.value} value={method.value}>{method.label}</option>
+                        ))}
+                      </select>
+                      <label className="pos-field">
+                        Propina
+                        <input type="number" min={0} step="0.01" inputMode="decimal" value={pickTip} onChange={(event) => setPickTip(event.target.value)} />
+                      </label>
+                    </div>
+                    <div className="pos-total">
+                      <span>Esta persona paga</span>
+                      <strong className="q-mono">{fmt(pickedCents / 100)}</strong>
+                    </div>
+                    <div className="pos-actions">
+                      <button type="button" className="pos-btn" onClick={() => setPicked(null)}>Regresar</button>
+                      <button type="button" className="pos-btn" onClick={() => setPicked(Object.fromEntries(unpaidItems.map((item) => [item.id, item.quantity])))}>Marcar todo</button>
+                      <button type="button" className="pos-btn pos-btn-primary" disabled={busy || pickedCents <= 0} onClick={confirmPickedPay}>
+                        Cobrar {fmt(pickedCents / 100)}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {payRows && !picked && (
                   <div className="pos-sheet">
                     <h3>Cobrar {fmt(totalCents / 100)}</h3>
+                    {Number(order.paid || 0) > 0 && <p className="pos-hint">Ya se cobraron {fmt(Number(order.paid))} de esta cuenta.</p>}
                     {inKitchen > 0 && (
                       <p className="pos-hint is-warn">
                         {inKitchen === 1 ? 'Hay 1 producto que cocina aún no entrega.' : `Hay ${inKitchen} productos que cocina aún no entrega.`}
@@ -1225,6 +1321,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                       <strong className="q-mono">{splitInto}</strong>
                       <button type="button" className="pos-btn" aria-label="Una parte más" onClick={() => setSplitInto((value) => Math.min(20, value + 1))}>+</button>
                       <button type="button" className="pos-btn" onClick={splitEqually}>Partes iguales</button>
+                      <button type="button" className="pos-btn" onClick={() => setPicked({})}>Por producto</button>
                     </div>
                     {payRows.map((row, index) => (
                       <div key={index} className="pos-pay-row">
@@ -1282,9 +1379,10 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                 {!payRows && !moving && (
                   <div className="pos-foot">
                     <div className="pos-total">
-                      <span>Total</span>
-                      <strong className="q-mono">{fmt(order.total)}</strong>
+                      <span>{Number(order.paid || 0) > 0 ? 'Falta por cobrar' : 'Total'}</span>
+                      <strong className="q-mono">{fmt(Number(order.due ?? order.total))}</strong>
                     </div>
+                    {Number(order.paid || 0) > 0 && <p className="pos-hint">Total {fmt(order.total)}, ya cobrado {fmt(Number(order.paid))}.</p>}
                     <div className="pos-actions">
                       <button type="button" className="pos-btn pos-btn-send" disabled={busy || pendingToSend === 0} onClick={sendToKitchen}>
                         Enviar a cocina{pendingToSend ? ` (${pendingToSend})` : ''}

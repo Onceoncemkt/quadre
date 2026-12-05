@@ -88,8 +88,21 @@ const productPatchSchema = z
     price: z.coerce.number().min(0).optional(),
     categoryId: id.optional(),
     active: z.boolean().optional(),
+    modifierGroupIds: z.array(id).max(30).optional(),
   })
   .refine((data) => Object.keys(data).length > 0, atLeastOne);
+const modifierGroupEditSchema = z
+  .object({
+    name: z.string().trim().min(1).max(80),
+    minSelect: z.coerce.number().int().min(0).max(20),
+    maxSelect: z.coerce.number().int().min(1).max(20),
+    options: z
+      .array(z.object({ id: id.optional(), name: z.string().trim().min(1).max(80), priceDelta: z.coerce.number().min(0).max(100000).optional() }))
+      .min(1)
+      .max(60),
+  })
+  .refine((d) => d.minSelect <= d.maxSelect, { message: 'El mínimo no puede ser mayor que el máximo' })
+  .refine((d) => d.minSelect <= d.options.length, { message: 'El mínimo no puede ser mayor que el número de opciones' });
 const stationPatchSchema = z
   .object({
     name: z.string().trim().min(1).optional(),
@@ -359,7 +372,14 @@ function presentOrder(order) {
     openedBy: order.staff || order.openedBy || null,
     subtotal: fromCents(subtotal),
     total: fromCents(Math.max(0, subtotal - discount)),
+    // Cuando se cobra por partes: lo ya pagado y lo que falta.
+    paid: fromCents(paidCents(order.payments)),
+    due: fromCents(Math.max(0, subtotal - discount - paidCents(order.payments))),
   };
+}
+
+function paidCents(payments) {
+  return (payments || []).reduce((sum, payment) => sum + toCents(payment.amount), 0);
 }
 
 // ---------- Configuración ----------
@@ -599,6 +619,47 @@ posRouter.post(
   }),
 );
 
+// Edita un grupo de opciones completo: nombre, cuántas se eligen y sus opciones.
+// Las opciones que ya no vienen se eliminan; las ventas pasadas guardan su copia.
+posRouter.put(
+  '/businesses/:businessId/menu/modifier-groups/:groupId',
+  posAuth,
+  handler(async (req, res) => {
+    const { businessId, groupId } = req.params;
+    await requireBusinessAccess(req.userId, businessId, managerRoles);
+    const data = modifierGroupEditSchema.parse(req.body);
+    const current = await prisma.modifierGroup.findFirst({ where: { id: groupId, businessId }, include: { options: true } });
+    if (!current) throw new HttpError(404, 'Grupo de opciones no encontrado');
+    const known = new Set(current.options.map((option) => option.id));
+    if (data.options.some((option) => option.id && !known.has(option.id))) throw new HttpError(400, 'Alguna opción no es de este grupo');
+    const kept = new Set(data.options.map((option) => option.id).filter(Boolean));
+    await prisma.$transaction([
+      prisma.modifierGroup.update({ where: { id: groupId }, data: { name: data.name, minSelect: data.minSelect, maxSelect: data.maxSelect } }),
+      prisma.modifierOption.deleteMany({ where: { groupId, id: { notIn: [...kept] } } }),
+      ...data.options.map((option, sortOrder) =>
+        option.id
+          ? prisma.modifierOption.update({ where: { id: option.id }, data: { name: option.name, priceDelta: fromCents(toCents(option.priceDelta)), sortOrder, active: true } })
+          : prisma.modifierOption.create({ data: { groupId, name: option.name, priceDelta: fromCents(toCents(option.priceDelta)), sortOrder } }),
+      ),
+    ]);
+    const group = await prisma.modifierGroup.findUnique({ where: { id: groupId }, include: { options: { orderBy: { sortOrder: 'asc' } } } });
+    res.json({ ok: true, group });
+  }),
+);
+
+posRouter.delete(
+  '/businesses/:businessId/menu/modifier-groups/:groupId',
+  posAuth,
+  handler(async (req, res) => {
+    const { businessId, groupId } = req.params;
+    await requireBusinessAccess(req.userId, businessId, managerRoles);
+    const current = await prisma.modifierGroup.findFirst({ where: { id: groupId, businessId } });
+    if (!current) throw new HttpError(404, 'Grupo de opciones no encontrado');
+    await prisma.modifierGroup.delete({ where: { id: groupId } });
+    res.json({ ok: true });
+  }),
+);
+
 posRouter.post(
   '/businesses/:businessId/menu/products',
   posAuth,
@@ -645,9 +706,18 @@ posRouter.patch(
   handler(async (req, res) => {
     const { businessId, productId } = req.params;
     await requireBusinessAccess(req.userId, businessId, managerRoles);
-    const { price, ...data } = productPatchSchema.parse(req.body);
+    const { price, modifierGroupIds, ...data } = productPatchSchema.parse(req.body);
     const current = await prisma.menuProduct.findFirst({ where: { id: productId, businessId } });
     if (!current) throw new HttpError(404, 'Producto no encontrado');
+    if (modifierGroupIds) {
+      const ids = [...new Set(modifierGroupIds)];
+      const found = await prisma.modifierGroup.count({ where: { id: { in: ids }, businessId, active: true } });
+      if (found !== ids.length) throw new HttpError(400, 'Algún grupo de opciones no pertenece a este negocio');
+      await prisma.$transaction([
+        prisma.menuProductModifierGroup.deleteMany({ where: { productId } }),
+        prisma.menuProductModifierGroup.createMany({ data: ids.map((groupId, sortOrder) => ({ productId, groupId, sortOrder })) }),
+      ]);
+    }
     if (data.categoryId) {
       const category = await prisma.menuCategory.findFirst({ where: { id: data.categoryId, businessId } });
       if (!category) throw new HttpError(400, 'La categoría no pertenece a este negocio');
@@ -1512,6 +1582,7 @@ posRouter.post(
     const current = await requireItemAccess(req.userId, req.params.itemId);
     if (current.status === 'CANCELADO') throw new HttpError(409, 'Este producto ya está cancelado');
     if (!openOrderStatuses.includes(current.order.status)) throw new HttpError(409, 'La orden ya está cerrada');
+    if (current.paidAt) throw new HttpError(409, 'Este producto ya está pagado');
     const access = await requireLocationAccess(req.userId, current.order.locationId);
     await requireOwnOrder(req, current.order, access.location.businessId);
     const staff =
@@ -1552,12 +1623,15 @@ posRouter.post(
 
     const subtotal = orderSubtotalCents(items);
     const discountCents = toCents(discount);
-    if (discountCents > subtotal) throw new HttpError(400, 'El descuento no puede ser mayor que el subtotal');
+    // Si ya se cobraron productos por separado, aquí solo se cobra lo que falta.
+    const before = paidCents(await prisma.posPayment.findMany({ where: { orderId: order.id }, select: { amount: true } }));
+    if (discountCents > subtotal - before) throw new HttpError(400, 'El descuento no puede ser mayor que lo que falta por cobrar');
     if (discountCents > 0) await requireAuthorizer(req, location, membership);
     const total = subtotal - discountCents;
+    const due = total - before;
     const paid = payments.reduce((sum, payment) => sum + toCents(payment.amount), 0);
-    if (paid !== total) {
-      throw new HttpError(400, `Los pagos suman $${fromCents(paid)} y el total es $${fromCents(total)}`);
+    if (paid !== due) {
+      throw new HttpError(400, `Los pagos suman $${fromCents(paid)} y ${before ? 'falta por cobrar' : 'el total es'} $${fromCents(due)}`);
     }
 
     const accountIds = [...new Set(payments.map((payment) => payment.moneyAccountId).filter(Boolean))];
@@ -1569,7 +1643,8 @@ posRouter.post(
     }
 
     const closedAt = new Date();
-    const [, updated] = await prisma.$transaction([
+    const [, , updated] = await prisma.$transaction([
+      prisma.posOrderItem.updateMany({ where: { orderId: order.id, status: { not: 'CANCELADO' }, paidAt: null }, data: { paidAt: closedAt } }),
       prisma.posPayment.createMany({
         data: payments.map((payment) => ({
           orderId: order.id,
@@ -1596,6 +1671,115 @@ posRouter.post(
       }),
     ]);
     res.json({ ok: true, order: updated });
+  }),
+);
+
+// Cobra solo algunos productos de la cuenta (cada quien paga lo suyo). La
+// cuenta sigue abierta hasta que todo quede pagado; entonces se cierra sola.
+const payItemsSchema = z.object({
+  items: z.array(z.object({ itemId: id, quantity: z.coerce.number().int().min(1).max(99) })).min(1),
+  payments: paySchema.shape.payments,
+});
+
+posRouter.post(
+  '/pos/orders/:orderId/pay-items',
+  posAuth,
+  handler(async (req, res) => {
+    const { order, location } = await requireOrderAccess(req.userId, req.params.orderId);
+    if (!openOrderStatuses.includes(order.status)) throw new HttpError(409, 'La orden ya está cerrada');
+    const { items: picked, payments } = payItemsSchema.parse(req.body);
+    const cashier = await requireOwnOrder(req, order, location.businessId);
+
+    const items = await prisma.posOrderItem.findMany({ where: { orderId: order.id }, include: { modifiers: true } });
+    const active = items.filter((item) => item.status !== 'CANCELADO');
+    if (active.some((item) => item.status === 'CAPTURADO')) {
+      throw new HttpError(409, 'Hay productos sin enviar a producción; envíalos o cancélalos antes de cobrar');
+    }
+    if (new Set(picked.map((entry) => entry.itemId)).size !== picked.length) throw new HttpError(400, 'Hay un producto repetido en la selección');
+
+    let amount = 0;
+    const plan = picked.map((entry) => {
+      const item = active.find((candidate) => candidate.id === entry.itemId);
+      if (!item) throw new HttpError(400, 'Alguno de los productos no está en esta cuenta');
+      if (item.paidAt) throw new HttpError(409, `${item.name} ya está pagado`);
+      if (entry.quantity > item.quantity) throw new HttpError(400, `De ${item.name} solo hay ${item.quantity}`);
+      amount += (lineCents(item) / item.quantity) * entry.quantity;
+      return { item, quantity: entry.quantity };
+    });
+    const paid = payments.reduce((sum, payment) => sum + toCents(payment.amount), 0);
+    if (paid !== amount) throw new HttpError(400, `Los pagos suman $${fromCents(paid)} y lo seleccionado es $${fromCents(amount)}`);
+
+    const accountIds = [...new Set(payments.map((payment) => payment.moneyAccountId).filter(Boolean))];
+    if (accountIds.length) {
+      const found = await prisma.moneyAccount.count({ where: { id: { in: accountIds }, businessId: location.businessId, active: true } });
+      if (found !== accountIds.length) throw new HttpError(400, 'Alguna cuenta no pertenece a este negocio');
+    }
+
+    const now = new Date();
+    const everythingPaid = active.every((item) => {
+      if (item.paidAt) return true;
+      const chosen = plan.find((entry) => entry.item.id === item.id);
+      return Boolean(chosen && chosen.quantity === item.quantity);
+    });
+    const subtotal = orderSubtotalCents(items);
+
+    await prisma.$transaction(async (tx) => {
+      // Vuelve a revisar dentro de la transacción que nadie cerró la cuenta mientras tanto.
+      const fresh = await tx.posOrder.findUnique({ where: { id: order.id }, select: { status: true } });
+      if (!fresh || !openOrderStatuses.includes(fresh.status)) throw new HttpError(409, 'La orden ya está cerrada');
+      for (const { item, quantity } of plan) {
+        if (quantity === item.quantity) {
+          const changed = await tx.posOrderItem.updateMany({ where: { id: item.id, paidAt: null }, data: { paidAt: now } });
+          if (changed.count !== 1) throw new HttpError(409, `${item.name} ya está pagado`);
+        } else {
+          // Se paga solo una parte de la cantidad: esa parte se separa en su propio renglón.
+          const changed = await tx.posOrderItem.updateMany({
+            where: { id: item.id, paidAt: null, quantity: item.quantity },
+            data: { quantity: item.quantity - quantity },
+          });
+          if (changed.count !== 1) throw new HttpError(409, `${item.name} cambió mientras cobrabas; vuelve a intentar`);
+          await tx.posOrderItem.create({
+            data: {
+              orderId: item.orderId,
+              productId: item.productId,
+              stationId: item.stationId,
+              name: item.name,
+              unitPrice: item.unitPrice,
+              quantity,
+              course: item.course,
+              notes: item.notes,
+              status: item.status,
+              createdAt: item.createdAt,
+              sentAt: item.sentAt,
+              readyAt: item.readyAt,
+              deliveredAt: item.deliveredAt,
+              paidAt: now,
+              modifiers: { create: item.modifiers.map((modifier) => ({ optionId: modifier.optionId, name: modifier.name, priceDelta: modifier.priceDelta })) },
+            },
+          });
+        }
+      }
+      await tx.posPayment.createMany({
+        data: payments.map((payment) => ({
+          orderId: order.id,
+          method: payment.method,
+          amount: fromCents(toCents(payment.amount)),
+          tip: fromCents(toCents(payment.tip)),
+          moneyAccountId: payment.moneyAccountId,
+          reference: payment.reference,
+          createdById: accountId(req),
+          staffId: cashier ? cashier.id : null,
+        })),
+      });
+      if (everythingPaid) {
+        await tx.posOrder.update({
+          where: { id: order.id },
+          data: { status: 'PAGADA', subtotal: fromCents(subtotal), discount: 0, total: fromCents(subtotal), closedAt: now },
+        });
+      }
+    });
+    const updated = await prisma.posOrder.findUnique({ where: { id: order.id }, include: orderInclude });
+    res.json({ ok: true, order: presentOrder(updated), closed: everythingPaid });
   }),
 );
 
@@ -1797,6 +1981,9 @@ posRouter.post(
     const { order, location, membership } = await requireOrderAccess(req.userId, req.params.orderId);
     await requireAuthorizer(req, location, membership);
     if (!openOrderStatuses.includes(order.status)) throw new HttpError(409, 'La orden ya está cerrada');
+    if ((await prisma.posPayment.count({ where: { orderId: order.id } })) > 0) {
+      throw new HttpError(409, 'Esta cuenta ya tiene pagos; no se puede cancelar completa');
+    }
     const cancelledAt = new Date();
     // Al cancelar la orden también se cancela lo que siga pendiente, para que
     // no se quede como comanda fantasma en los monitores.
