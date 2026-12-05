@@ -33,6 +33,7 @@ export type OrderSummary = {
   guests: number
   customerName: string | null
   waiter: string | null
+  locked: boolean
   openedAt: string
   total: string
   pendingInKitchen: number

@@ -432,6 +432,14 @@
   color: #ffffff;
 }
 
+/* Mesa de otro mesero: ocupada, pero apagada porque no se puede abrir. */
+.pos-table.is-locked {
+  background: repeating-linear-gradient(135deg, #e9ebe2 0 8px, #f7f7f2 8px 16px);
+  border-color: #9aa5aa;
+  color: #5d6a70;
+  cursor: not-allowed;
+}
+
 .pos-table.is-selected {
   box-shadow: 0 0 0 4px var(--sheet), 0 0 0 7px var(--ink);
 }
@@ -471,6 +479,11 @@
 
 .pos-dot.is-bill {
   background: var(--ink);
+}
+
+.pos-dot.is-locked {
+  background: repeating-linear-gradient(135deg, #cfd3c8 0 3px, #f7f7f2 3px 6px);
+  border-color: #9aa5aa;
 }
 
 .pos-dot.is-unsent {

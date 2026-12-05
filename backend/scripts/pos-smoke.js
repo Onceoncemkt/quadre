@@ -231,7 +231,21 @@ async function main() {
     check('un mesero no puede cancelar algo ya enviado', waiterCancel.status === 403, why(waiterCancel));
     const waiterDiscount = await call('POST', `/pos/orders/${orderId}/pay`, { discount: 10, payments: [{ method: 'EFECTIVO', amount: 453 }] });
     check('un mesero no puede dar descuento', waiterDiscount.status === 403, why(waiterDiscount));
+    const other = await call('POST', `/businesses/${business.id}/pos/staff`, { name: 'Otro mesero', pin: '5678' });
+    const otherLogin = await call('POST', `/locations/${location.id}/pos/staff/login`, { pin: '5678' });
+    staffToken = otherLogin.json.token;
+    const peek = await call('GET', `/pos/orders/${orderId}`);
+    const sneak = await call('POST', `/pos/orders/${orderId}/items`, { items: [{ productId: cerveza.json.product?.id }] });
+    const otherFloor = await call('GET', `/locations/${location.id}/pos/floor`);
+    const lockedTable = otherFloor.json.areas?.[0]?.tables?.find((item) => item.name === 'Mesa 1');
+    check(
+      'otro mesero ve la mesa ocupada pero no puede entrar ni agregar',
+      other.status === 201 && peek.status === 403 && sneak.status === 403 && lockedTable?.order?.locked === true,
+      why(peek),
+    );
     staffToken = bossToken;
+    const bossPeek = await call('GET', `/pos/orders/${orderId}`);
+    check('quien puede autorizar entra a cualquier mesa', bossPeek.status === 200, why(bossPeek));
     const bossCancel = await call('POST', `/pos/order-items/${sideItemId}/cancel`, { reason: 'Prueba' });
     check('un gerente sí puede cancelarlo con su PIN', bossCancel.status === 200, why(bossCancel));
     const sideCancel = await call('POST', `/pos/orders/${side.json.order?.id}/cancel`, { reason: 'Prueba' });

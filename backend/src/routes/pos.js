@@ -246,6 +246,17 @@ async function pinTaken(businessId, pinValue, exceptId) {
   return false;
 }
 
+// Un mesero con PIN solo trabaja sus propias cuentas; quien puede autorizar
+// entra a todas. Sin PIN (cuenta de administración) no hay restricción.
+async function requireOwnOrder(req, order, businessId) {
+  const staff = await staffFrom(req, businessId);
+  if (staff && !staff.posManager && order.staffId && order.staffId !== staff.id) {
+    const owner = await prisma.employee.findUnique({ where: { id: order.staffId }, select: { name: true } });
+    throw new HttpError(403, `Esta mesa la atiende ${owner ? owner.name : 'otra persona'}`);
+  }
+  return staff;
+}
+
 const presentStaff = (employee) => ({
   id: employee.id,
   name: employee.name,
@@ -682,6 +693,7 @@ posRouter.get(
   authMiddleware,
   handler(async (req, res) => {
     const { location } = await requireLocationAccess(req.userId, req.params.locationId);
+    const viewer = await staffFrom(req, location.businessId);
     const [areas, orders] = await Promise.all([
       prisma.posArea.findMany({
         where: { locationId: location.id, active: true },
@@ -704,6 +716,8 @@ posRouter.get(
       guests: order.guests,
       customerName: order.customerName,
       waiter: order.staff ? order.staff.name : order.openedBy ? order.openedBy.name : null,
+      // La mesa es de otro mesero: se ve ocupada pero no se puede abrir.
+      locked: Boolean(viewer && !viewer.posManager && order.staffId && order.staffId !== viewer.id),
       openedAt: order.openedAt,
       total: fromCents(Math.max(0, orderSubtotalCents(order.items) - toCents(order.discount))),
       pendingInKitchen: order.items.filter((item) => item.status === 'ENVIADO').length,
@@ -773,7 +787,8 @@ posRouter.get(
   '/pos/orders/:orderId',
   authMiddleware,
   handler(async (req, res) => {
-    await requireOrderAccess(req.userId, req.params.orderId);
+    const access = await requireOrderAccess(req.userId, req.params.orderId);
+    await requireOwnOrder(req, access.order, access.location.businessId);
     const order = await prisma.posOrder.findUnique({ where: { id: req.params.orderId }, include: orderInclude });
     res.json({ ok: true, order: presentOrder(order) });
   }),
@@ -784,6 +799,7 @@ posRouter.post(
   authMiddleware,
   handler(async (req, res) => {
     const { order, location } = await requireOrderAccess(req.userId, req.params.orderId);
+    await requireOwnOrder(req, order, location.businessId);
     if (!openOrderStatuses.includes(order.status)) throw new HttpError(409, 'La orden ya está cerrada');
     const { items } = addItemsSchema.parse(req.body);
 
@@ -837,7 +853,8 @@ posRouter.post(
   '/pos/orders/:orderId/send',
   authMiddleware,
   handler(async (req, res) => {
-    const { order } = await requireOrderAccess(req.userId, req.params.orderId);
+    const { order, location } = await requireOrderAccess(req.userId, req.params.orderId);
+    await requireOwnOrder(req, order, location.businessId);
     if (!openOrderStatuses.includes(order.status)) throw new HttpError(409, 'La orden ya está cerrada');
 
     const [pending, stations] = await Promise.all([
@@ -880,7 +897,8 @@ posRouter.post(
   '/pos/orders/:orderId/move',
   authMiddleware,
   handler(async (req, res) => {
-    const { order } = await requireOrderAccess(req.userId, req.params.orderId);
+    const { order, location } = await requireOrderAccess(req.userId, req.params.orderId);
+    await requireOwnOrder(req, order, location.businessId);
     if (!openOrderStatuses.includes(order.status)) throw new HttpError(409, 'La orden ya está cerrada');
     const { tableId } = moveSchema.parse(req.body);
     if (tableId === order.tableId) throw new HttpError(400, 'La cuenta ya está en esa mesa');
@@ -906,7 +924,8 @@ posRouter.post(
   '/pos/orders/:orderId/request-bill',
   authMiddleware,
   handler(async (req, res) => {
-    const { order } = await requireOrderAccess(req.userId, req.params.orderId);
+    const { order, location } = await requireOrderAccess(req.userId, req.params.orderId);
+    await requireOwnOrder(req, order, location.businessId);
     if (order.status !== 'ABIERTA') throw new HttpError(409, 'La orden no está abierta');
     const updated = await prisma.posOrder.update({
       where: { id: order.id },
@@ -984,6 +1003,8 @@ posRouter.patch(
   handler(async (req, res) => {
     const { notes } = itemNoteSchema.parse(req.body);
     const item = await requireItemAccess(req.userId, req.params.itemId);
+    const itemLocation = await prisma.location.findUnique({ where: { id: item.order.locationId }, select: { businessId: true } });
+    await requireOwnOrder(req, item.order, itemLocation.businessId);
     if (item.status !== 'CAPTURADO') throw new HttpError(409, 'Este producto ya se envió a cocina; el comentario ya no se puede cambiar');
     const updated = await prisma.posOrderItem.update({ where: { id: item.id }, data: { notes: notes || null } });
     res.json({ ok: true, item: updated });
@@ -1029,6 +1050,7 @@ posRouter.post(
     if (current.status === 'CANCELADO') throw new HttpError(409, 'Este producto ya está cancelado');
     if (!openOrderStatuses.includes(current.order.status)) throw new HttpError(409, 'La orden ya está cerrada');
     const access = await requireLocationAccess(req.userId, current.order.locationId);
+    await requireOwnOrder(req, current.order, access.location.businessId);
     const staff =
       current.status !== 'CAPTURADO'
         ? await requireAuthorizer(req, access.location, access.membership)
@@ -1056,7 +1078,7 @@ posRouter.post(
     const { order, location, membership } = await requireOrderAccess(req.userId, req.params.orderId);
     if (!openOrderStatuses.includes(order.status)) throw new HttpError(409, 'La orden ya está cerrada');
     const { payments, discount } = paySchema.parse(req.body);
-    const cashier = await staffFrom(req, location.businessId);
+    const cashier = await requireOwnOrder(req, order, location.businessId);
 
     const items = await prisma.posOrderItem.findMany({ where: { orderId: order.id }, include: { modifiers: true } });
     const active = items.filter((item) => item.status !== 'CANCELADO');

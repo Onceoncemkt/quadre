@@ -625,7 +625,9 @@ export function PosPage() {
         </div>
         <nav className="pos-nav" aria-label="Secciones del punto de venta">
           <span className="pos-nav-item is-current" aria-current="page">Sala</span>
-          <Link to="/pos/monitor" className="pos-nav-item" onClick={(event) => { event.preventDefault(); tryLeave('/pos/monitor') }}>Cocina</Link>
+          {(!staff || staff.manager) && (
+            <Link to="/pos/monitor" className="pos-nav-item" onClick={(event) => { event.preventDefault(); tryLeave('/pos/monitor') }}>Cocina</Link>
+          )}
           {canManage && (
             <Link to="/pos/ventas" className="pos-nav-item" onClick={(event) => { event.preventDefault(); tryLeave('/pos/ventas') }}>Ventas</Link>
           )}
@@ -742,8 +744,11 @@ export function PosPage() {
                 {!tables.length && <p className="pos-map-hint">Esta área no tiene mesas todavía.</p>}
                 {tables.map((table, index) => {
                   const point = pointFor(table, index)
+                  const lockedBy = table.order?.locked ? table.order.waiter || 'otra persona' : ''
                   const state = table.order
-                    ? table.order.unsent > 0
+                    ? lockedBy
+                      ? 'locked'
+                      : table.order.unsent > 0
                       ? 'unsent'
                       : table.order.status === 'PIDIO_CUENTA'
                       ? 'bill'
@@ -757,14 +762,24 @@ export function PosPage() {
                       type="button"
                       className={`pos-table is-${state} is-${table.shape.toLowerCase()}${table.id === selectedTableId ? ' is-selected' : ''}`}
                       style={{ left: `${(point.x / MAP_W) * 100}%`, top: `${(point.y / MAP_H) * 100}%` }}
-                      onClick={() => { if (!editMode) selectTable(table.id) }}
+                      onClick={() => {
+                        if (editMode) return
+                        if (lockedBy) {
+                          setError('')
+                          setNotice(`${table.name} la atiende ${lockedBy}.`)
+                          return
+                        }
+                        selectTable(table.id)
+                      }}
                       onPointerDown={(event) => onTablePointerDown(event, table.id)}
                       onPointerMove={onTablePointerMove}
                       onPointerUp={onTablePointerUp}
                       onPointerCancel={onTablePointerUp}
                     >
                       <span className="pos-table-name">{table.name.replace(/^Mesa\s+/i, '')}</span>
-                      {table.order ? (
+                      {lockedBy ? (
+                        <span className="pos-table-meta">{lockedBy.split(' ')[0]}</span>
+                      ) : table.order ? (
                         <>
                           <span className="pos-table-meta q-mono">{fmtShort(table.order.total)}</span>
                           <span className="pos-table-meta">
@@ -787,6 +802,7 @@ export function PosPage() {
                 <li><span className="pos-dot is-busy" /> Ocupada</li>
                 <li><span className="pos-dot is-kitchen" /> Esperando cocina</li>
                 <li><span className="pos-dot is-bill" /> Pidió la cuenta</li>
+                {staff && !staff.manager && <li><span className="pos-dot is-locked" /> De otro mesero</li>}
               </ul>
             )}
 
