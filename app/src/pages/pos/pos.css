@@ -238,8 +238,9 @@
 
 .pos-table-meta {
   font-size: clamp(10px, 1vw, 13px);
-  line-height: 1.1;
+  line-height: 1.15;
   text-align: center;
+  white-space: nowrap;
 }
 
 /* Estados: cambian color y también claridad, para no depender solo del tono. */

@@ -35,6 +35,9 @@ const itemStatusLabels = {
 
 const money = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' })
 const fmt = (value: string | number) => money.format(Number(value || 0))
+// En la mesa cabe poco: sin centavos cuando el total es cerrado.
+const moneyShort = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN', minimumFractionDigits: 0, maximumFractionDigits: 2 })
+const fmtShort = (value: string | number) => moneyShort.format(Number(value || 0))
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
 const snap = (value: number) => Math.round(value / 10) * 10
 
@@ -522,11 +525,14 @@ export function PosPage() {
                     onPointerCancel={onTablePointerUp}
                   >
                     <span className="pos-table-name">{table.name}</span>
-                    <span className="pos-table-meta">
-                      {table.order
-                        ? `${fmt(table.order.total)} · ${minutesSince(table.order.openedAt)} min`
-                        : `${table.seats} lugares`}
-                    </span>
+                    {table.order ? (
+                      <>
+                        <span className="pos-table-meta q-mono">{fmtShort(table.order.total)}</span>
+                        <span className="pos-table-meta">{minutesSince(table.order.openedAt)} min</span>
+                      </>
+                    ) : (
+                      <span className="pos-table-meta">{table.seats} lugares</span>
+                    )}
                   </button>
                 )
               })}
