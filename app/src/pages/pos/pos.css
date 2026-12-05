@@ -424,6 +424,13 @@
   color: #ffffff;
 }
 
+/* Lo más urgente del mapa: se capturó algo y cocina aún no lo recibe. */
+.pos-table.is-unsent {
+  background: var(--red);
+  border-color: var(--red);
+  color: #ffffff;
+}
+
 .pos-table.is-selected {
   box-shadow: 0 0 0 4px var(--sheet), 0 0 0 7px var(--ink);
 }
@@ -463,6 +470,29 @@
 
 .pos-dot.is-bill {
   background: var(--ink);
+}
+
+.pos-dot.is-unsent {
+  background: var(--red);
+  border-color: var(--red);
+}
+
+.pos-guard {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 24px;
+  padding: 16px 18px;
+  border: 2px solid var(--red);
+  border-radius: 10px;
+  background: #fdebe6;
+  color: var(--ink);
+}
+
+.pos-guard p {
+  margin: 0;
+  max-width: 60ch;
 }
 
 .pos-edit-bar {

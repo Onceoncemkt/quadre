@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { posApi } from '../../lib/posApi'
 import type {
   FloorArea,
@@ -59,6 +59,7 @@ function minutesSince(iso: string) {
 
 export function PosPage() {
   const { token, memberships } = useAuth()
+  const navigate = useNavigate()
 
   const locations = useMemo(
     () =>
@@ -108,6 +109,8 @@ export function PosPage() {
   const [cancelId, setCancelId] = useState('')
   const [cancelReason, setCancelReason] = useState('')
   const [noteId, setNoteId] = useState('')
+  // Destino pendiente cuando intentan salir de la cuenta con productos sin enviar.
+  const [leaveTo, setLeaveTo] = useState<string | null>(null)
   const [noteText, setNoteText] = useState('')
   const [payRows, setPayRows] = useState<PayRow[] | null>(null)
   const [search, setSearch] = useState('')
@@ -386,6 +389,34 @@ export function PosPage() {
     })
   }
 
+  // Salir de la cuenta: 'map' regresa al mapa; cualquier otro valor es una ruta.
+  function go(destination: string) {
+    setLeaveTo(null)
+    if (destination === 'map') selectTable('')
+    else navigate(destination)
+  }
+
+  function tryLeave(destination: string) {
+    const unsent = order ? order.items.filter((item) => item.status === 'CAPTURADO').length : 0
+    if (unsent > 0) setLeaveTo(destination)
+    else go(destination)
+  }
+
+  function sendAndLeave() {
+    if (!token || !order || !leaveTo) return
+    const destination = leaveTo
+    run(async () => {
+      const data = await posApi.send(token, order.id)
+      await loadFloor()
+      go(destination)
+      setNotice(
+        data.withoutStation.length
+          ? `Enviado. Sin estación asignada, no saldrán en ningún monitor: ${data.withoutStation.join(', ')}`
+          : 'Enviado a cocina',
+      )
+    })
+  }
+
   function saveNote() {
     if (!token || !order || !noteId) return
     run(async () => {
@@ -473,8 +504,10 @@ export function PosPage() {
         </div>
         <nav className="pos-nav" aria-label="Secciones del punto de venta">
           <span className="pos-nav-item is-current" aria-current="page">Sala</span>
-          <Link to="/pos/monitor" className="pos-nav-item">Cocina</Link>
-          {canManage && <Link to="/pos/config" className="pos-nav-item">Configuración</Link>}
+          <Link to="/pos/monitor" className="pos-nav-item" onClick={(event) => { event.preventDefault(); tryLeave('/pos/monitor') }}>Cocina</Link>
+          {canManage && (
+            <Link to="/pos/config" className="pos-nav-item" onClick={(event) => { event.preventDefault(); tryLeave('/pos/config') }}>Configuración</Link>
+          )}
         </nav>
         <div className="pos-top-actions">
           {locations.length > 1 && (
@@ -516,6 +549,20 @@ export function PosPage() {
 
       {error && <p className="pos-alert pos-alert-error" role="alert">{error}</p>}
       {notice && <p className="pos-alert" role="status">{notice}</p>}
+
+      {leaveTo && pendingToSend > 0 && (
+        <div className="pos-guard" role="alertdialog" aria-label="Productos sin enviar">
+          <p>
+            <strong>{pendingToSend === 1 ? 'Falta enviar 1 producto' : `Faltan enviar ${pendingToSend} productos`}</strong> de {selectedTable?.name}. Si
+            sales así, cocina no los va a recibir.
+          </p>
+          <div className="pos-actions">
+            <button type="button" className="pos-btn pos-btn-primary" disabled={busy} onClick={sendAndLeave}>Enviar a cocina y salir</button>
+            <button type="button" className="pos-btn" disabled={busy} onClick={() => setLeaveTo(null)}>Seguir comandando</button>
+            <button type="button" className="pos-link" disabled={busy} onClick={() => go(leaveTo)}>Salir sin enviar</button>
+          </div>
+        </div>
+      )}
 
       <div className="pos-body">
         {!ordering && (
@@ -564,7 +611,9 @@ export function PosPage() {
                 {tables.map((table, index) => {
                   const point = pointFor(table, index)
                   const state = table.order
-                    ? table.order.status === 'PIDIO_CUENTA'
+                    ? table.order.unsent > 0
+                      ? 'unsent'
+                      : table.order.status === 'PIDIO_CUENTA'
                       ? 'bill'
                       : table.order.pendingInKitchen > 0
                         ? 'kitchen'
@@ -586,7 +635,9 @@ export function PosPage() {
                       {table.order ? (
                         <>
                           <span className="pos-table-meta q-mono">{fmtShort(table.order.total)}</span>
-                          <span className="pos-table-meta">{minutesSince(table.order.openedAt)} min</span>
+                          <span className="pos-table-meta">
+                            {table.order.unsent > 0 ? `${table.order.unsent} sin enviar` : `${minutesSince(table.order.openedAt)} min`}
+                          </span>
                         </>
                       ) : (
                         <span className="pos-table-meta">{table.seats} lugares</span>
@@ -599,6 +650,7 @@ export function PosPage() {
 
             {area && !editMode && (
               <ul className="pos-legend">
+                <li><span className="pos-dot is-unsent" /> Falta enviar a cocina</li>
                 <li><span className="pos-dot is-free" /> Libre</li>
                 <li><span className="pos-dot is-busy" /> Ocupada</li>
                 <li><span className="pos-dot is-kitchen" /> Esperando cocina</li>
@@ -698,7 +750,7 @@ export function PosPage() {
         {ordering && order && !picking && (
           <section className="pos-main" aria-label="Menú">
             <div className="pos-menu-head">
-              <button type="button" className="pos-btn" onClick={() => selectTable('')}>Volver al mapa</button>
+              <button type="button" className="pos-btn" onClick={() => tryLeave('map')}>Volver al mapa</button>
               <input
                 className="pos-search"
                 type="search"

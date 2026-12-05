@@ -152,6 +152,9 @@ async function main() {
     const noted = await call('PATCH', `/pos/order-items/${beer?.id}`, { notes: 'Bien fría' });
     check('agregar comentario a un producto sin opciones', noted.status === 200 && noted.json.item?.notes === 'Bien fría', why(noted));
 
+    const unsentFloor = await call('GET', `/locations/${location.id}/pos/floor`);
+    check('el mapa avisa cuántos productos faltan por enviar', unsentFloor.json.areas?.[0]?.tables?.[0]?.order?.unsent === 2, why(unsentFloor));
+
     const early = await call('POST', `/pos/orders/${orderId}/pay`, { payments: [{ method: 'EFECTIVO', amount: 463 }] });
     check('no dejar cobrar con productos sin enviar', early.status === 409, why(early));
 

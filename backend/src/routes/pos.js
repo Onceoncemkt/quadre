@@ -550,6 +550,7 @@ posRouter.get(
       openedAt: order.openedAt,
       total: fromCents(Math.max(0, orderSubtotalCents(order.items) - toCents(order.discount))),
       pendingInKitchen: order.items.filter((item) => item.status === 'ENVIADO').length,
+      unsent: order.items.filter((item) => item.status === 'CAPTURADO').length,
     }));
     const byTable = new Map(summaries.filter((s) => s.tableId).map((s) => [s.tableId, s]));
     res.json({

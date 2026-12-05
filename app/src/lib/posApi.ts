@@ -29,6 +29,7 @@ export type OrderSummary = {
   openedAt: string
   total: string
   pendingInKitchen: number
+  unsent: number
 }
 
 export type FloorTable = {
