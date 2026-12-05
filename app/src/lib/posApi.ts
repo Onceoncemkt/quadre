@@ -25,6 +25,7 @@ export type OrderSummary = {
   status: OrderStatus
   guests: number
   customerName: string | null
+  waiter: string | null
   openedAt: string
   total: string
   pendingInKitchen: number
@@ -67,6 +68,7 @@ export type Order = {
   subtotal: string
   discount: string
   total: string
+  openedBy: { id: string; name: string } | null
   items: OrderItem[]
 }
 

@@ -16,10 +16,10 @@ function ticketTitle(ticket: Ticket) {
 // El folio distingue dos comandas de la misma mesa (por ejemplo, la cuenta
 // anterior ya cobrada y la nueva).
 function ticketSubtitle(ticket: Ticket) {
-  const paid = ticket.order.status === 'PAGADA' ? ' · Ya cobrada' : ''
-  if (ticket.order.table) return `${ticket.order.table.area.name} · Folio ${ticket.order.folio}${paid}`
+  const paid = ticket.order.status === 'PAGADA' ? ', ya cobrada' : ''
+  if (ticket.order.table) return `${ticket.order.table.area.name}, folio ${ticket.order.folio}${paid}`
   const who = ticket.order.customerName || (ticket.order.channel !== 'PISO' ? ticket.order.channel.replace('_', ' ') : '')
-  return `${who ? `${who} · ` : ''}Folio ${ticket.order.folio}${paid}`
+  return `${who ? `${who}, folio` : 'Folio'} ${ticket.order.folio}${paid}`
 }
 
 type TicketLine = { key: string; ids: string[]; name: string; quantity: number; detail: string }
@@ -30,7 +30,7 @@ function ticketLines(ticket: Ticket): TicketLine[] {
   ticket.items.forEach((item) => {
     const detail = [item.course > 1 ? `Tiempo ${item.course}` : '', ...item.modifiers.map((modifier) => modifier.name), item.notes]
       .filter(Boolean)
-      .join(' · ')
+      .join(', ')
     const key = `${item.name}|${detail}`
     const line = lines.get(key)
     if (line) {
@@ -137,7 +137,7 @@ export function MonitorPage() {
 
   if (!locations.length) {
     return (
-      <div className="pos-shell">
+      <div className="pos-shell is-dark">
         <p className="pos-empty">Tu usuario aún no tiene una sucursal asignada.</p>
       </div>
     )
@@ -154,14 +154,31 @@ export function MonitorPage() {
   const lateCount = tickets.filter((ticket) => levelOf(ticket) === 'late').length
 
   return (
-    <div className="pos-shell">
+    <div className="pos-shell is-dark">
       <header className="pos-top">
         <div className="pos-brand">
-          <Link to="/pos" className="pos-back">
-            Quadre
-          </Link>
-          <span className="pos-title">Producción</span>
+          <Link to="/app" className="pos-back">Quadre</Link>
+          <span className="pos-place">{location.name}</span>
         </div>
+        <nav className="pos-nav" aria-label="Secciones del punto de venta">
+          <Link to="/pos" className="pos-nav-item">Sala</Link>
+          <span className="pos-nav-item is-current" aria-current="page">Cocina</span>
+        </nav>
+        <div className="pos-top-actions">
+          {locations.length > 1 && (
+            <label className="pos-field">
+              <span className="pos-sr">Sucursal</span>
+              <select value={location.id} onChange={(event) => { setLocationId(event.target.value); setStationId('') }}>
+                {locations.map((item) => (
+                  <option key={item.id} value={item.id}>{item.name}</option>
+                ))}
+              </select>
+            </label>
+          )}
+        </div>
+      </header>
+
+      <div className="pos-stations">
         <div className="pos-tabs">
           {stations.map((item) => (
             <button
@@ -174,22 +191,10 @@ export function MonitorPage() {
             </button>
           ))}
         </div>
-        <div className="pos-top-actions">
-          {locations.length > 1 && (
-            <label className="pos-field">
-              <span className="pos-sr">Sucursal</span>
-              <select value={location.id} onChange={(event) => { setLocationId(event.target.value); setStationId('') }}>
-                {locations.map((item) => (
-                  <option key={item.id} value={item.id}>{item.name}</option>
-                ))}
-              </select>
-            </label>
-          )}
-          <span className="pos-hint">
-            {tickets.length} en espera{lateCount ? ` · ${lateCount} atrasada${lateCount > 1 ? 's' : ''}` : ''}
-          </span>
-        </div>
-      </header>
+        <span className="pos-hint">
+          {tickets.length} en espera{lateCount ? `, ${lateCount} atrasada${lateCount > 1 ? 's' : ''}` : ''}
+        </span>
+      </div>
 
       {error && <p className="pos-alert pos-alert-error" role="alert">{error}</p>}
       {!stations.length && !error && <p className="pos-empty">Esta sucursal aún no tiene estaciones de producción.</p>}
@@ -204,7 +209,7 @@ export function MonitorPage() {
                 <div>
                   <div className="pos-ticket-title">{ticketTitle(ticket)}</div>
                   <div className="pos-ticket-sub">
-                    {ticketSubtitle(ticket)} · {level === 'late' ? 'Atrasada' : level === 'warn' ? 'Por vencer' : 'A tiempo'}
+                    {ticketSubtitle(ticket)}{level === 'late' ? ', atrasada' : level === 'warn' ? ', por vencer' : ''}
                   </div>
                 </div>
                 <div className="pos-ticket-clock q-mono">{clock(seconds(ticket))}</div>

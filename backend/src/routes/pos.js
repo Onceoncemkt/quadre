@@ -208,6 +208,7 @@ function orderSubtotalCents(items) {
 
 const orderInclude = {
   table: { select: { id: true, name: true, area: { select: { id: true, name: true } } } },
+  openedBy: { select: { id: true, name: true } },
   items: { include: { modifiers: true }, orderBy: { createdAt: 'asc' } },
   payments: true,
 };
@@ -492,7 +493,7 @@ posRouter.get(
       }),
       prisma.posOrder.findMany({
         where: { locationId: location.id, status: { in: openOrderStatuses } },
-        include: { items: { include: { modifiers: true } } },
+        include: { items: { include: { modifiers: true } }, openedBy: { select: { name: true } } },
         orderBy: { openedAt: 'asc' },
       }),
     ]);
@@ -505,6 +506,7 @@ posRouter.get(
       status: order.status,
       guests: order.guests,
       customerName: order.customerName,
+      waiter: order.openedBy ? order.openedBy.name : null,
       openedAt: order.openedAt,
       total: fromCents(Math.max(0, orderSubtotalCents(order.items) - toCents(order.discount))),
       pendingInKitchen: order.items.filter((item) => item.status === 'ENVIADO').length,

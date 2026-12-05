@@ -41,6 +41,22 @@ const fmtShort = (value: string | number) => moneyShort.format(Number(value || 0
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
 const snap = (value: number) => Math.round(value / 10) * 10
 
+// Para buscar sin importar acentos ni mayúsculas.
+const plain = (text: string) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+
+// Sillas alrededor de la mesa, una por lugar. Devuelve posiciones en porcentaje
+// del tamaño de la mesa; las redondas van en círculo y las demás sobre el borde.
+function chairSpots(shape: TableShape, seats: number) {
+  const count = clamp(seats, 1, 12)
+  return Array.from({ length: count }, (_, index) => {
+    const angle = -Math.PI / 2 + (index * 2 * Math.PI) / count
+    const cos = Math.cos(angle)
+    const sin = Math.sin(angle)
+    const reach = shape === 'REDONDA' ? 1 : 1 / Math.max(Math.abs(cos), Math.abs(sin))
+    return { left: 50 + cos * reach * 50, top: 50 + sin * reach * 50, turn: (angle * 180) / Math.PI + 90 }
+  })
+}
+
 type Point = { x: number; y: number }
 type PayRow = { method: PayMethod; amount: string; tip: string }
 
@@ -103,6 +119,7 @@ export function PosPage() {
   const [cancelId, setCancelId] = useState('')
   const [cancelReason, setCancelReason] = useState('')
   const [payRows, setPayRows] = useState<PayRow[] | null>(null)
+  const [search, setSearch] = useState('')
 
   const area = areas.find((item) => item.id === areaId) || areas[0]
   const tables = useMemo(() => area?.tables || [], [area])
@@ -189,6 +206,7 @@ export function PosPage() {
     setPicking(null)
     setPayRows(null)
     setCancelId('')
+    setSearch('')
     setError('')
     setNotice('')
   }
@@ -411,16 +429,27 @@ export function PosPage() {
     const count = group.options.filter((option) => pickOptions.includes(option.id)).length
     return count >= group.minSelect && count <= group.maxSelect
   })
+  const ordering = Boolean(!editMode && selectedTable && order)
+  const query = plain(search.trim())
+  const found = query
+    ? categories.flatMap((category) =>
+        category.products.filter((product) => plain(product.name).includes(query)).map((product) => ({ product, category: category.name })),
+      )
+    : []
+  const shown = query ? found : (activeCategory?.products || []).map((product) => ({ product, category: '' }))
 
   return (
     <div className="pos-shell">
       <header className="pos-top">
         <div className="pos-brand">
-          <Link to="/app" className="pos-back">
-            Quadre
-          </Link>
-          <span className="pos-title">Sala</span>
+          <Link to="/app" className="pos-back">Quadre</Link>
+          <span className="pos-place">{location.name}</span>
         </div>
+        <nav className="pos-nav" aria-label="Secciones del punto de venta">
+          <span className="pos-nav-item is-current" aria-current="page">Sala</span>
+          <Link to="/pos/monitor" className="pos-nav-item">Cocina</Link>
+          {canManage && <Link to="/pos/config" className="pos-nav-item">Configuración</Link>}
+        </nav>
         <div className="pos-top-actions">
           {locations.length > 1 && (
             <label className="pos-field">
@@ -436,24 +465,12 @@ export function PosPage() {
                 }}
               >
                 {locations.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.name}
-                  </option>
+                  <option key={item.id} value={item.id}>{item.name}</option>
                 ))}
               </select>
             </label>
           )}
-          {!editMode && (
-            <Link to="/pos/monitor" className="pos-btn pos-btn-link">
-              Monitor de cocina
-            </Link>
-          )}
-          {canManage && !editMode && (
-            <Link to="/pos/config" className="pos-btn pos-btn-link">
-              Configuración
-            </Link>
-          )}
-          {canManage && !editMode && (
+          {canManage && !editMode && !ordering && (
             <button type="button" className="pos-btn" onClick={() => { setEditMode(true); selectTable('') }}>
               Editar mapa
             </button>
@@ -475,155 +492,272 @@ export function PosPage() {
       {notice && <p className="pos-alert" role="status">{notice}</p>}
 
       <div className="pos-body">
-        <section className="pos-floor" aria-label="Mapa de mesas">
-          <div className="pos-tabs">
-            {areas.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                className={`pos-tab${item.id === area?.id ? ' is-active' : ''}`}
-                onClick={() => { setAreaId(item.id); selectTable('') }}
-              >
-                {item.name}
-              </button>
-            ))}
-            {editMode && (
-              <span className="pos-inline-form">
-                <input
-                  aria-label="Nombre del área nueva"
-                  placeholder="Área nueva, ej. Terraza"
-                  value={newArea}
-                  onChange={(event) => setNewArea(event.target.value)}
-                />
-                <button type="button" className="pos-btn" disabled={busy || !newArea.trim()} onClick={addArea}>
-                  Agregar área
-                </button>
-              </span>
-            )}
-          </div>
-
-          {loaded && !areas.length && (
-            <p className="pos-empty">
-              {canManage
-                ? 'Aún no hay áreas. Entra a "Editar mapa" para crear la primera, por ejemplo Salón.'
-                : 'Aún no hay mesas configuradas. Pídele a un gerente que arme el mapa.'}
-            </p>
-          )}
-
-          {area && (
-            <div className={`pos-map${editMode ? ' is-editing' : ''}`} ref={mapRef}>
-              {!tables.length && <p className="pos-map-hint">Esta área no tiene mesas todavía.</p>}
-              {tables.map((table, index) => {
-                const point = pointFor(table, index)
-                const state = table.order
-                  ? table.order.status === 'PIDIO_CUENTA'
-                    ? 'bill'
-                    : table.order.pendingInKitchen > 0
-                      ? 'kitchen'
-                      : 'busy'
-                  : 'free'
+        {!ordering && (
+          <section className="pos-main" aria-label="Mapa de mesas">
+            <div className="pos-tabs">
+              {areas.map((item) => {
+                const open = item.tables.filter((table) => table.order).length
                 return (
                   <button
-                    key={table.id}
+                    key={item.id}
                     type="button"
-                    className={`pos-table is-${state} is-${table.shape.toLowerCase()}${table.id === selectedTableId ? ' is-selected' : ''}`}
-                    style={{ left: `${(point.x / MAP_W) * 100}%`, top: `${(point.y / MAP_H) * 100}%` }}
-                    onClick={() => { if (!editMode) selectTable(table.id) }}
-                    onPointerDown={(event) => onTablePointerDown(event, table.id)}
-                    onPointerMove={onTablePointerMove}
-                    onPointerUp={onTablePointerUp}
-                    onPointerCancel={onTablePointerUp}
+                    className={`pos-tab${item.id === area?.id ? ' is-active' : ''}`}
+                    onClick={() => { setAreaId(item.id); selectTable('') }}
                   >
-                    <span className="pos-table-name">{table.name}</span>
-                    {table.order ? (
-                      <>
-                        <span className="pos-table-meta q-mono">{fmtShort(table.order.total)}</span>
-                        <span className="pos-table-meta">{minutesSince(table.order.openedAt)} min</span>
-                      </>
-                    ) : (
-                      <span className="pos-table-meta">{table.seats} lugares</span>
-                    )}
+                    {item.name}
+                    {open > 0 && <span className="pos-count" aria-label={`${open} mesas ocupadas`}>{open}</span>}
                   </button>
                 )
               })}
-            </div>
-          )}
-
-          {area && !editMode && (
-            <ul className="pos-legend">
-              <li><span className="pos-dot is-free" /> Libre</li>
-              <li><span className="pos-dot is-busy" /> Ocupada</li>
-              <li><span className="pos-dot is-kitchen" /> Esperando cocina</li>
-              <li><span className="pos-dot is-bill" /> Pidió la cuenta</li>
-            </ul>
-          )}
-
-          {area && editMode && (
-            <div className="pos-edit-bar">
-              <div className="pos-inline-form">
-                <input
-                  aria-label="Nombre de la mesa"
-                  placeholder={`Mesa ${tables.length + 1}`}
-                  value={newTable.name}
-                  onChange={(event) => setNewTable((previous) => ({ ...previous, name: event.target.value }))}
-                />
-                <label className="pos-field">
-                  Lugares
+              {editMode && (
+                <span className="pos-inline-form">
                   <input
-                    type="number"
-                    min={1}
-                    max={99}
-                    value={newTable.seats}
-                    onChange={(event) => setNewTable((previous) => ({ ...previous, seats: clamp(Number(event.target.value) || 1, 1, 99) }))}
+                    aria-label="Nombre del área nueva"
+                    placeholder="Área nueva, ej. Terraza"
+                    value={newArea}
+                    onChange={(event) => setNewArea(event.target.value)}
                   />
-                </label>
-                <label className="pos-field">
-                  Forma
-                  <select
-                    value={newTable.shape}
-                    onChange={(event) => setNewTable((previous) => ({ ...previous, shape: event.target.value as TableShape }))}
-                  >
-                    {(Object.keys(shapeLabels) as TableShape[]).map((shape) => (
-                      <option key={shape} value={shape}>{shapeLabels[shape]}</option>
-                    ))}
-                  </select>
-                </label>
-                <button type="button" className="pos-btn" disabled={busy} onClick={addTable}>
-                  Agregar mesa
-                </button>
-              </div>
-              {selectedTable && (
-                <div className="pos-inline-form">
-                  <strong>{selectedTable.name}</strong>
-                  {(Object.keys(shapeLabels) as TableShape[]).map((shape) => (
+                  <button type="button" className="pos-btn" disabled={busy || !newArea.trim()} onClick={addArea}>
+                    Agregar área
+                  </button>
+                </span>
+              )}
+            </div>
+
+            {loaded && !areas.length && (
+              <p className="pos-empty">
+                {canManage
+                  ? 'Aún no hay áreas. Entra a "Editar mapa" para crear la primera, por ejemplo Salón.'
+                  : 'Aún no hay mesas configuradas. Pídele a un gerente que arme el mapa.'}
+              </p>
+            )}
+
+            {area && (
+              <div className={`pos-map${editMode ? ' is-editing' : ''}`} ref={mapRef}>
+                {!tables.length && <p className="pos-map-hint">Esta área no tiene mesas todavía.</p>}
+                {tables.map((table, index) => {
+                  const point = pointFor(table, index)
+                  const state = table.order
+                    ? table.order.status === 'PIDIO_CUENTA'
+                      ? 'bill'
+                      : table.order.pendingInKitchen > 0
+                        ? 'kitchen'
+                        : 'busy'
+                    : 'free'
+                  return (
                     <button
-                      key={shape}
+                      key={table.id}
                       type="button"
-                      className={`pos-btn${selectedTable.shape === shape ? ' is-active' : ''}`}
-                      disabled={busy}
-                      onClick={() => changeShape(shape)}
+                      className={`pos-table is-${state} is-${table.shape.toLowerCase()}${table.id === selectedTableId ? ' is-selected' : ''}`}
+                      style={{ left: `${(point.x / MAP_W) * 100}%`, top: `${(point.y / MAP_H) * 100}%` }}
+                      onClick={() => { if (!editMode) selectTable(table.id) }}
+                      onPointerDown={(event) => onTablePointerDown(event, table.id)}
+                      onPointerMove={onTablePointerMove}
+                      onPointerUp={onTablePointerUp}
+                      onPointerCancel={onTablePointerUp}
                     >
-                      {shapeLabels[shape]}
+                      {chairSpots(table.shape, table.seats).map((spot, seat) => (
+                        <span
+                          key={seat}
+                          className="pos-chair"
+                          aria-hidden="true"
+                          style={{ left: `${spot.left}%`, top: `${spot.top}%`, transform: `translate(-50%, -50%) rotate(${spot.turn}deg)` }}
+                        />
+                      ))}
+                      <span className="pos-table-name">{table.name.replace(/^Mesa\s+/i, '')}</span>
+                      {table.order ? (
+                        <>
+                          <span className="pos-table-meta q-mono">{fmtShort(table.order.total)}</span>
+                          <span className="pos-table-meta">{minutesSince(table.order.openedAt)} min</span>
+                        </>
+                      ) : (
+                        <span className="pos-table-meta">{table.seats} lugares</span>
+                      )}
                     </button>
-                  ))}
-                  <button type="button" className="pos-btn pos-btn-danger" disabled={busy} onClick={removeTable}>
-                    Quitar mesa
+                  )
+                })}
+              </div>
+            )}
+
+            {area && !editMode && (
+              <ul className="pos-legend">
+                <li><span className="pos-dot is-free" /> Libre</li>
+                <li><span className="pos-dot is-busy" /> Ocupada</li>
+                <li><span className="pos-dot is-kitchen" /> Esperando cocina</li>
+                <li><span className="pos-dot is-bill" /> Pidió la cuenta</li>
+              </ul>
+            )}
+
+            {area && editMode && (
+              <div className="pos-edit-bar">
+                <div className="pos-inline-form">
+                  <input
+                    aria-label="Nombre de la mesa"
+                    placeholder={`Mesa ${tables.length + 1}`}
+                    value={newTable.name}
+                    onChange={(event) => setNewTable((previous) => ({ ...previous, name: event.target.value }))}
+                  />
+                  <label className="pos-field">
+                    Lugares
+                    <input
+                      type="number"
+                      min={1}
+                      max={99}
+                      value={newTable.seats}
+                      onChange={(event) => setNewTable((previous) => ({ ...previous, seats: clamp(Number(event.target.value) || 1, 1, 99) }))}
+                    />
+                  </label>
+                  <label className="pos-field">
+                    Forma
+                    <select
+                      value={newTable.shape}
+                      onChange={(event) => setNewTable((previous) => ({ ...previous, shape: event.target.value as TableShape }))}
+                    >
+                      {(Object.keys(shapeLabels) as TableShape[]).map((shape) => (
+                        <option key={shape} value={shape}>{shapeLabels[shape]}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <button type="button" className="pos-btn" disabled={busy} onClick={addTable}>
+                    Agregar mesa
                   </button>
                 </div>
-              )}
-              <p className="pos-hint">Arrastra las mesas para acomodarlas como están en el restaurante y guarda el mapa.</p>
+                {selectedTable && (
+                  <div className="pos-inline-form">
+                    <strong>{selectedTable.name}</strong>
+                    {(Object.keys(shapeLabels) as TableShape[]).map((shape) => (
+                      <button
+                        key={shape}
+                        type="button"
+                        className={`pos-btn${selectedTable.shape === shape ? ' is-active' : ''}`}
+                        disabled={busy}
+                        onClick={() => changeShape(shape)}
+                      >
+                        {shapeLabels[shape]}
+                      </button>
+                    ))}
+                    <button type="button" className="pos-btn pos-btn-danger" disabled={busy} onClick={removeTable}>
+                      Quitar mesa
+                    </button>
+                  </div>
+                )}
+                <p className="pos-hint">Arrastra las mesas para acomodarlas como están en el restaurante y guarda el mapa.</p>
+              </div>
+            )}
+          </section>
+        )}
+
+        {ordering && order && !picking && (
+          <section className="pos-main" aria-label="Menú">
+            <div className="pos-menu-head">
+              <button type="button" className="pos-btn" onClick={() => selectTable('')}>Volver al mapa</button>
+              <input
+                className="pos-search"
+                type="search"
+                aria-label="Buscar producto"
+                placeholder="Buscar producto"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+              />
             </div>
-          )}
-        </section>
+            {!categories.length && <p className="pos-empty">Aún no hay menú cargado. Agrégalo en Configuración.</p>}
+            <div className="pos-menu-body">
+              {!query && (
+                <nav className="pos-cats" aria-label="Categorías">
+                  {categories.map((category) => (
+                    <button
+                      key={category.id}
+                      type="button"
+                      className={`pos-cat${category.id === activeCategory?.id ? ' is-active' : ''}`}
+                      onClick={() => setCategoryId(category.id)}
+                    >
+                      {category.name}
+                    </button>
+                  ))}
+                </nav>
+              )}
+              <div className="pos-products">
+                {query && !shown.length && <p className="pos-empty">Ningún producto coincide con "{search.trim()}".</p>}
+                {shown.map(({ product, category }) => (
+                  <button key={product.id} type="button" className="pos-product" disabled={busy} onClick={() => startPick(product)}>
+                    <span className="pos-product-name">{product.name}</span>
+                    {category && <span className="pos-product-cat">{category}</span>}
+                    <span className="pos-product-price q-mono">{fmtShort(product.price)}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </section>
+        )}
+
+        {ordering && order && picking && (
+          <section className="pos-main pos-pick" aria-label={`Opciones de ${picking.name}`}>
+            <h2>{picking.name}</h2>
+            {pickGroups.map((group) => (
+              <fieldset key={group.id} className="pos-group">
+                <legend>
+                  {group.name.replace(/\s*\(.*\)$/, '')}
+                  <span className="pos-hint">
+                    {group.minSelect > 0
+                      ? group.minSelect === group.maxSelect
+                        ? `, elige ${group.minSelect}`
+                        : `, de ${group.minSelect} a ${group.maxSelect}`
+                      : `, hasta ${group.maxSelect}`}
+                  </span>
+                </legend>
+                {group.options.map((option) => (
+                  <button
+                    key={option.id}
+                    type="button"
+                    aria-pressed={pickOptions.includes(option.id)}
+                    className={`pos-tab${pickOptions.includes(option.id) ? ' is-active' : ''}`}
+                    onClick={() => toggleOption(group, option.id)}
+                  >
+                    {option.name}
+                    {Number(option.priceDelta) > 0 ? ` +${fmtShort(option.priceDelta)}` : ''}
+                  </button>
+                ))}
+              </fieldset>
+            ))}
+            <input
+              aria-label="Nota para cocina"
+              placeholder="Nota para cocina (opcional)"
+              value={pickNotes}
+              onChange={(event) => setPickNotes(event.target.value)}
+            />
+            <div className="pos-stepper">
+              <span>Cantidad</span>
+              <button type="button" className="pos-btn" aria-label="Uno menos" onClick={() => setPickQty((value) => Math.max(1, value - 1))}>−</button>
+              <strong>{pickQty}</strong>
+              <button type="button" className="pos-btn" aria-label="Uno más" onClick={() => setPickQty((value) => Math.min(99, value + 1))}>+</button>
+            </div>
+            <div className="pos-actions">
+              <button type="button" className="pos-btn" onClick={() => setPicking(null)}>Regresar</button>
+              <button
+                type="button"
+                className="pos-btn pos-btn-primary"
+                disabled={busy || !pickValid}
+                onClick={() => addProduct(picking, pickQty, pickOptions, pickNotes)}
+              >
+                Agregar a la cuenta
+              </button>
+            </div>
+          </section>
+        )}
 
         {!editMode && (
-          <aside className="pos-panel" aria-label="Comanda">
-            {!selectedTable && <p className="pos-empty">Toca una mesa para abrir o ver su cuenta.</p>}
+          <aside className="pos-paper" aria-label="Cuenta">
+            {!selectedTable && (
+              <div className="pos-paper-empty">
+                <h2>Elige una mesa</h2>
+                <p className="pos-hint">Toca una mesa del mapa para abrir su cuenta o ver lo que lleva.</p>
+              </div>
+            )}
 
             {selectedTable && !selectedTable.order && (
               <div className="pos-open">
                 <h2>{selectedTable.name}</h2>
-                <p className="pos-hint">{selectedTable.seats} lugares · libre</p>
+                <p className="pos-hint">Libre, {selectedTable.seats} lugares</p>
                 <div className="pos-stepper">
                   <span>Personas</span>
                   <button type="button" className="pos-btn" aria-label="Una persona menos" onClick={() => setGuests((value) => Math.max(1, value - 1))}>−</button>
@@ -640,24 +774,28 @@ export function PosPage() {
 
             {selectedTable && order && (
               <>
-                <div className="pos-panel-head">
+                <div className="pos-paper-head">
                   <h2>{selectedTable.name}</h2>
-                  <span className="pos-hint">Folio {order.folio} · {order.guests} personas</span>
+                  <dl className="pos-paper-meta">
+                    <div><dt>Folio</dt><dd className="q-mono">{order.folio}</dd></div>
+                    <div><dt>Personas</dt><dd className="q-mono">{order.guests}</dd></div>
+                    {order.openedBy && <div><dt>Atiende</dt><dd>{order.openedBy.name}</dd></div>}
+                  </dl>
                 </div>
 
                 <ul className="pos-items">
-                  {!visibleItems.length && <li className="pos-hint">Sin productos todavía.</li>}
+                  {!visibleItems.length && <li className="pos-hint">Sin productos todavía. Agrégalos desde el menú.</li>}
                   {visibleItems.map((item) => (
                     <li key={item.id} className="pos-item">
                       <div className="pos-item-line">
-                        <span>{item.quantity} × {item.name}</span>
+                        <span><span className="q-mono">{item.quantity}</span> {item.name}</span>
                         <span className="q-mono">
                           {fmt((Number(item.unitPrice) + item.modifiers.reduce((sum, modifier) => sum + Number(modifier.priceDelta), 0)) * item.quantity)}
                         </span>
                       </div>
                       {(item.modifiers.length > 0 || item.notes) && (
                         <div className="pos-item-mods">
-                          {[...item.modifiers.map((modifier) => modifier.name), item.notes].filter(Boolean).join(' · ')}
+                          {[...item.modifiers.map((modifier) => modifier.name), item.notes].filter(Boolean).join(', ')}
                         </div>
                       )}
                       <div className="pos-item-line">
@@ -685,83 +823,6 @@ export function PosPage() {
                     </li>
                   ))}
                 </ul>
-
-                {!payRows && !picking && (
-                  <div className="pos-menu">
-                    {!categories.length && <p className="pos-hint">Aún no hay menú cargado para este negocio.</p>}
-                    <div className="pos-tabs">
-                      {categories.map((category) => (
-                        <button
-                          key={category.id}
-                          type="button"
-                          className={`pos-tab${category.id === activeCategory?.id ? ' is-active' : ''}`}
-                          onClick={() => setCategoryId(category.id)}
-                        >
-                          {category.name}
-                        </button>
-                      ))}
-                    </div>
-                    <div className="pos-products">
-                      {(activeCategory?.products || []).map((product) => (
-                        <button key={product.id} type="button" className="pos-product" disabled={busy} onClick={() => startPick(product)}>
-                          <span>{product.name}</span>
-                          <span className="q-mono">{fmt(product.price)}</span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {picking && (
-                  <div className="pos-sheet">
-                    <h3>{picking.name}</h3>
-                    {pickGroups.map((group) => (
-                      <fieldset key={group.id} className="pos-group">
-                        <legend>
-                          {group.name}
-                          <span className="pos-hint">
-                            {group.minSelect > 0 ? ` · elige ${group.minSelect === group.maxSelect ? group.minSelect : `de ${group.minSelect} a ${group.maxSelect}`}` : ` · hasta ${group.maxSelect}`}
-                          </span>
-                        </legend>
-                        {group.options.map((option) => (
-                          <button
-                            key={option.id}
-                            type="button"
-                            aria-pressed={pickOptions.includes(option.id)}
-                            className={`pos-tab${pickOptions.includes(option.id) ? ' is-active' : ''}`}
-                            onClick={() => toggleOption(group, option.id)}
-                          >
-                            {option.name}
-                            {Number(option.priceDelta) > 0 ? ` +${fmt(option.priceDelta)}` : ''}
-                          </button>
-                        ))}
-                      </fieldset>
-                    ))}
-                    <input
-                      aria-label="Nota para cocina"
-                      placeholder="Nota para cocina (opcional)"
-                      value={pickNotes}
-                      onChange={(event) => setPickNotes(event.target.value)}
-                    />
-                    <div className="pos-stepper">
-                      <span>Cantidad</span>
-                      <button type="button" className="pos-btn" aria-label="Uno menos" onClick={() => setPickQty((value) => Math.max(1, value - 1))}>−</button>
-                      <strong>{pickQty}</strong>
-                      <button type="button" className="pos-btn" aria-label="Uno más" onClick={() => setPickQty((value) => Math.min(99, value + 1))}>+</button>
-                    </div>
-                    <div className="pos-actions">
-                      <button type="button" className="pos-btn" onClick={() => setPicking(null)}>Regresar</button>
-                      <button
-                        type="button"
-                        className="pos-btn pos-btn-primary"
-                        disabled={busy || !pickValid}
-                        onClick={() => addProduct(picking, pickQty, pickOptions, pickNotes)}
-                      >
-                        Agregar
-                      </button>
-                    </div>
-                  </div>
-                )}
 
                 {payRows && (
                   <div className="pos-sheet">
@@ -800,14 +861,14 @@ export function PosPage() {
                   </div>
                 )}
 
-                {!payRows && !picking && (
+                {!payRows && (
                   <div className="pos-foot">
                     <div className="pos-total">
                       <span>Total</span>
                       <strong className="q-mono">{fmt(order.total)}</strong>
                     </div>
                     <div className="pos-actions">
-                      <button type="button" className="pos-btn" disabled={busy || pendingToSend === 0} onClick={sendToKitchen}>
+                      <button type="button" className="pos-btn pos-btn-send" disabled={busy || pendingToSend === 0} onClick={sendToKitchen}>
                         Enviar a cocina{pendingToSend ? ` (${pendingToSend})` : ''}
                       </button>
                       <button

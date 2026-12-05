@@ -180,9 +180,14 @@ export function ConfigPage() {
     <div className="pos-shell">
       <header className="pos-top">
         <div className="pos-brand">
-          <Link to="/pos" className="pos-back">Quadre</Link>
-          <span className="pos-title">Configuración</span>
+          <Link to="/app" className="pos-back">Quadre</Link>
+          <span className="pos-place">{location.name}</span>
         </div>
+        <nav className="pos-nav" aria-label="Secciones del punto de venta">
+          <Link to="/pos" className="pos-nav-item">Sala</Link>
+          <Link to="/pos/monitor" className="pos-nav-item">Cocina</Link>
+          <span className="pos-nav-item is-current" aria-current="page">Configuración</span>
+        </nav>
         <div className="pos-tabs">
           <button type="button" className={`pos-tab${tab === 'menu' ? ' is-active' : ''}`} onClick={() => setTab('menu')}>Menú</button>
           <button type="button" className={`pos-tab${tab === 'stations' ? ' is-active' : ''}`} onClick={() => setTab('stations')}>Estaciones</button>
@@ -198,7 +203,6 @@ export function ConfigPage() {
               </select>
             </label>
           )}
-          <Link to="/pos" className="pos-btn pos-btn-link">Volver a sala</Link>
         </div>
       </header>
 
@@ -212,17 +216,17 @@ export function ConfigPage() {
 
       {tab === 'menu' && (
         <div className="pos-body">
-          <section className="pos-panel pos-cfg-side" aria-label="Categorías">
+          <section className="pos-card" aria-label="Categorías">
             <h2>Categorías</h2>
             <div className="pos-cfg-list">
               {categories.map((item) => (
                 <button
                   key={item.id}
                   type="button"
-                  className={`pos-tab${item.id === category?.id ? ' is-active' : ''}${item.active ? '' : ' is-off'}`}
+                  className={`pos-cat${item.id === category?.id ? ' is-active' : ''}${item.active ? '' : ' is-off'}`}
                   onClick={() => setCategoryId(item.id)}
                 >
-                  {item.name} · {item.products.length}
+                  {item.name} ({item.products.length})
                 </button>
               ))}
             </div>
@@ -243,7 +247,7 @@ export function ConfigPage() {
             </div>
           </section>
 
-          <section className="pos-floor" aria-label="Productos">
+          <section className="pos-main" aria-label="Productos">
             {!category && <p className="pos-empty">Crea la primera categoría para empezar a cargar productos.</p>}
             {category && (
               <>
