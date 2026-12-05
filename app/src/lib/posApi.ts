@@ -155,6 +155,20 @@ export type ClosingDraft = {
 export const posApi = {
   closingDraft: (token: string, locationId: string, date: string) =>
     request<ClosingDraft>(token, 'GET', `/locations/${locationId}/pos/closing-draft?date=${encodeURIComponent(date)}`),
+  createClosing: (
+    token: string,
+    locationId: string,
+    payload: {
+      date: string
+      type: 'MATUTINO' | 'VESPERTINO' | 'NOCTURNO' | 'UNICO'
+      openingCash: number
+      cashWithdrawn: number
+      countedCash: number
+      ticketCount: number
+      notes?: string
+      lines: ClosingDraft['lines']
+    },
+  ) => request<{ cashStatus: 'CUADRO' | 'FALTANTE'; closing: { difference: string } }>(token, 'POST', `/locations/${locationId}/shift-closings`, payload),
   sales: (token: string, locationId: string, date: string) =>
     request<SalesDay>(token, 'GET', `/locations/${locationId}/pos/sales?date=${encodeURIComponent(date)}`),
   adminConfig: (token: string, locationId: string) =>

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { posApi } from '../../lib/posApi'
-import type { OrderStatus, PayMethod, SalesDay } from '../../lib/posApi'
+import type { ClosingDraft, OrderStatus, PayMethod, SalesDay } from '../../lib/posApi'
 import { useAuth } from '../../state/auth'
 import './pos.css'
 
@@ -42,6 +42,16 @@ export function VentasPage() {
   const [date, setDate] = useState(todayInMexico)
   const [day, setDay] = useState<SalesDay | null>(null)
   const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [reload, setReload] = useState(0)
+  // Corte de caja
+  const [draft, setDraft] = useState<ClosingDraft | null>(null)
+  const [shiftType, setShiftType] = useState<'UNICO' | 'MATUTINO' | 'VESPERTINO' | 'NOCTURNO'>('UNICO')
+  const [openingCash, setOpeningCash] = useState('1500')
+  const [cashWithdrawn, setCashWithdrawn] = useState('0')
+  const [countedCash, setCountedCash] = useState('')
+  const [closingNotes, setClosingNotes] = useState('')
+  const [busy, setBusy] = useState(false)
 
   const currentLocationId = location?.id || ''
   useEffect(() => {
@@ -60,7 +70,68 @@ export function VentasPage() {
     return () => {
       cancelled = true
     }
-  }, [token, currentLocationId, canManage, date])
+  }, [token, currentLocationId, canManage, date, reload])
+
+  async function startClosing() {
+    if (!token || !currentLocationId) return
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      const data = await posApi.closingDraft(token, currentLocationId, date)
+      if (!data.lines.length) {
+        setNotice(
+          data.alreadyClosed > 0
+            ? 'Las ventas de este día ya están en un corte. Puedes verlo en Quadre, en Cierres de turno.'
+            : 'Aún no hay cuentas cobradas este día, así que no hay nada que cortar.',
+        )
+        return
+      }
+      setDraft(data)
+      setCountedCash('')
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'No se pudo preparar el corte')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const cashSales = draft ? draft.lines.filter((line) => line.method === 'EFECTIVO').reduce((sum, line) => sum + line.gross, 0) : 0
+  const expectedCash = Number(openingCash || 0) + cashSales - Number(cashWithdrawn || 0)
+  const difference = countedCash === '' ? null : Math.round((Number(countedCash) - expectedCash) * 100) / 100
+
+  async function saveClosing() {
+    if (!token || !currentLocationId || !draft || countedCash === '') return
+    setBusy(true)
+    setError('')
+    try {
+      const result = await posApi.createClosing(token, currentLocationId, {
+        date,
+        type: shiftType,
+        openingCash: Number(openingCash || 0),
+        cashWithdrawn: Number(cashWithdrawn || 0),
+        countedCash: Number(countedCash),
+        ticketCount: draft.ticketCount,
+        ...(closingNotes.trim() ? { notes: closingNotes.trim() } : {}),
+        lines: draft.lines,
+      })
+      const gap = Number(result.closing.difference)
+      setNotice(
+        gap === 0
+          ? 'Corte guardado. La caja cuadró.'
+          : gap > 0
+            ? `Corte guardado con un sobrante de ${fmt(gap)}.`
+            : `Corte guardado con un faltante de ${fmt(-gap)}.`,
+      )
+      setDraft(null)
+      setClosingNotes('')
+      setReload((value) => value + 1)
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'No se pudo guardar el corte')
+    } finally {
+      setBusy(false)
+    }
+  }
 
   if (!locations.length) {
     return (
@@ -107,13 +178,106 @@ export function VentasPage() {
           )}
           <label className="pos-field">
             Día
-            <input type="date" value={date} max={todayInMexico()} onChange={(event) => setDate(event.target.value || todayInMexico())} />
+            <input
+              type="date"
+              value={date}
+              max={todayInMexico()}
+              onChange={(event) => { setDate(event.target.value || todayInMexico()); setDraft(null); setNotice('') }}
+            />
           </label>
+          {!draft && (
+            <button type="button" className="pos-btn pos-btn-primary" disabled={busy || !day} onClick={startClosing}>
+              Hacer corte de caja
+            </button>
+          )}
         </div>
       </header>
 
       {error && <p className="pos-alert pos-alert-error" role="alert">{error}</p>}
+      {notice && <p className="pos-alert" role="status">{notice}</p>}
       {!day && !error && <p className="pos-hint">Cargando las ventas…</p>}
+
+      {draft && (
+        <section className="pos-closing" aria-label="Corte de caja">
+          <div className="pos-panel-head">
+            <h2>Corte de caja</h2>
+            <span className="pos-hint">
+              {draft.ticketCount} {draft.ticketCount === 1 ? 'cuenta cobrada' : 'cuentas cobradas'} sin corte
+            </span>
+          </div>
+          {draft.stillOpen > 0 && (
+            <p className="pos-alert pos-alert-error">
+              {draft.stillOpen === 1
+                ? 'Queda 1 cuenta abierta que no entra en este corte. Cóbrala o cancélala antes si debe contar hoy.'
+                : `Quedan ${draft.stillOpen} cuentas abiertas que no entran en este corte. Cóbralas o cancélalas antes si deben contar hoy.`}
+            </p>
+          )}
+          <div className="pos-closing-body">
+            <div className="pos-table-scroll">
+              <table className="pos-data">
+                <thead>
+                  <tr><th>Ventas que entran al corte</th><th className="is-num">Importe</th></tr>
+                </thead>
+                <tbody>
+                  {draft.lines.map((line) => (
+                    <tr key={`${line.channel}-${line.method}`}>
+                      <td>{methodLabels[line.method]}{line.channel !== 'PISO' ? `, ${line.channel.replace('_', ' ').toLowerCase()}` : ''}</td>
+                      <td className="is-num q-mono">{fmt(line.gross)}</td>
+                    </tr>
+                  ))}
+                  <tr>
+                    <td><strong>Total vendido</strong></td>
+                    <td className="is-num q-mono"><strong>{fmt(draft.lines.reduce((sum, line) => sum + line.gross, 0))}</strong></td>
+                  </tr>
+                </tbody>
+              </table>
+              {Number(draft.tips) > 0 && (
+                <p className="pos-hint">Propinas del día: {fmt(draft.tips)}. No son venta; si hay propinas en efectivo en la caja, sepáralas antes de contar.</p>
+              )}
+            </div>
+            <div className="pos-closing-form">
+              <label className="pos-field">
+                Turno
+                <select value={shiftType} onChange={(event) => setShiftType(event.target.value as typeof shiftType)}>
+                  <option value="UNICO">Único</option>
+                  <option value="MATUTINO">Matutino</option>
+                  <option value="VESPERTINO">Vespertino</option>
+                  <option value="NOCTURNO">Nocturno</option>
+                </select>
+              </label>
+              <label className="pos-field">
+                Fondo con el que abrió la caja
+                <input type="number" min={0} step="0.01" inputMode="decimal" value={openingCash} onChange={(event) => setOpeningCash(event.target.value)} />
+              </label>
+              <label className="pos-field">
+                Retiros de efectivo en el turno
+                <input type="number" min={0} step="0.01" inputMode="decimal" value={cashWithdrawn} onChange={(event) => setCashWithdrawn(event.target.value)} />
+              </label>
+              <div className="pos-closing-line">
+                <span>Efectivo que debe haber</span>
+                <strong className="q-mono">{fmt(expectedCash)}</strong>
+              </div>
+              <label className="pos-field">
+                Efectivo que contaste
+                <input type="number" min={0} step="0.01" inputMode="decimal" placeholder="0.00" value={countedCash} onChange={(event) => setCountedCash(event.target.value)} />
+              </label>
+              {difference !== null && (
+                <div className={`pos-closing-line${difference < 0 ? ' is-short' : ''}`}>
+                  <span>{difference === 0 ? 'La caja cuadra' : difference > 0 ? 'Sobrante' : 'Faltante'}</span>
+                  <strong className="q-mono">{fmt(Math.abs(difference))}</strong>
+                </div>
+              )}
+              <input aria-label="Notas del corte" placeholder="Notas del corte (opcional)" value={closingNotes} onChange={(event) => setClosingNotes(event.target.value)} />
+              <div className="pos-actions">
+                <button type="button" className="pos-btn" disabled={busy} onClick={() => setDraft(null)}>Regresar</button>
+                <button type="button" className="pos-btn pos-btn-primary" disabled={busy || countedCash === ''} onClick={saveClosing}>
+                  Guardar corte
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
 
       {day && summary && (
         <>

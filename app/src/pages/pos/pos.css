@@ -1071,8 +1071,72 @@
 .pos-sales-total strong {
   font-size: clamp(44px, 6vw, 72px);
   font-weight: 700;
-  line-height: 1;
+  line-height: 1.15;
   letter-spacing: -0.02em;
+}
+
+.pos-closing {
+  background: var(--sheet);
+  border: 2px solid var(--ink);
+  border-radius: 10px;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.pos-closing-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 24px 40px;
+}
+
+.pos-closing-body > .pos-table-scroll {
+  flex: 1 1 320px;
+  margin-top: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pos-closing-form {
+  flex: 1 1 340px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.pos-closing-form .pos-field {
+  justify-content: space-between;
+  font-size: 16px;
+  color: var(--ink);
+}
+
+.pos-closing-form .pos-field input,
+.pos-closing-form .pos-field select {
+  width: 150px;
+  text-align: right;
+}
+
+.pos-closing-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 2px dashed var(--ink);
+  border-bottom: 2px dashed var(--ink);
+  font-weight: 700;
+}
+
+.pos-closing-line strong {
+  font-size: 24px;
+}
+
+.pos-closing-line.is-short {
+  color: #8f2412;
+  border-color: var(--red);
 }
 
 .pos-sales-facts {
