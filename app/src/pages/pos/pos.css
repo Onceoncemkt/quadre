@@ -968,3 +968,86 @@
     transition: border-color 120ms, box-shadow 120ms;
   }
 }
+
+/* ---------- Cuenta impresa ---------- */
+/* En pantalla no se ve; al imprimir es lo único que sale. Pensada para
+   impresora térmica de 80 mm, pero también sale bien en hoja carta. */
+.pos-print {
+  display: none;
+}
+
+@media print {
+  @page {
+    size: 80mm auto;
+    margin: 4mm;
+  }
+
+  body {
+    background: #ffffff;
+  }
+
+  .pos-shell {
+    min-height: 0;
+    padding: 0;
+    background: #ffffff;
+  }
+
+  .pos-shell > :not(.pos-print) {
+    display: none;
+  }
+
+  .pos-print {
+    display: block;
+    width: 72mm;
+    color: #000000;
+    font-family: 'Spline Sans Mono', ui-monospace, monospace;
+    font-size: 11pt;
+    line-height: 1.35;
+  }
+
+  .pos-print h1 {
+    margin: 0;
+    font-family: 'Archivo', sans-serif;
+    font-size: 16pt;
+    font-weight: 800;
+    text-align: center;
+  }
+
+  .pos-print p {
+    margin: 0;
+  }
+
+  .pos-print-center {
+    text-align: center;
+  }
+
+  .pos-print-rule {
+    margin: 2mm 0;
+    border-top: 1px dashed #000000;
+  }
+
+  .pos-print-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 3mm;
+  }
+
+  .pos-print-row span:last-child {
+    white-space: nowrap;
+  }
+
+  .pos-print-item {
+    margin-bottom: 1mm;
+    break-inside: avoid;
+  }
+
+  .pos-print-sub {
+    padding-left: 4mm;
+    font-size: 9.5pt;
+  }
+
+  .pos-print-total {
+    font-size: 15pt;
+    font-weight: 700;
+  }
+}

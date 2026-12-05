@@ -38,6 +38,7 @@ const fmt = (value: string | number) => money.format(Number(value || 0))
 // En la mesa cabe poco: sin centavos cuando el total es cerrado.
 const moneyShort = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN', minimumFractionDigits: 0, maximumFractionDigits: 2 })
 const fmtShort = (value: string | number) => moneyShort.format(Number(value || 0))
+const printDate = new Intl.DateTimeFormat('es-MX', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Mexico_City' })
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
 const snap = (value: number) => Math.round(value / 10) * 10
 
@@ -425,6 +426,20 @@ export function PosPage() {
       setOrder(data.order)
       setNoteId('')
       setNoteText('')
+    })
+  }
+
+  // Imprime la cuenta para llevarla a la mesa y deja la mesa como "pidió la cuenta".
+  function printBill() {
+    if (!token || !order) return
+    run(async () => {
+      if (order.status === 'ABIERTA') {
+        const data = await posApi.requestBill(token, order.id)
+        setOrder(data.order)
+        await loadFloor()
+      }
+      // Da tiempo a que la pantalla pinte el ticket antes de abrir la impresión.
+      window.setTimeout(() => window.print(), 150)
     })
   }
 
@@ -1003,7 +1018,15 @@ export function PosPage() {
                         Cobrar
                       </button>
                     </div>
-                    {pendingToSend > 0 && <p className="pos-hint">Envía a cocina lo pendiente antes de cobrar.</p>}
+                    <button
+                      type="button"
+                      className="pos-btn pos-btn-block pos-btn-print"
+                      disabled={busy || !visibleItems.length || pendingToSend > 0}
+                      onClick={printBill}
+                    >
+                      Imprimir cuenta
+                    </button>
+                    {pendingToSend > 0 && <p className="pos-hint">Envía a cocina lo pendiente antes de cobrar o imprimir.</p>}
                   </div>
                 )}
               </>
@@ -1011,6 +1034,43 @@ export function PosPage() {
           </aside>
         )}
       </div>
+
+      {order && selectedTable && (
+        <section className="pos-print" aria-hidden="true">
+          <h1>{location.name}</h1>
+          <p className="pos-print-center">Cuenta</p>
+          <div className="pos-print-rule" />
+          <div className="pos-print-row"><span>{selectedTable.name}</span><span>Folio {order.folio}</span></div>
+          <div className="pos-print-row">
+            <span>{order.guests} {order.guests === 1 ? 'persona' : 'personas'}</span>
+            <span>{printDate.format(new Date())}</span>
+          </div>
+          {order.openedBy && <p>Atiende: {order.openedBy.name}</p>}
+          <div className="pos-print-rule" />
+          {visibleItems.map((item) => (
+            <div key={item.id} className="pos-print-item">
+              <div className="pos-print-row">
+                <span>{item.quantity} {item.name}</span>
+                <span>{fmt((Number(item.unitPrice) + item.modifiers.reduce((sum, modifier) => sum + Number(modifier.priceDelta), 0)) * item.quantity)}</span>
+              </div>
+              {item.modifiers.length > 0 && <p className="pos-print-sub">{item.modifiers.map((modifier) => modifier.name).join(', ')}</p>}
+            </div>
+          ))}
+          <div className="pos-print-rule" />
+          <div className="pos-print-row pos-print-total"><span>Total</span><span>{fmt(order.total)}</span></div>
+          <div className="pos-print-rule" />
+          <p>Propina sugerida</p>
+          {[10, 15, 20].map((percent) => (
+            <div key={percent} className="pos-print-row">
+              <span>{percent}%</span>
+              <span>{fmt(Math.round(Number(order.total) * percent) / 100)}</span>
+            </div>
+          ))}
+          <div className="pos-print-rule" />
+          <p className="pos-print-center">Este ticket no es un comprobante fiscal.</p>
+          <p className="pos-print-center">Gracias por su visita.</p>
+        </section>
+      )}
     </div>
   )
 }
