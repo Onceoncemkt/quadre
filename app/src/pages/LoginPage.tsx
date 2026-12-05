@@ -1,6 +1,7 @@
 import type { FormEvent } from 'react'
 import { useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom'
+import { getTerminalCode } from '../lib/posStaff'
 import { login, me } from '../lib/api'
 import { useAuth } from '../state/auth'
 import type { MeMembership } from '../state/auth'
@@ -14,6 +15,8 @@ export function LoginPage() {
   })
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  const [params] = useSearchParams()
+  const terminalCode = params.get('cuenta') ? null : getTerminalCode()
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -31,6 +34,9 @@ export function LoginPage() {
       setLoading(false)
     }
   }
+
+  // En un dispositivo donde se usa el enlace para meseros, la app abre directo en el PIN.
+  if (terminalCode) return <Navigate to={`/m/${terminalCode}`} replace />
 
   return (
     <main className="q-auth-page">
