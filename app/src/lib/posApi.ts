@@ -102,7 +102,33 @@ export type Ticket = {
   items: TicketItem[]
 }
 
+export type AdminProduct = { id: string; name: string; price: string; active: boolean; categoryId: string }
+export type AdminCategory = { id: string; name: string; active: boolean; products: AdminProduct[] }
+export type AdminStation = Station & { active: boolean; categories: Array<{ categoryId: string }> }
+export type AdminConfig = { businessId: string; stations: AdminStation[]; categories: AdminCategory[] }
+
 export const posApi = {
+  adminConfig: (token: string, locationId: string) =>
+    request<AdminConfig>(token, 'GET', `/locations/${locationId}/pos/config?all=true`),
+  createCategory: (token: string, businessId: string, name: string) =>
+    request<{ category: { id: string } }>(token, 'POST', `/businesses/${businessId}/menu/categories`, { name }),
+  patchCategory: (token: string, businessId: string, categoryId: string, payload: { name?: string; active?: boolean }) =>
+    request<{ category: { id: string } }>(token, 'PATCH', `/businesses/${businessId}/menu/categories/${categoryId}`, payload),
+  createProduct: (token: string, businessId: string, payload: { categoryId: string; name: string; price: number }) =>
+    request<{ product: { id: string } }>(token, 'POST', `/businesses/${businessId}/menu/products`, payload),
+  patchProduct: (
+    token: string,
+    businessId: string,
+    productId: string,
+    payload: { name?: string; price?: number; active?: boolean },
+  ) => request<{ product: { id: string } }>(token, 'PATCH', `/businesses/${businessId}/menu/products/${productId}`, payload),
+  createStation: (token: string, locationId: string, payload: { name: string; kind: 'PRODUCCION' | 'DESPACHO' }) =>
+    request<{ station: { id: string } }>(token, 'POST', `/locations/${locationId}/pos/stations`, payload),
+  patchStation: (
+    token: string,
+    stationId: string,
+    payload: { name?: string; warnAfterMin?: number; lateAfterMin?: number; active?: boolean; categoryIds?: string[] },
+  ) => request<{ station: { id: string } }>(token, 'PATCH', `/pos/stations/${stationId}`, payload),
   stations: (token: string, locationId: string) =>
     request<{ stations: Station[] }>(token, 'GET', `/locations/${locationId}/pos/config`),
   tickets: (token: string, stationId: string) =>

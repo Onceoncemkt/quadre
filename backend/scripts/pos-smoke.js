@@ -113,6 +113,23 @@ async function main() {
       why(config),
     );
 
+    const repriced = await call('PATCH', `/businesses/${business.id}/menu/products/${cerveza.json.product?.id}`, { price: 58 });
+    check('cambiar el precio de un producto', repriced.status === 200 && String(repriced.json.product?.price) === '58', why(repriced));
+    await call('PATCH', `/businesses/${business.id}/menu/products/${cerveza.json.product?.id}`, { price: 55 });
+    const retimed = await call('PATCH', `/pos/stations/${station.json.station?.id}`, { warnAfterMin: 8, lateAfterMin: 12 });
+    check('cambiar los tiempos de la estación', retimed.status === 200 && retimed.json.station?.lateAfterMin === 12, why(retimed));
+    const badTimes = await call('PATCH', `/pos/stations/${station.json.station?.id}`, { warnAfterMin: 20 });
+    check('rechazar aviso posterior al atraso', badTimes.status === 400, why(badTimes));
+    const hidden = await call('PATCH', `/businesses/${business.id}/menu/categories/${catBebidas.json.category?.id}`, { active: false });
+    const visible = await call('GET', `/locations/${location.id}/pos/config`);
+    const everything = await call('GET', `/locations/${location.id}/pos/config?all=true`);
+    check(
+      'una categoría desactivada sale del comandero pero sigue en configuración',
+      hidden.status === 200 && visible.json.categories?.length === 1 && everything.json.categories?.length === 2,
+      why(visible),
+    );
+    await call('PATCH', `/businesses/${business.id}/menu/categories/${catBebidas.json.category?.id}`, { active: true });
+
     console.log('\nOrden');
     const tableId = table.json.table?.id;
     const order = await call('POST', `/locations/${location.id}/pos/orders`, { tableId, guests: 2 });

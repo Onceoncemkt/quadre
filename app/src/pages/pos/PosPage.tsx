@@ -449,6 +449,11 @@ export function PosPage() {
             </Link>
           )}
           {canManage && !editMode && (
+            <Link to="/pos/config" className="pos-btn pos-btn-link">
+              Configuración
+            </Link>
+          )}
+          {canManage && !editMode && (
             <button type="button" className="pos-btn" onClick={() => { setEditMode(true); selectTable('') }}>
               Editar mapa
             </button>

@@ -576,3 +576,66 @@
   align-items: center;
   text-decoration: none;
 }
+
+/* ---------- Configuración ---------- */
+.pos-cfg-side {
+  flex: 0 1 300px;
+}
+
+.pos-cfg-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 55vh;
+  overflow-y: auto;
+}
+
+.pos-cfg-list .pos-tab {
+  text-align: left;
+}
+
+.pos-cfg-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pos-cfg-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.pos-cfg-row > input {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.is-off {
+  opacity: 0.55;
+}
+
+.pos-cfg-stations {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+
+.pos-cfg-card {
+  background: var(--pos-card);
+  border: 1px solid var(--pos-line);
+  border-radius: 16px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.pos-cfg-card h3 {
+  margin: 0;
+}

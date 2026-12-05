@@ -72,6 +72,27 @@ const modifierGroupSchema = z
       .min(1),
   })
   .refine((d) => (d.minSelect ?? 0) <= (d.maxSelect ?? 1), { message: 'minSelect no puede ser mayor que maxSelect' });
+const atLeastOne = { message: 'Debes enviar al menos un campo' };
+const categoryPatchSchema = z
+  .object({ name: z.string().trim().min(1).optional(), sortOrder: z.coerce.number().int().optional(), active: z.boolean().optional() })
+  .refine((data) => Object.keys(data).length > 0, atLeastOne);
+const productPatchSchema = z
+  .object({
+    name: z.string().trim().min(1).optional(),
+    price: z.coerce.number().min(0).optional(),
+    categoryId: id.optional(),
+    active: z.boolean().optional(),
+  })
+  .refine((data) => Object.keys(data).length > 0, atLeastOne);
+const stationPatchSchema = z
+  .object({
+    name: z.string().trim().min(1).optional(),
+    warnAfterMin: z.coerce.number().int().min(1).max(240).optional(),
+    lateAfterMin: z.coerce.number().int().min(1).max(240).optional(),
+    active: z.boolean().optional(),
+    categoryIds: z.array(id).optional(),
+  })
+  .refine((data) => Object.keys(data).length > 0, atLeastOne);
 const orderSchema = z.object({
   tableId: id.optional(),
   type: z.enum(['MESA', 'MOSTRADOR', 'PARA_LLEVAR', 'ENTREGA']).optional(),
@@ -208,6 +229,8 @@ posRouter.get(
   authMiddleware,
   handler(async (req, res) => {
     const { location } = await requireLocationAccess(req.userId, req.params.locationId);
+    // all=true incluye lo desactivado; lo usa la pantalla de configuración.
+    const onlyActive = req.query.all === 'true' ? {} : { active: true };
     const [areas, stations, categories, modifierGroups] = await Promise.all([
       prisma.posArea.findMany({
         where: { locationId: location.id, active: true },
@@ -215,16 +238,16 @@ posRouter.get(
         include: { tables: { where: { active: true }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] } },
       }),
       prisma.posStation.findMany({
-        where: { locationId: location.id, active: true },
+        where: { locationId: location.id, ...onlyActive },
         orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
         include: { categories: { select: { categoryId: true } } },
       }),
       prisma.menuCategory.findMany({
-        where: { businessId: location.businessId, active: true },
+        where: { businessId: location.businessId, ...onlyActive },
         orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
         include: {
           products: {
-            where: { active: true },
+            where: onlyActive,
             orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
             include: { modifierGroups: { select: { groupId: true }, orderBy: { sortOrder: 'asc' } } },
           },
@@ -235,7 +258,7 @@ posRouter.get(
         include: { options: { where: { active: true }, orderBy: { sortOrder: 'asc' } } },
       }),
     ]);
-    res.json({ ok: true, areas, stations, categories, modifierGroups });
+    res.json({ ok: true, businessId: location.businessId, areas, stations, categories, modifierGroups });
   }),
 );
 
@@ -386,6 +409,71 @@ posRouter.post(
       },
     });
     res.status(201).json({ ok: true, product });
+  }),
+);
+
+posRouter.patch(
+  '/businesses/:businessId/menu/categories/:categoryId',
+  authMiddleware,
+  handler(async (req, res) => {
+    const { businessId, categoryId } = req.params;
+    await requireBusinessAccess(req.userId, businessId, managerRoles);
+    const data = categoryPatchSchema.parse(req.body);
+    const current = await prisma.menuCategory.findFirst({ where: { id: categoryId, businessId } });
+    if (!current) throw new HttpError(404, 'Categoría no encontrada');
+    const category = await prisma.menuCategory.update({ where: { id: categoryId }, data });
+    res.json({ ok: true, category });
+  }),
+);
+
+posRouter.patch(
+  '/businesses/:businessId/menu/products/:productId',
+  authMiddleware,
+  handler(async (req, res) => {
+    const { businessId, productId } = req.params;
+    await requireBusinessAccess(req.userId, businessId, managerRoles);
+    const { price, ...data } = productPatchSchema.parse(req.body);
+    const current = await prisma.menuProduct.findFirst({ where: { id: productId, businessId } });
+    if (!current) throw new HttpError(404, 'Producto no encontrado');
+    if (data.categoryId) {
+      const category = await prisma.menuCategory.findFirst({ where: { id: data.categoryId, businessId } });
+      if (!category) throw new HttpError(400, 'La categoría no pertenece a este negocio');
+    }
+    const product = await prisma.menuProduct.update({
+      where: { id: productId },
+      data: { ...data, ...(price === undefined ? {} : { price: fromCents(toCents(price)) }) },
+    });
+    res.json({ ok: true, product });
+  }),
+);
+
+posRouter.patch(
+  '/pos/stations/:stationId',
+  authMiddleware,
+  handler(async (req, res) => {
+    const current = await prisma.posStation.findUnique({ where: { id: req.params.stationId } });
+    if (!current) throw new HttpError(404, 'Estación no encontrada');
+    const { location } = await requireLocationAccess(req.userId, current.locationId, managerRoles);
+    const { categoryIds, ...data } = stationPatchSchema.parse(req.body);
+    const warn = data.warnAfterMin ?? current.warnAfterMin;
+    const late = data.lateAfterMin ?? current.lateAfterMin;
+    if (warn >= late) throw new HttpError(400, 'El aviso debe ser antes que el atraso');
+    const operations = [prisma.posStation.update({ where: { id: current.id }, data })];
+    if (categoryIds) {
+      const ids = [...new Set(categoryIds)];
+      const found = await prisma.menuCategory.count({ where: { id: { in: ids }, businessId: location.businessId } });
+      if (found !== ids.length) throw new HttpError(400, 'Alguna categoría no pertenece a este negocio');
+      operations.push(
+        prisma.posStationCategory.deleteMany({ where: { stationId: current.id } }),
+        prisma.posStationCategory.createMany({ data: ids.map((categoryId) => ({ stationId: current.id, categoryId })) }),
+      );
+    }
+    await prisma.$transaction(operations);
+    const station = await prisma.posStation.findUnique({
+      where: { id: current.id },
+      include: { categories: { select: { categoryId: true } } },
+    });
+    res.json({ ok: true, station });
   }),
 );
 
