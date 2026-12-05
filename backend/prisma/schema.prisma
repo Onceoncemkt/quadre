@@ -154,6 +154,18 @@ model Location {
   // Código del enlace para meseros: con él se entra a la sala solo con PIN,
   // sin cuenta de Quadre. Se puede regenerar para invalidar el enlace anterior.
   posCode    String?  @unique
+  // Cómo se imprime la cuenta: papel, encabezado, pie y propinas sugeridas.
+  posPrint   Json?
+  // Equipo local: programa en la computadora del restaurante que imprime.
+  // Se guarda solo la huella de su llave, cuándo se conectó por última vez
+  // y qué impresoras dijo tener instaladas.
+  posAgentHash     String?   @unique
+  posAgentSeenAt   DateTime?
+  posAgentPrinters Json?
+  // Impresora donde sale la cuenta del cliente.
+  posBillPrinterId String?
+  posPrinters      PosPrinter[]
+  posPrintJobs     PosPrintJob[]
 
   business   Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
   memberships Membership[]
@@ -711,10 +723,55 @@ model PosStation {
   active     Boolean  @default(true)
 
   location   Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  // Impresora donde sale la comanda de esta estación (opcional).
+  printerId  String?
+  printer    PosPrinter? @relation(fields: [printerId], references: [id], onDelete: SetNull)
   categories PosStationCategory[]
   items      PosOrderItem[]
 
   @@unique([locationId, name])
+}
+
+// Impresora de tickets conectada a la computadora del restaurante.
+model PosPrinter {
+  id         String   @id @default(cuid())
+  locationId String
+  name       String   // "Cocina", "Barra"
+  systemName String   // nombre con el que Windows la conoce
+  paper      Int      @default(80) // 80 o 58 mm
+  accents    Boolean  @default(false) // imprimir acentos y ñ (no todas pueden)
+  createdAt  DateTime @default(now())
+
+  location   Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  stations   PosStation[]
+  jobs       PosPrintJob[]
+
+  @@unique([locationId, name])
+}
+
+// Un ticket en espera de que el equipo local lo imprima.
+model PosPrintJob {
+  id         String   @id @default(cuid())
+  locationId String
+  printerId  String
+  title      String   // "Comanda Mesa 4", "Cuenta Mesa 4", "Prueba"
+  data       String   // bytes del ticket en base64
+  status     PosPrintJobStatus @default(PENDIENTE)
+  error      String?
+  createdAt  DateTime @default(now())
+  printedAt  DateTime?
+
+  location   Location   @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  printer    PosPrinter @relation(fields: [printerId], references: [id], onDelete: Cascade)
+
+  @@index([locationId, status, createdAt])
+}
+
+enum PosPrintJobStatus {
+  PENDIENTE
+  IMPRESO
+  ERROR
+  VENCIDO
 }
 
 enum PosStationKind {

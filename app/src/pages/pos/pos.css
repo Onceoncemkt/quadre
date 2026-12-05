@@ -1410,3 +1410,51 @@ a.pos-link {
   padding: 10px 0;
   border-bottom: 1px solid var(--rule);
 }
+
+/* ---------- Configuración de impresión ---------- */
+.pos-cfg-print {
+  max-width: 640px;
+}
+
+.pos-form-label {
+  min-width: 56px;
+  font-weight: 600;
+}
+
+.pos-form-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-weight: 600;
+}
+
+.pos-form-stack textarea {
+  min-height: 84px;
+  padding: 10px 12px;
+  border: 1.5px solid var(--rule);
+  border-radius: 8px;
+  background: var(--sheet);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 400;
+  resize: vertical;
+}
+
+.pos-form-stack input {
+  font-weight: 400;
+}
+
+.pos-cfg-print {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 860px;
+}
+
+.pos-cfg-print label.pos-cfg-row select {
+  max-width: 100%;
+}
+
+.pos-mine-list strong.is-bad {
+  color: var(--red);
+}

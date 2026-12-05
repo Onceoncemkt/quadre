@@ -1,7 +1,7 @@
 // Cliente del punto de venta. Vive aparte de api.ts para no hacerlo crecer más.
 import { getPosStaff } from './posStaff'
 
-const API_URL = import.meta.env.VITE_API_URL || 'http://127.0.0.1:4000'
+export const API_URL = import.meta.env.VITE_API_URL || 'http://127.0.0.1:4000'
 
 async function request<T>(token: string, method: string, path: string, body?: unknown): Promise<T> {
   const staff = getPosStaff()
@@ -127,8 +127,16 @@ export type Ticket = {
 
 export type AdminProduct = { id: string; name: string; price: string; active: boolean; categoryId: string }
 export type AdminCategory = { id: string; name: string; active: boolean; products: AdminProduct[] }
-export type AdminStation = Station & { active: boolean; categories: Array<{ categoryId: string }> }
-export type AdminConfig = { businessId: string; stations: AdminStation[]; categories: AdminCategory[] }
+export type AdminStation = Station & { active: boolean; printerId: string | null; categories: Array<{ categoryId: string }> }
+export type PrintSettings = { paper: 80 | 58; textSize: 'NORMAL' | 'GRANDE'; title: string; header: string; footer: string; tips: number[] }
+export type Printer = { id: string; name: string; systemName: string; paper: 80 | 58; accents: boolean }
+export type Printing = {
+  agent: { linked: boolean; seenAt: string | null; online: boolean; printers: string[] }
+  printers: Printer[]
+  billPrinterId: string | null
+  recent: Array<{ id: string; title: string; status: 'PENDIENTE' | 'IMPRESO' | 'ERROR' | 'VENCIDO'; error: string | null; createdAt: string; printer: string }>
+}
+export type AdminConfig = { businessId: string; stations: AdminStation[]; categories: AdminCategory[]; print: PrintSettings }
 
 export type SalesDay = {
   date: string
@@ -244,7 +252,7 @@ export const posApi = {
   patchStation: (
     token: string,
     stationId: string,
-    payload: { name?: string; warnAfterMin?: number; lateAfterMin?: number; active?: boolean; categoryIds?: string[] },
+    payload: { name?: string; warnAfterMin?: number; lateAfterMin?: number; active?: boolean; categoryIds?: string[]; printerId?: string | null },
   ) => request<{ station: { id: string } }>(token, 'PATCH', `/pos/stations/${stationId}`, payload),
   stations: (token: string, locationId: string) =>
     request<{ stations: Station[] }>(token, 'GET', `/locations/${locationId}/pos/config`),
@@ -257,7 +265,20 @@ export const posApi = {
   floor: (token: string, locationId: string) =>
     request<{ areas: FloorArea[]; ordersWithoutTable: OrderSummary[] }>(token, 'GET', `/locations/${locationId}/pos/floor`),
   config: (token: string, locationId: string) =>
-    request<{ categories: MenuCategory[]; modifierGroups: ModifierGroup[] }>(token, 'GET', `/locations/${locationId}/pos/config`),
+    request<{ categories: MenuCategory[]; modifierGroups: ModifierGroup[]; print: PrintSettings; billPrinter: boolean }>(token, 'GET', `/locations/${locationId}/pos/config`),
+  printing: (token: string, locationId: string) => request<Printing>(token, 'GET', `/locations/${locationId}/pos/printing`),
+  newAgentKey: (token: string, locationId: string) => request<{ key: string }>(token, 'POST', `/locations/${locationId}/pos/agent-key`),
+  createPrinter: (token: string, locationId: string, payload: { name: string; systemName: string; paper: 80 | 58 }) =>
+    request<{ printer: Printer }>(token, 'POST', `/locations/${locationId}/pos/printers`, payload),
+  patchPrinter: (token: string, printerId: string, payload: Partial<Omit<Printer, 'id'>>) =>
+    request<{ printer: Printer }>(token, 'PATCH', `/pos/printers/${printerId}`, payload),
+  removePrinter: (token: string, printerId: string) => request<{ ok: true }>(token, 'DELETE', `/pos/printers/${printerId}`),
+  testPrinter: (token: string, printerId: string) => request<{ ok: true }>(token, 'POST', `/pos/printers/${printerId}/test`),
+  setBillPrinter: (token: string, locationId: string, printerId: string | null) =>
+    request<{ billPrinterId: string | null }>(token, 'PUT', `/locations/${locationId}/pos/bill-printer`, { printerId }),
+  printBill: (token: string, orderId: string) => request<{ printer: string }>(token, 'POST', `/pos/orders/${orderId}/print-bill`),
+  savePrint: (token: string, locationId: string, payload: PrintSettings) =>
+    request<{ print: PrintSettings }>(token, 'PUT', `/locations/${locationId}/pos/print`, payload),
   createArea: (token: string, locationId: string, name: string) =>
     request<{ area: { id: string } }>(token, 'POST', `/locations/${locationId}/pos/areas`, { name }),
   renameArea: (token: string, areaId: string, name: string) =>

@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { posApi } from '../../lib/posApi'
-import type { AdminCategory, AdminConfig, AdminProduct, AdminStation, StaffMember } from '../../lib/posApi'
+import type { AdminCategory, AdminConfig, AdminProduct, AdminStation, PrintSettings, StaffMember } from '../../lib/posApi'
+import { TicketFooter, TicketHeader, TicketStyle } from './ticket'
+import { PrintersPanel } from './PrintersPanel'
 import { getPosStaff } from '../../lib/posStaff'
 import { useAuth } from '../../state/auth'
 import './pos.css'
@@ -33,6 +35,9 @@ function ProductRow({ product, busy, onSave }: { product: AdminProduct; busy: bo
     </li>
   )
 }
+
+const parseTips = (text: string) =>
+  [...new Set(text.split(',').map((part) => Math.round(Number(part.trim()))).filter((value) => value >= 1 && value <= 50))].sort((a, b) => a - b).slice(0, 4)
 
 function StaffRow({ member, busy, onSave, onRemove }: { member: StaffMember; busy: boolean; onSave: (payload: { pin?: string | null; posManager?: boolean }, done: string) => void; onRemove: () => void }) {
   const [pin, setPin] = useState('')
@@ -164,7 +169,9 @@ export function ConfigPage() {
   const canManage = !staff && Boolean(location && managerRoles.includes(location.role))
 
   const [config, setConfig] = useState<AdminConfig | null>(null)
-  const [tab, setTab] = useState<'menu' | 'stations' | 'team'>('menu')
+  const [tab, setTab] = useState<'menu' | 'stations' | 'team' | 'print'>('menu')
+  const [print, setPrint] = useState<PrintSettings | null>(null)
+  const [tipsText, setTipsText] = useState('')
   const [team, setTeam] = useState<StaffMember[]>([])
   const [newMember, setNewMember] = useState({ name: '', pin: '', posManager: false })
   const [linkCode, setLinkCode] = useState<string | null>(null)
@@ -182,6 +189,8 @@ export function ConfigPage() {
     if (!token || !currentLocationId) return
     const data = await posApi.adminConfig(token, currentLocationId)
     setConfig(data)
+    setPrint(data.print)
+    setTipsText(data.print.tips.join(', '))
     setTeam((await posApi.staffList(token, data.businessId)).staff)
     setLinkCode((await posApi.terminalLink(token, currentLocationId)).code)
   }, [token, currentLocationId])
@@ -247,6 +256,7 @@ export function ConfigPage() {
           <button type="button" className={`pos-tab${tab === 'menu' ? ' is-active' : ''}`} onClick={() => setTab('menu')}>Menú</button>
           <button type="button" className={`pos-tab${tab === 'stations' ? ' is-active' : ''}`} onClick={() => setTab('stations')}>Estaciones</button>
           <button type="button" className={`pos-tab${tab === 'team' ? ' is-active' : ''}`} onClick={() => setTab('team')}>Equipo</button>
+          <button type="button" className={`pos-tab${tab === 'print' ? ' is-active' : ''}`} onClick={() => setTab('print')}>Impresión</button>
         </div>
         <div className="pos-top-actions">
           {locations.length > 1 && (
@@ -447,6 +457,62 @@ export function ConfigPage() {
         </section>
       )}
 
+      {tab === 'print' && print && (
+        <section className="pos-cfg-print">
+          <PrintersPanel token={token} location={location} stations={stations} onStationsChanged={load} />
+          <div className="pos-cfg-card">
+            <h3>Cómo se ve la cuenta</h3>
+            <p className="pos-hint">Aplica a todas las cuentas que se impriman en {location.name}.</p>
+            <div className="pos-inline-form">
+              <span className="pos-form-label">Papel</span>
+              {([80, 58] as const).map((paper) => (
+                <button key={paper} type="button" className={`pos-btn${print.paper === paper ? ' is-active' : ''}`} onClick={() => setPrint({ ...print, paper })}>
+                  {paper} mm{paper === 80 ? ' (grande)' : ' (chica)'}
+                </button>
+              ))}
+            </div>
+            <div className="pos-inline-form">
+              <span className="pos-form-label">Letra</span>
+              {(['NORMAL', 'GRANDE'] as const).map((textSize) => (
+                <button key={textSize} type="button" className={`pos-btn${print.textSize === textSize ? ' is-active' : ''}`} onClick={() => setPrint({ ...print, textSize })}>
+                  {textSize === 'NORMAL' ? 'Normal' : 'Grande'}
+                </button>
+              ))}
+            </div>
+            <label className="pos-form-stack">
+              Nombre que sale arriba
+              <input maxLength={60} placeholder={location.name} value={print.title} onChange={(event) => setPrint({ ...print, title: event.target.value })} />
+            </label>
+            <label className="pos-form-stack">
+              Encabezado, un renglón por línea
+              <textarea rows={3} maxLength={400} placeholder={'Dirección\nTeléfono\nRFC'} value={print.header} onChange={(event) => setPrint({ ...print, header: event.target.value })} />
+            </label>
+            <label className="pos-form-stack">
+              Propinas sugeridas en porcentaje, separadas por coma. Déjalo vacío para no sugerir.
+              <input inputMode="numeric" placeholder="10, 15, 20" value={tipsText} onChange={(event) => setTipsText(event.target.value.replace(/[^0-9, ]/g, ''))} />
+            </label>
+            <label className="pos-form-stack">
+              Mensaje al final, un renglón por línea
+              <textarea rows={3} maxLength={400} value={print.footer} onChange={(event) => setPrint({ ...print, footer: event.target.value })} />
+            </label>
+            <div className="pos-inline-form">
+              <button
+                type="button"
+                className="pos-btn pos-btn-primary"
+                disabled={busy}
+                onClick={() => save(() => posApi.savePrint(token, location.id, { ...print, tips: parseTips(tipsText) }), 'Impresión guardada')}
+              >
+                Guardar
+              </button>
+              <button type="button" className="pos-btn" onClick={() => window.print()}>Ver en el navegador</button>
+            </div>
+            <p className="pos-hint">
+              El papel y la letra de aquí son para imprimir desde el navegador. En las impresoras de arriba, el papel es el de cada una y el resto se toma de aquí.
+            </p>
+          </div>
+        </section>
+      )}
+
       {tab === 'stations' && (
         <div className="pos-cfg-stations">
           {stations.map((station) => (
@@ -481,6 +547,22 @@ export function ConfigPage() {
             <p className="pos-hint">Producción prepara platillos o bebidas. Despacho junta lo que ya está listo antes de salir.</p>
           </article>
         </div>
+      )}
+      {print && (
+        <section className="pos-print" aria-hidden="true">
+          <TicketStyle print={print} />
+          <TicketHeader print={print} place={location.name} />
+          <p className="pos-print-center">Cuenta de prueba</p>
+          <div className="pos-print-rule" />
+          <div className="pos-print-row"><span>Mesa 1</span><span>Folio 0</span></div>
+          <div className="pos-print-rule" />
+          <div className="pos-print-row"><span>2 Producto de ejemplo</span><span>$240.00</span></div>
+          <div className="pos-print-row"><span>1 Bebida de ejemplo</span><span>$45.00</span></div>
+          <div className="pos-print-rule" />
+          <div className="pos-print-row pos-print-total"><span>Total</span><span>$285.00</span></div>
+          <div className="pos-print-rule" />
+          <TicketFooter print={{ ...print, tips: parseTips(tipsText) }} total={285} />
+        </section>
       )}
     </div>
   )

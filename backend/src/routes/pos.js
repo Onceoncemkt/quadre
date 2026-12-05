@@ -11,6 +11,7 @@ const rateLimit = require('express-rate-limit');
 const { z } = require('zod');
 const { prisma } = require('../lib/prisma');
 const { verifyAuthToken } = require('../lib/auth');
+const { kitchenTicket, billTicket, testTicket } = require('../lib/escpos');
 
 const posRouter = Router();
 const managerRoles = ['OWNER', 'ADMIN', 'MANAGER'];
@@ -96,6 +97,7 @@ const stationPatchSchema = z
     lateAfterMin: z.coerce.number().int().min(1).max(240).optional(),
     active: z.boolean().optional(),
     categoryIds: z.array(id).optional(),
+    printerId: id.nullable().optional(),
   })
   .refine((data) => Object.keys(data).length > 0, atLeastOne);
 const orderSchema = z.object({
@@ -396,7 +398,42 @@ posRouter.get(
         include: { options: { where: { active: true }, orderBy: { sortOrder: 'asc' } } },
       }),
     ]);
-    res.json({ ok: true, businessId: location.businessId, areas, stations, categories, modifierGroups });
+    res.json({ ok: true, businessId: location.businessId, areas, stations, categories, modifierGroups, print: printSettings(location), billPrinter: Boolean(location.posBillPrinterId) });
+  }),
+);
+
+// Impresión de la cuenta. Lo que no se ha configurado toma estos valores.
+const printDefaults = {
+  paper: 80,
+  textSize: 'NORMAL',
+  title: '',
+  header: '',
+  footer: 'Este ticket no es un comprobante fiscal.\nGracias por su visita.',
+  tips: [10, 15, 20],
+};
+const printSchema = z.object({
+  paper: z.union([z.literal(80), z.literal(58)]),
+  textSize: z.enum(['NORMAL', 'GRANDE']),
+  title: z.string().trim().max(60),
+  header: z.string().max(400),
+  footer: z.string().max(400),
+  tips: z.array(z.number().int().min(1).max(50)).max(4),
+});
+function printSettings(location) {
+  const saved = location.posPrint && typeof location.posPrint === 'object' ? location.posPrint : {};
+  const parsed = printSchema.safeParse({ ...printDefaults, ...saved });
+  return parsed.success ? parsed.data : printDefaults;
+}
+
+posRouter.put(
+  '/locations/:locationId/pos/print',
+  posAuth,
+  handler(async (req, res) => {
+    const { location } = await requireLocationAccess(req.userId, req.params.locationId, managerRoles);
+    const data = printSchema.parse(req.body);
+    data.tips = [...new Set(data.tips)].sort((a, b) => a - b);
+    const updated = await prisma.location.update({ where: { id: location.id }, data: { posPrint: data } });
+    res.json({ ok: true, print: printSettings(updated) });
   }),
 );
 
@@ -634,6 +671,10 @@ posRouter.patch(
     const warn = data.warnAfterMin ?? current.warnAfterMin;
     const late = data.lateAfterMin ?? current.lateAfterMin;
     if (warn >= late) throw new HttpError(400, 'El aviso debe ser antes que el atraso');
+    if (data.printerId) {
+      const printer = await prisma.posPrinter.findFirst({ where: { id: data.printerId, locationId: current.locationId } });
+      if (!printer) throw new HttpError(400, 'Esa impresora no es de esta sucursal');
+    }
     const operations = [prisma.posStation.update({ where: { id: current.id }, data })];
     if (categoryIds) {
       const ids = [...new Set(categoryIds)];
@@ -832,6 +873,270 @@ posRouter.delete(
     await prisma.employee.update({
       where: { id: employeeId },
       data: { active: false, status: 'INACTIVO', posPinHash: null, posManager: false, fechaBaja: current.fechaBaja || new Date() },
+    });
+    res.json({ ok: true });
+  }),
+);
+
+// ---------- Equipo local e impresoras ----------
+
+const printerSchema = z.object({
+  name: z.string().trim().min(1).max(40),
+  systemName: z.string().trim().min(1).max(200),
+  paper: z.union([z.literal(80), z.literal(58)]),
+  accents: z.boolean().optional(),
+});
+const printerPatchSchema = printerSchema.partial().refine((data) => Object.keys(data).length > 0, atLeastOne);
+const hashKey = (key) => crypto.createHash('sha256').update(String(key)).digest('hex');
+// Un ticket que nadie imprimió en este tiempo ya no sirve: se descarta para que
+// al prender la computadora no salgan comandas viejas.
+const PRINT_JOB_TTL_MS = 15 * 60 * 1000;
+const AGENT_ONLINE_MS = 30 * 1000;
+
+const presentPrinter = (printer) => ({
+  id: printer.id,
+  name: printer.name,
+  systemName: printer.systemName,
+  paper: printer.paper,
+  accents: printer.accents,
+});
+
+async function queueJob(printer, title, data) {
+  return prisma.posPrintJob.create({ data: { locationId: printer.locationId, printerId: printer.id, title, data } });
+}
+
+async function queueKitchenTickets(order, itemIds, stations) {
+  const withPrinter = stations.filter((station) => station.printerId);
+  if (!withPrinter.length) return;
+  const printers = await prisma.posPrinter.findMany({ where: { id: { in: withPrinter.map((station) => station.printerId) } } });
+  const sent = order.items.filter((item) => itemIds.includes(item.id));
+  for (const station of withPrinter) {
+    const printer = printers.find((candidate) => candidate.id === station.printerId);
+    const items = sent.filter((item) => item.stationId === station.id);
+    if (!printer || !items.length) continue;
+    const table = order.table ? order.table.name : null;
+    await queueJob(
+      printer,
+      `Comanda ${table || `cuenta ${order.folio}`}`,
+      kitchenTicket(printer, {
+        station: station.name,
+        table,
+        folio: order.folio,
+        waiter: order.staff ? order.staff.name : order.openedBy ? order.openedBy.name : null,
+        items: items.map((item) => ({
+          quantity: item.quantity,
+          name: item.name,
+          notes: item.notes,
+          modifiers: item.modifiers.map((modifier) => modifier.name),
+        })),
+      }),
+    );
+  }
+}
+
+// Estado de la impresión para la pantalla de configuración.
+posRouter.get(
+  '/locations/:locationId/pos/printing',
+  posAuth,
+  handler(async (req, res) => {
+    const { location } = await requireLocationAccess(req.userId, req.params.locationId, managerRoles);
+    const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const [printers, recent] = await Promise.all([
+      prisma.posPrinter.findMany({ where: { locationId: location.id }, orderBy: { name: 'asc' } }),
+      prisma.posPrintJob.findMany({
+        where: { locationId: location.id, createdAt: { gte: since } },
+        orderBy: { createdAt: 'desc' },
+        take: 12,
+        select: { id: true, title: true, status: true, error: true, createdAt: true, printer: { select: { name: true } } },
+      }),
+    ]);
+    res.json({
+      ok: true,
+      agent: {
+        linked: Boolean(location.posAgentHash),
+        seenAt: location.posAgentSeenAt,
+        online: Boolean(location.posAgentSeenAt && Date.now() - location.posAgentSeenAt.getTime() < AGENT_ONLINE_MS),
+        printers: Array.isArray(location.posAgentPrinters) ? location.posAgentPrinters : [],
+      },
+      printers: printers.map(presentPrinter),
+      billPrinterId: location.posBillPrinterId,
+      recent: recent.map((job) => ({ id: job.id, title: job.title, status: job.status, error: job.error, createdAt: job.createdAt, printer: job.printer.name })),
+    });
+  }),
+);
+
+// Genera la llave del equipo local. Solo se muestra esta vez; la anterior deja de servir.
+posRouter.post(
+  '/locations/:locationId/pos/agent-key',
+  posAuth,
+  handler(async (req, res) => {
+    const { location } = await requireLocationAccess(req.userId, req.params.locationId, managerRoles);
+    const key = `qd_${crypto.randomBytes(24).toString('base64url')}`;
+    await prisma.location.update({
+      where: { id: location.id },
+      data: { posAgentHash: hashKey(key), posAgentSeenAt: null, posAgentPrinters: [] },
+    });
+    res.json({ ok: true, key });
+  }),
+);
+
+posRouter.post(
+  '/locations/:locationId/pos/printers',
+  posAuth,
+  handler(async (req, res) => {
+    const { location } = await requireLocationAccess(req.userId, req.params.locationId, managerRoles);
+    const data = printerSchema.parse(req.body);
+    const printer = await prisma.posPrinter.create({ data: { locationId: location.id, ...data } });
+    res.status(201).json({ ok: true, printer: presentPrinter(printer) });
+  }),
+);
+
+async function requirePrinter(req) {
+  const printer = await prisma.posPrinter.findUnique({ where: { id: req.params.printerId } });
+  if (!printer) throw new HttpError(404, 'Impresora no encontrada');
+  const { location } = await requireLocationAccess(req.userId, printer.locationId, managerRoles);
+  return { printer, location };
+}
+
+posRouter.patch(
+  '/pos/printers/:printerId',
+  posAuth,
+  handler(async (req, res) => {
+    const { printer } = await requirePrinter(req);
+    const data = printerPatchSchema.parse(req.body);
+    const updated = await prisma.posPrinter.update({ where: { id: printer.id }, data });
+    res.json({ ok: true, printer: presentPrinter(updated) });
+  }),
+);
+
+posRouter.delete(
+  '/pos/printers/:printerId',
+  posAuth,
+  handler(async (req, res) => {
+    const { printer, location } = await requirePrinter(req);
+    if (location.posBillPrinterId === printer.id) {
+      await prisma.location.update({ where: { id: location.id }, data: { posBillPrinterId: null } });
+    }
+    await prisma.posPrinter.delete({ where: { id: printer.id } });
+    res.json({ ok: true });
+  }),
+);
+
+posRouter.post(
+  '/pos/printers/:printerId/test',
+  posAuth,
+  handler(async (req, res) => {
+    const { printer, location } = await requirePrinter(req);
+    await queueJob(printer, 'Prueba', testTicket(printer, { place: location.name, name: printer.name }));
+    res.status(201).json({ ok: true });
+  }),
+);
+
+// Elige (o quita, con null) la impresora donde sale la cuenta del cliente.
+posRouter.put(
+  '/locations/:locationId/pos/bill-printer',
+  posAuth,
+  handler(async (req, res) => {
+    const { location } = await requireLocationAccess(req.userId, req.params.locationId, managerRoles);
+    const { printerId } = z.object({ printerId: id.nullable() }).parse(req.body);
+    if (printerId) {
+      const printer = await prisma.posPrinter.findFirst({ where: { id: printerId, locationId: location.id } });
+      if (!printer) throw new HttpError(400, 'Esa impresora no es de esta sucursal');
+    }
+    await prisma.location.update({ where: { id: location.id }, data: { posBillPrinterId: printerId } });
+    res.json({ ok: true, billPrinterId: printerId });
+  }),
+);
+
+// Manda la cuenta a la impresora de la sucursal. Sirve desde cualquier
+// dispositivo, también desde el celular de un mesero.
+posRouter.post(
+  '/pos/orders/:orderId/print-bill',
+  posAuth,
+  handler(async (req, res) => {
+    const { order, location } = await requireOrderAccess(req.userId, req.params.orderId);
+    await requireOwnOrder(req, order, location.businessId);
+    if (!location.posBillPrinterId) throw new HttpError(409, 'No hay impresora configurada para las cuentas');
+    const printer = await prisma.posPrinter.findUnique({ where: { id: location.posBillPrinterId } });
+    if (!printer) throw new HttpError(409, 'No hay impresora configurada para las cuentas');
+    const full = await prisma.posOrder.findUnique({ where: { id: order.id }, include: orderInclude });
+    const items = full.items.filter((item) => item.status !== 'CANCELADO');
+    if (items.some((item) => item.status === 'CAPTURADO')) throw new HttpError(409, 'Envía a cocina lo pendiente antes de imprimir la cuenta');
+    const discount = toCents(full.discount);
+    const total = full.status === 'PAGADA' ? toCents(full.total) : Math.max(0, orderSubtotalCents(items) - discount);
+    const table = full.table ? full.table.name : null;
+    await queueJob(
+      printer,
+      `Cuenta ${table || full.folio}`,
+      billTicket(printer, {
+        place: location.name,
+        settings: printSettings(location),
+        table,
+        folio: full.folio,
+        guests: full.guests,
+        waiter: full.staff ? full.staff.name : full.openedBy ? full.openedBy.name : null,
+        items: items.map((item) => ({
+          quantity: item.quantity,
+          name: item.name,
+          amount: fromCents((toCents(item.unitPrice) + item.modifiers.reduce((sum, modifier) => sum + toCents(modifier.priceDelta), 0)) * item.quantity),
+          modifiers: item.modifiers.map((modifier) => modifier.name),
+        })),
+        discount: fromCents(discount),
+        total: fromCents(total),
+      }),
+    );
+    res.status(201).json({ ok: true, printer: printer.name });
+  }),
+);
+
+// --- Lo que llama el programa de la computadora del restaurante ---
+
+const agentLimiter = rateLimit({ windowMs: 60 * 1000, limit: 120, standardHeaders: true, legacyHeaders: false });
+
+async function agentLocation(req) {
+  const key = req.headers['x-agent-key'];
+  if (!key || typeof key !== 'string') throw new HttpError(401, 'Falta la llave del equipo');
+  const location = await prisma.location.findUnique({ where: { posAgentHash: hashKey(key) } });
+  if (!location) throw new HttpError(401, 'La llave del equipo no es válida. Genera una nueva en Configuración.');
+  return location;
+}
+
+// El equipo avisa que está vivo, dice qué impresoras tiene y recoge lo pendiente.
+posRouter.post(
+  '/pos/agent/poll',
+  agentLimiter,
+  handler(async (req, res) => {
+    const location = await agentLocation(req);
+    const body = z.object({ printers: z.array(z.string().max(200)).max(40).optional() }).parse(req.body || {});
+    await prisma.location.update({
+      where: { id: location.id },
+      data: { posAgentSeenAt: new Date(), ...(body.printers ? { posAgentPrinters: body.printers } : {}) },
+    });
+    await prisma.posPrintJob.updateMany({
+      where: { locationId: location.id, status: 'PENDIENTE', createdAt: { lt: new Date(Date.now() - PRINT_JOB_TTL_MS) } },
+      data: { status: 'VENCIDO' },
+    });
+    const jobs = await prisma.posPrintJob.findMany({
+      where: { locationId: location.id, status: 'PENDIENTE' },
+      orderBy: { createdAt: 'asc' },
+      take: 10,
+      include: { printer: { select: { systemName: true } } },
+    });
+    res.json({ ok: true, jobs: jobs.map((job) => ({ id: job.id, printer: job.printer.systemName, title: job.title, data: job.data })) });
+  }),
+);
+
+posRouter.post(
+  '/pos/agent/jobs/:jobId',
+  agentLimiter,
+  handler(async (req, res) => {
+    const location = await agentLocation(req);
+    const body = z.object({ ok: z.boolean(), error: z.string().max(300).optional() }).parse(req.body);
+    const job = await prisma.posPrintJob.findFirst({ where: { id: req.params.jobId, locationId: location.id } });
+    if (!job) throw new HttpError(404, 'Ticket no encontrado');
+    await prisma.posPrintJob.update({
+      where: { id: job.id },
+      data: body.ok ? { status: 'IMPRESO', printedAt: new Date(), error: null } : { status: 'ERROR', error: body.error || 'No se pudo imprimir' },
     });
     res.json({ ok: true });
   }),
@@ -1038,6 +1343,13 @@ posRouter.post(
       }),
     );
     const updated = await prisma.posOrder.findUnique({ where: { id: order.id }, include: orderInclude });
+    // Si la estación tiene impresora, su comanda queda en espera del equipo local.
+    // Que falle la impresión nunca debe impedir que la orden llegue al monitor.
+    try {
+      await queueKitchenTickets(updated, pending.map((item) => item.id), stations);
+    } catch (error) {
+      console.error('No se pudo encolar la comanda', error);
+    }
     // withoutStation: productos cuya categoría no tiene estación; no aparecen en ningún monitor.
     res.json({ ok: true, order: presentOrder(updated), sent: pending.length, withoutStation });
   }),

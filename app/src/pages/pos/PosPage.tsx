@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { posApi } from '../../lib/posApi'
-import type { MySales } from '../../lib/posApi'
+import type { MySales, PrintSettings } from '../../lib/posApi'
+import { TicketFooter, TicketHeader, TicketStyle } from './ticket'
 import type {
   FloorArea,
   FloorTable,
@@ -167,6 +168,8 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
     setError(message)
   }, [onSessionLock])
   const [mine, setMine] = useState<MySales | null>(null)
+  const [billPrinter, setBillPrinter] = useState(false)
+  const [print, setPrint] = useState<PrintSettings>({ paper: 80, textSize: 'NORMAL', title: '', header: '', footer: '', tips: [10, 15, 20] })
   function openMine() {
     if (!token || !location) return
     posApi.mySales(token, location.id).then(setMine).catch(fail)
@@ -251,6 +254,8 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
         setAreas(floor.areas)
         setCategories(config.categories)
         setModifierGroups(config.modifierGroups)
+        setPrint(config.print)
+        setBillPrinter(config.billPrinter)
         setLoaded(true)
       })
       .catch((caught) => {
@@ -545,6 +550,13 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
         const data = await posApi.requestBill(token, order.id)
         setOrder(data.order)
         await loadFloor()
+      }
+      // Con impresora configurada, la cuenta sale en el restaurante sin importar
+      // desde qué dispositivo se pida. Sin ella, se abre la impresión del navegador.
+      if (billPrinter) {
+        const sent = await posApi.printBill(token, order.id)
+        setNotice(`Cuenta enviada a la impresora ${sent.printer}`)
+        return
       }
       // Da tiempo a que la pantalla pinte el ticket antes de abrir la impresión.
       window.setTimeout(() => window.print(), 150)
@@ -1308,7 +1320,8 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
 
       {order && selectedTable && (
         <section className="pos-print" aria-hidden="true">
-          <h1>{location.name}</h1>
+          <TicketStyle print={print} />
+          <TicketHeader print={print} place={location.name} />
           <p className="pos-print-center">Cuenta</p>
           <div className="pos-print-rule" />
           <div className="pos-print-row"><span>{selectedTable.name}</span><span>Folio {order.folio}</span></div>
@@ -1330,16 +1343,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
           <div className="pos-print-rule" />
           <div className="pos-print-row pos-print-total"><span>Total</span><span>{fmt(order.total)}</span></div>
           <div className="pos-print-rule" />
-          <p>Propina sugerida</p>
-          {[10, 15, 20].map((percent) => (
-            <div key={percent} className="pos-print-row">
-              <span>{percent}%</span>
-              <span>{fmt(Math.round(Number(order.total) * percent) / 100)}</span>
-            </div>
-          ))}
-          <div className="pos-print-rule" />
-          <p className="pos-print-center">Este ticket no es un comprobante fiscal.</p>
-          <p className="pos-print-center">Gracias por su visita.</p>
+          <TicketFooter print={print} total={Number(order.total)} />
         </section>
       )}
     </div>

@@ -115,6 +115,49 @@ async function main() {
     });
     check('crear estación de cocina', station.status === 201, why(station));
 
+    console.log('\nEquipo local e impresoras');
+    const agent = async (path, body, key) => {
+      const res = await fetch(base + path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Agent-Key': key }, body: JSON.stringify(body || {}) });
+      return { status: res.status, json: await res.json().catch(() => ({})) };
+    };
+    const ticketText = (job) => Buffer.from(job?.data || '', 'base64').toString('latin1');
+    const agentKey = (await call('POST', `/locations/${location.id}/pos/agent-key`)).json.key;
+    const badPoll = await agent('/pos/agent/poll', {}, 'qd_inventada');
+    const firstPoll = await agent('/pos/agent/poll', { printers: ['POS-80', 'POS-58'] }, agentKey);
+    const printing = await call('GET', `/locations/${location.id}/pos/printing`);
+    check(
+      'el equipo local se conecta con su llave y reporta sus impresoras',
+      badPoll.status === 401 && firstPoll.status === 200 && firstPoll.json.jobs?.length === 0 && printing.json.agent?.online === true && printing.json.agent?.printers?.length === 2,
+      why(firstPoll),
+    );
+    const kitchenPrinter = await call('POST', `/locations/${location.id}/pos/printers`, { name: 'Cocina', systemName: 'POS-58', paper: 58 });
+    const barPrinter = await call('POST', `/locations/${location.id}/pos/printers`, { name: 'Barra', systemName: 'POS-80', paper: 80 });
+    const assign = await call('PATCH', `/pos/stations/${station.json.station?.id}`, { printerId: kitchenPrinter.json.printer?.id });
+    const billTo = await call('PUT', `/locations/${location.id}/pos/bill-printer`, { printerId: barPrinter.json.printer?.id });
+    check('dar de alta impresoras y asignarlas a cocina y a la cuenta', kitchenPrinter.status === 201 && barPrinter.status === 201 && assign.status === 200 && billTo.status === 200, why(assign));
+    await call('POST', `/pos/printers/${kitchenPrinter.json.printer?.id}/test`);
+    const testPoll = await agent('/pos/agent/poll', {}, agentKey);
+    const testJob = testPoll.json.jobs?.[0];
+    const testDone = await agent(`/pos/agent/jobs/${testJob?.id}`, { ok: true }, agentKey);
+    const afterTest = await agent('/pos/agent/poll', {}, agentKey);
+    check(
+      'la prueba de impresión llega al equipo una sola vez',
+      testPoll.json.jobs?.length === 1 && testJob.printer === 'POS-58' && ticketText(testJob).startsWith('\x1b@') && testDone.status === 200 && afterTest.json.jobs?.length === 0,
+      why(testPoll),
+    );
+
+    const printBefore = await call('GET', `/locations/${location.id}/pos/config`);
+    const printSaved = await call('PUT', `/locations/${location.id}/pos/print`, {
+      paper: 58, textSize: 'GRANDE', title: 'Mi fonda', header: 'Calle 1\nTel 555', footer: 'Gracias', tips: [15, 10, 15],
+    });
+    const printAfter = await call('GET', `/locations/${location.id}/pos/config`);
+    const printBad = await call('PUT', `/locations/${location.id}/pos/print`, { paper: 70, textSize: 'NORMAL', title: '', header: '', footer: '', tips: [] });
+    check(
+      'guardar cómo se imprime la cuenta',
+      printBefore.json.print?.paper === 80 && printSaved.status === 200 && printAfter.json.print?.paper === 58 &&
+        printAfter.json.print?.title === 'Mi fonda' && JSON.stringify(printAfter.json.print?.tips) === '[10,15]' && printBad.status === 400,
+      why(printSaved),
+    );
     const config = await call('GET', `/locations/${location.id}/pos/config`);
     check(
       'leer configuración completa',
@@ -204,6 +247,16 @@ async function main() {
       'enviar a producción y avisar del producto sin estación',
       sent.status === 200 && sent.json.sent === 2 && (sent.json.withoutStation || []).join() === 'Cerveza clara',
       why(sent),
+    );
+    const comandaPoll = await agent('/pos/agent/poll', {}, agentKey);
+    const comanda = comandaPoll.json.jobs?.[0];
+    const comandaFail = await agent(`/pos/agent/jobs/${comanda?.id}`, { ok: false, error: 'Sin papel' }, agentKey);
+    const afterFail = await call('GET', `/locations/${location.id}/pos/printing`);
+    check(
+      'la comanda sale en la impresora de cocina solo con lo de cocina',
+      comandaPoll.json.jobs?.length === 1 && comanda.printer === 'POS-58' && ticketText(comanda).includes('Alitas BBQ') && !ticketText(comanda).includes('Cerveza') &&
+        comandaFail.status === 200 && afterFail.json.recent?.[0]?.status === 'ERROR' && afterFail.json.recent?.[0]?.error === 'Sin papel',
+      why(comandaPoll),
     );
 
     const stationId = station.json.station?.id;
@@ -310,6 +363,15 @@ async function main() {
     const floorTable = floor.json.areas?.[0]?.tables?.[0];
     check('la mesa aparece ocupada con su total', floorTable?.order?.total === '463.00', why(floor));
 
+    const billPrint = await call('POST', `/pos/orders/${orderId}/print-bill`);
+    const billPoll = await agent('/pos/agent/poll', {}, agentKey);
+    const billJob = (billPoll.json.jobs || []).find((job) => job.title.startsWith('Cuenta'));
+    await agent(`/pos/agent/jobs/${billJob?.id}`, { ok: true }, agentKey);
+    check(
+      'imprimir la cuenta en la impresora de barra con su total',
+      billPrint.status === 201 && billJob?.printer === 'POS-80' && ticketText(billJob).includes('Total') && ticketText(billJob).includes('$463.00'),
+      why(billPrint),
+    );
     const wrong = await call('POST', `/pos/orders/${orderId}/pay`, { payments: [{ method: 'EFECTIVO', amount: 400 }] });
     check('rechazar pago que no suma el total', wrong.status === 400, why(wrong));
 
