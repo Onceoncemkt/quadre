@@ -14,6 +14,7 @@ const { payablesRouter } = require('./routes/payables');
 const { moneyAccountsRouter } = require('./routes/moneyAccounts');
 const { employeesRouter } = require('./routes/employees');
 const { payrollRouter } = require('./routes/payroll');
+const { posRouter } = require('./routes/pos');
 
 const app = express();
 
@@ -58,6 +59,7 @@ app.use(payablesRouter);
 app.use(moneyAccountsRouter);
 app.use(employeesRouter);
 app.use(payrollRouter);
+app.use(posRouter);
 
 app.use((err, _req, res, _next) => {
   if (err && err.message === 'CORS origin no permitido') {

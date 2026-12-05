@@ -1,0 +1,726 @@
+// ============================================================
+// PUNTO DE VENTA — FASE 1
+// Configuración (sala, estaciones, menú), órdenes, monitores de
+// producción y cobro. Los montos se calculan en centavos enteros.
+// ============================================================
+const { Router } = require('express');
+const { z } = require('zod');
+const { prisma } = require('../lib/prisma');
+const { authMiddleware } = require('../middleware/auth');
+
+const posRouter = Router();
+const managerRoles = ['OWNER', 'ADMIN', 'MANAGER'];
+const openOrderStatuses = ['ABIERTA', 'PIDIO_CUENTA'];
+const id = z.string().trim().min(1);
+
+const areaSchema = z.object({ name: z.string().trim().min(1), sortOrder: z.coerce.number().int().optional() });
+const tableSchema = z.object({
+  name: z.string().trim().min(1),
+  seats: z.coerce.number().int().min(1).max(99).optional(),
+  sortOrder: z.coerce.number().int().optional(),
+});
+const stationSchema = z
+  .object({
+    name: z.string().trim().min(1),
+    kind: z.enum(['PRODUCCION', 'DESPACHO']).optional(),
+    warnAfterMin: z.coerce.number().int().min(1).max(240).optional(),
+    lateAfterMin: z.coerce.number().int().min(1).max(240).optional(),
+    sortOrder: z.coerce.number().int().optional(),
+    categoryIds: z.array(id).optional(),
+  })
+  .refine((d) => (d.warnAfterMin ?? 10) < (d.lateAfterMin ?? 15), {
+    message: 'warnAfterMin debe ser menor que lateAfterMin',
+  });
+const categorySchema = z.object({ name: z.string().trim().min(1), sortOrder: z.coerce.number().int().optional() });
+const productSchema = z.object({
+  categoryId: id,
+  name: z.string().trim().min(1),
+  price: z.coerce.number().min(0),
+  sku: z.string().trim().min(1).optional(),
+  sortOrder: z.coerce.number().int().optional(),
+  modifierGroupIds: z.array(id).optional(),
+});
+const modifierGroupSchema = z
+  .object({
+    name: z.string().trim().min(1),
+    minSelect: z.coerce.number().int().min(0).optional(),
+    maxSelect: z.coerce.number().int().min(1).optional(),
+    options: z
+      .array(z.object({ name: z.string().trim().min(1), priceDelta: z.coerce.number().optional() }))
+      .min(1),
+  })
+  .refine((d) => (d.minSelect ?? 0) <= (d.maxSelect ?? 1), { message: 'minSelect no puede ser mayor que maxSelect' });
+const orderSchema = z.object({
+  tableId: id.optional(),
+  type: z.enum(['MESA', 'MOSTRADOR', 'PARA_LLEVAR', 'ENTREGA']).optional(),
+  channel: z.enum(['PISO', 'RAPPI', 'UBER_EATS', 'DIDI_FOOD', 'EVENTO', 'OTRO']).optional(),
+  guests: z.coerce.number().int().min(1).max(99).optional(),
+  customerName: z.string().trim().min(1).optional(),
+  externalRef: z.string().trim().min(1).optional(),
+  notes: z.string().trim().min(1).optional(),
+});
+const addItemsSchema = z.object({
+  items: z
+    .array(
+      z.object({
+        productId: id,
+        quantity: z.coerce.number().int().min(1).max(99).optional(),
+        course: z.coerce.number().int().min(1).max(9).optional(),
+        notes: z.string().trim().min(1).optional(),
+        modifierOptionIds: z.array(id).optional(),
+      }),
+    )
+    .min(1),
+});
+const cancelSchema = z.object({ reason: z.string().trim().min(1) });
+const paySchema = z.object({
+  discount: z.coerce.number().min(0).optional(),
+  payments: z
+    .array(
+      z.object({
+        method: z.enum(['EFECTIVO', 'TARJETA', 'TRANSFERENCIA', 'APP', 'OTRO']),
+        amount: z.coerce.number().positive(),
+        tip: z.coerce.number().min(0).optional(),
+        moneyAccountId: id.optional(),
+        reference: z.string().trim().min(1).optional(),
+      }),
+    )
+    .min(1),
+});
+
+const toCents = (value) => Math.round(Number(value || 0) * 100);
+const fromCents = (cents) => (cents / 100).toFixed(2);
+
+class HttpError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+// Envuelve un handler: valida errores de negocio y de zod con el formato del proyecto.
+function handler(fn) {
+  return async (req, res, next) => {
+    try {
+      await fn(req, res);
+    } catch (error) {
+      if (error instanceof HttpError) {
+        res.status(error.status).json({ ok: false, error: error.message });
+        return;
+      }
+      if (error instanceof z.ZodError) {
+        res.status(400).json({ ok: false, error: 'Datos inválidos', details: error.flatten() });
+        return;
+      }
+      if (error && error.code === 'P2025') {
+        res.status(409).json({ ok: false, error: 'El registro cambió o ya no está disponible; vuelve a cargar' });
+        return;
+      }
+      if (error && error.code === 'P2002') {
+        res.status(409).json({ ok: false, error: 'Ya existe un registro con ese nombre' });
+        return;
+      }
+      next(error);
+    }
+  };
+}
+
+async function requireBusinessAccess(userId, businessId, roles = []) {
+  const membership = await prisma.membership.findUnique({
+    where: { userId_businessId: { userId, businessId } },
+  });
+  if (!membership || (roles.length && !roles.includes(membership.role))) {
+    throw new HttpError(403, 'No autorizado para esta acción');
+  }
+  return membership;
+}
+
+// Valida que el usuario pertenezca al negocio de la sucursal y, si su
+// membresía está limitada a una sucursal, que sea esta.
+async function requireLocationAccess(userId, locationId, roles = []) {
+  const location = await prisma.location.findUnique({ where: { id: locationId } });
+  if (!location) throw new HttpError(404, 'Sucursal no encontrada');
+  const membership = await requireBusinessAccess(userId, location.businessId, roles);
+  if (membership.locationId && membership.locationId !== locationId) {
+    throw new HttpError(403, 'No autorizado para esta sucursal');
+  }
+  return { location, membership };
+}
+
+async function requireOrderAccess(userId, orderId, roles = []) {
+  const order = await prisma.posOrder.findUnique({ where: { id: orderId } });
+  if (!order) throw new HttpError(404, 'Orden no encontrada');
+  const access = await requireLocationAccess(userId, order.locationId, roles);
+  return { order, ...access };
+}
+
+function lineCents(item) {
+  const modifiers = (item.modifiers || []).reduce((sum, m) => sum + toCents(m.priceDelta), 0);
+  return (toCents(item.unitPrice) + modifiers) * item.quantity;
+}
+
+function orderSubtotalCents(items) {
+  return items.filter((item) => item.status !== 'CANCELADO').reduce((sum, item) => sum + lineCents(item), 0);
+}
+
+const orderInclude = {
+  table: { select: { id: true, name: true, area: { select: { id: true, name: true } } } },
+  items: { include: { modifiers: true }, orderBy: { createdAt: 'asc' } },
+  payments: true,
+};
+
+function presentOrder(order) {
+  const subtotal = orderSubtotalCents(order.items);
+  const discount = toCents(order.discount);
+  return {
+    ...order,
+    subtotal: fromCents(subtotal),
+    total: fromCents(Math.max(0, subtotal - discount)),
+  };
+}
+
+// ---------- Configuración ----------
+
+posRouter.get(
+  '/locations/:locationId/pos/config',
+  authMiddleware,
+  handler(async (req, res) => {
+    const { location } = await requireLocationAccess(req.userId, req.params.locationId);
+    const [areas, stations, categories, modifierGroups] = await Promise.all([
+      prisma.posArea.findMany({
+        where: { locationId: location.id, active: true },
+        orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
+        include: { tables: { where: { active: true }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] } },
+      }),
+      prisma.posStation.findMany({
+        where: { locationId: location.id, active: true },
+        orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
+        include: { categories: { select: { categoryId: true } } },
+      }),
+      prisma.menuCategory.findMany({
+        where: { businessId: location.businessId, active: true },
+        orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
+        include: {
+          products: {
+            where: { active: true },
+            orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
+            include: { modifierGroups: { select: { groupId: true }, orderBy: { sortOrder: 'asc' } } },
+          },
+        },
+      }),
+      prisma.modifierGroup.findMany({
+        where: { businessId: location.businessId, active: true },
+        include: { options: { where: { active: true }, orderBy: { sortOrder: 'asc' } } },
+      }),
+    ]);
+    res.json({ ok: true, areas, stations, categories, modifierGroups });
+  }),
+);
+
+posRouter.post(
+  '/locations/:locationId/pos/areas',
+  authMiddleware,
+  handler(async (req, res) => {
+    const { location } = await requireLocationAccess(req.userId, req.params.locationId, managerRoles);
+    const data = areaSchema.parse(req.body);
+    const area = await prisma.posArea.create({ data: { ...data, locationId: location.id } });
+    res.status(201).json({ ok: true, area });
+  }),
+);
+
+posRouter.post(
+  '/pos/areas/:areaId/tables',
+  authMiddleware,
+  handler(async (req, res) => {
+    const area = await prisma.posArea.findUnique({ where: { id: req.params.areaId } });
+    if (!area) throw new HttpError(404, 'Área no encontrada');
+    await requireLocationAccess(req.userId, area.locationId, managerRoles);
+    const data = tableSchema.parse(req.body);
+    const table = await prisma.posTable.create({ data: { ...data, areaId: area.id } });
+    res.status(201).json({ ok: true, table });
+  }),
+);
+
+posRouter.post(
+  '/locations/:locationId/pos/stations',
+  authMiddleware,
+  handler(async (req, res) => {
+    const { location } = await requireLocationAccess(req.userId, req.params.locationId, managerRoles);
+    const { categoryIds = [], ...data } = stationSchema.parse(req.body);
+    if (categoryIds.length) {
+      const found = await prisma.menuCategory.count({
+        where: { id: { in: categoryIds }, businessId: location.businessId },
+      });
+      if (found !== new Set(categoryIds).size) throw new HttpError(400, 'Alguna categoría no pertenece a este negocio');
+    }
+    const station = await prisma.posStation.create({
+      data: {
+        ...data,
+        locationId: location.id,
+        categories: { create: [...new Set(categoryIds)].map((categoryId) => ({ categoryId })) },
+      },
+      include: { categories: { select: { categoryId: true } } },
+    });
+    res.status(201).json({ ok: true, station });
+  }),
+);
+
+posRouter.post(
+  '/businesses/:businessId/menu/categories',
+  authMiddleware,
+  handler(async (req, res) => {
+    await requireBusinessAccess(req.userId, req.params.businessId, managerRoles);
+    const data = categorySchema.parse(req.body);
+    const category = await prisma.menuCategory.create({ data: { ...data, businessId: req.params.businessId } });
+    res.status(201).json({ ok: true, category });
+  }),
+);
+
+posRouter.post(
+  '/businesses/:businessId/menu/modifier-groups',
+  authMiddleware,
+  handler(async (req, res) => {
+    await requireBusinessAccess(req.userId, req.params.businessId, managerRoles);
+    const { options, ...data } = modifierGroupSchema.parse(req.body);
+    const group = await prisma.modifierGroup.create({
+      data: {
+        ...data,
+        businessId: req.params.businessId,
+        options: {
+          create: options.map((option, index) => ({
+            name: option.name,
+            priceDelta: fromCents(toCents(option.priceDelta)),
+            sortOrder: index,
+          })),
+        },
+      },
+      include: { options: true },
+    });
+    res.status(201).json({ ok: true, group });
+  }),
+);
+
+posRouter.post(
+  '/businesses/:businessId/menu/products',
+  authMiddleware,
+  handler(async (req, res) => {
+    const { businessId } = req.params;
+    await requireBusinessAccess(req.userId, businessId, managerRoles);
+    const { modifierGroupIds = [], price, ...data } = productSchema.parse(req.body);
+    const category = await prisma.menuCategory.findFirst({ where: { id: data.categoryId, businessId } });
+    if (!category) throw new HttpError(400, 'La categoría no pertenece a este negocio');
+    const groupIds = [...new Set(modifierGroupIds)];
+    if (groupIds.length) {
+      const found = await prisma.modifierGroup.count({ where: { id: { in: groupIds }, businessId } });
+      if (found !== groupIds.length) throw new HttpError(400, 'Algún grupo de modificadores no pertenece a este negocio');
+    }
+    const product = await prisma.menuProduct.create({
+      data: {
+        ...data,
+        businessId,
+        price: fromCents(toCents(price)),
+        modifierGroups: { create: groupIds.map((groupId, index) => ({ groupId, sortOrder: index })) },
+      },
+    });
+    res.status(201).json({ ok: true, product });
+  }),
+);
+
+// ---------- Sala ----------
+
+posRouter.get(
+  '/locations/:locationId/pos/floor',
+  authMiddleware,
+  handler(async (req, res) => {
+    const { location } = await requireLocationAccess(req.userId, req.params.locationId);
+    const [areas, orders] = await Promise.all([
+      prisma.posArea.findMany({
+        where: { locationId: location.id, active: true },
+        orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
+        include: { tables: { where: { active: true }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] } },
+      }),
+      prisma.posOrder.findMany({
+        where: { locationId: location.id, status: { in: openOrderStatuses } },
+        include: { items: { include: { modifiers: true } } },
+        orderBy: { openedAt: 'asc' },
+      }),
+    ]);
+    const summaries = orders.map((order) => ({
+      id: order.id,
+      folio: order.folio,
+      tableId: order.tableId,
+      type: order.type,
+      channel: order.channel,
+      status: order.status,
+      guests: order.guests,
+      customerName: order.customerName,
+      openedAt: order.openedAt,
+      total: fromCents(Math.max(0, orderSubtotalCents(order.items) - toCents(order.discount))),
+      pendingInKitchen: order.items.filter((item) => item.status === 'ENVIADO').length,
+    }));
+    const byTable = new Map(summaries.filter((s) => s.tableId).map((s) => [s.tableId, s]));
+    res.json({
+      ok: true,
+      areas: areas.map((area) => ({
+        ...area,
+        tables: area.tables.map((table) => ({ ...table, order: byTable.get(table.id) || null })),
+      })),
+      ordersWithoutTable: summaries.filter((s) => !s.tableId),
+    });
+  }),
+);
+
+// ---------- Órdenes ----------
+
+posRouter.post(
+  '/locations/:locationId/pos/orders',
+  authMiddleware,
+  handler(async (req, res) => {
+    const { location } = await requireLocationAccess(req.userId, req.params.locationId);
+    const data = orderSchema.parse(req.body);
+    const type = data.type || (data.tableId ? 'MESA' : 'MOSTRADOR');
+    if (type === 'MESA' && !data.tableId) throw new HttpError(400, 'Una orden de mesa necesita tableId');
+
+    if (data.tableId) {
+      const table = await prisma.posTable.findFirst({
+        where: { id: data.tableId, active: true, area: { locationId: location.id } },
+      });
+      if (!table) throw new HttpError(400, 'La mesa no pertenece a esta sucursal');
+      const busy = await prisma.posOrder.findFirst({
+        where: { tableId: table.id, status: { in: openOrderStatuses } },
+        select: { id: true },
+      });
+      if (busy) throw new HttpError(409, 'La mesa ya tiene una orden abierta');
+    }
+
+    // Folio consecutivo por sucursal. Si dos órdenes chocan, se reintenta.
+    let order = null;
+    for (let attempt = 0; attempt < 3 && !order; attempt += 1) {
+      const last = await prisma.posOrder.aggregate({ where: { locationId: location.id }, _max: { folio: true } });
+      try {
+        order = await prisma.posOrder.create({
+          data: {
+            ...data,
+            type,
+            locationId: location.id,
+            folio: (last._max.folio || 0) + 1,
+            openedById: req.userId,
+          },
+          include: orderInclude,
+        });
+      } catch (error) {
+        if (!error || error.code !== 'P2002' || attempt === 2) throw error;
+      }
+    }
+    res.status(201).json({ ok: true, order: presentOrder(order) });
+  }),
+);
+
+posRouter.get(
+  '/pos/orders/:orderId',
+  authMiddleware,
+  handler(async (req, res) => {
+    await requireOrderAccess(req.userId, req.params.orderId);
+    const order = await prisma.posOrder.findUnique({ where: { id: req.params.orderId }, include: orderInclude });
+    res.json({ ok: true, order: presentOrder(order) });
+  }),
+);
+
+posRouter.post(
+  '/pos/orders/:orderId/items',
+  authMiddleware,
+  handler(async (req, res) => {
+    const { order, location } = await requireOrderAccess(req.userId, req.params.orderId);
+    if (!openOrderStatuses.includes(order.status)) throw new HttpError(409, 'La orden ya está cerrada');
+    const { items } = addItemsSchema.parse(req.body);
+
+    const products = await prisma.menuProduct.findMany({
+      where: { id: { in: items.map((item) => item.productId) }, businessId: location.businessId, active: true },
+      include: { modifierGroups: { include: { group: { include: { options: { where: { active: true } } } } } } },
+    });
+    const productById = new Map(products.map((product) => [product.id, product]));
+
+    const rows = items.map((item) => {
+      const product = productById.get(item.productId);
+      if (!product) throw new HttpError(400, 'Algún producto no existe o está inactivo');
+      const chosen = new Set(item.modifierOptionIds || []);
+      const modifiers = [];
+      for (const { group } of product.modifierGroups) {
+        const picked = group.options.filter((option) => chosen.has(option.id));
+        if (picked.length < group.minSelect || picked.length > group.maxSelect) {
+          throw new HttpError(400, `Revisa "${group.name}" en ${product.name}`);
+        }
+        picked.forEach((option) => {
+          chosen.delete(option.id);
+          modifiers.push({ optionId: option.id, name: option.name, priceDelta: option.priceDelta });
+        });
+      }
+      if (chosen.size) throw new HttpError(400, `Algún modificador no aplica a ${product.name}`);
+      return {
+        orderId: order.id,
+        productId: product.id,
+        name: product.name,
+        unitPrice: product.price,
+        quantity: item.quantity || 1,
+        course: item.course || 1,
+        notes: item.notes,
+        modifiers: { create: modifiers },
+      };
+    });
+
+    await prisma.$transaction(rows.map((data) => prisma.posOrderItem.create({ data })));
+    // Si ya había pedido la cuenta y agregan algo, la orden vuelve a abierta.
+    const updated = await prisma.posOrder.update({
+      where: { id: order.id },
+      data: { status: 'ABIERTA' },
+      include: orderInclude,
+    });
+    res.status(201).json({ ok: true, order: presentOrder(updated) });
+  }),
+);
+
+// Envía a producción lo capturado y lo rutea a la estación de su categoría.
+posRouter.post(
+  '/pos/orders/:orderId/send',
+  authMiddleware,
+  handler(async (req, res) => {
+    const { order } = await requireOrderAccess(req.userId, req.params.orderId);
+    if (!openOrderStatuses.includes(order.status)) throw new HttpError(409, 'La orden ya está cerrada');
+
+    const [pending, stations] = await Promise.all([
+      prisma.posOrderItem.findMany({
+        where: { orderId: order.id, status: 'CAPTURADO' },
+        include: { product: { select: { categoryId: true } } },
+      }),
+      prisma.posStation.findMany({
+        where: { locationId: order.locationId, active: true, kind: 'PRODUCCION' },
+        orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
+        include: { categories: { select: { categoryId: true } } },
+      }),
+    ]);
+    if (!pending.length) throw new HttpError(409, 'No hay productos nuevos por enviar');
+
+    const stationByCategory = new Map();
+    stations.forEach((station) => {
+      station.categories.forEach(({ categoryId }) => {
+        if (!stationByCategory.has(categoryId)) stationByCategory.set(categoryId, station.id);
+      });
+    });
+
+    const sentAt = new Date();
+    const withoutStation = [];
+    await prisma.$transaction(
+      pending.map((item) => {
+        const stationId = (item.product && stationByCategory.get(item.product.categoryId)) || null;
+        if (!stationId) withoutStation.push(item.name);
+        return prisma.posOrderItem.update({ where: { id: item.id }, data: { status: 'ENVIADO', stationId, sentAt } });
+      }),
+    );
+    const updated = await prisma.posOrder.findUnique({ where: { id: order.id }, include: orderInclude });
+    // withoutStation: productos cuya categoría no tiene estación; no aparecen en ningún monitor.
+    res.json({ ok: true, order: presentOrder(updated), sent: pending.length, withoutStation });
+  }),
+);
+
+posRouter.post(
+  '/pos/orders/:orderId/request-bill',
+  authMiddleware,
+  handler(async (req, res) => {
+    const { order } = await requireOrderAccess(req.userId, req.params.orderId);
+    if (order.status !== 'ABIERTA') throw new HttpError(409, 'La orden no está abierta');
+    const updated = await prisma.posOrder.update({
+      where: { id: order.id },
+      data: { status: 'PIDIO_CUENTA' },
+      include: orderInclude,
+    });
+    res.json({ ok: true, order: presentOrder(updated) });
+  }),
+);
+
+// ---------- Monitores de producción ----------
+
+posRouter.get(
+  '/pos/stations/:stationId/tickets',
+  authMiddleware,
+  handler(async (req, res) => {
+    const station = await prisma.posStation.findUnique({ where: { id: req.params.stationId } });
+    if (!station) throw new HttpError(404, 'Estación no encontrada');
+    await requireLocationAccess(req.userId, station.locationId);
+
+    // Producción ve lo enviado a su estación; despacho ve todo lo que ya está listo.
+    const where =
+      station.kind === 'DESPACHO'
+        ? { status: 'LISTO', order: { locationId: station.locationId } }
+        : { status: 'ENVIADO', stationId: station.id };
+    const items = await prisma.posOrderItem.findMany({
+      where,
+      orderBy: { sentAt: 'asc' },
+      include: {
+        modifiers: true,
+        order: {
+          select: {
+            id: true,
+            folio: true,
+            type: true,
+            channel: true,
+            customerName: true,
+            externalRef: true,
+            table: { select: { name: true, area: { select: { name: true } } } },
+          },
+        },
+      },
+    });
+
+    const now = Date.now();
+    const tickets = new Map();
+    items.forEach(({ order, ...item }) => {
+      if (!tickets.has(order.id)) tickets.set(order.id, { order, since: item.sentAt, items: [] });
+      tickets.get(order.id).items.push(item);
+    });
+    const list = [...tickets.values()].map((ticket) => {
+      const minutes = ticket.since ? Math.floor((now - new Date(ticket.since).getTime()) / 60000) : 0;
+      let level = 'A_TIEMPO';
+      if (minutes >= station.lateAfterMin) level = 'ATRASADA';
+      else if (minutes >= station.warnAfterMin) level = 'POR_VENCER';
+      return { ...ticket, minutes, level };
+    });
+    res.json({ ok: true, station, serverTime: new Date(now).toISOString(), tickets: list });
+  }),
+);
+
+async function requireItemAccess(userId, itemId, roles = []) {
+  const item = await prisma.posOrderItem.findUnique({ where: { id: itemId }, include: { order: true } });
+  if (!item) throw new HttpError(404, 'Producto de la orden no encontrado');
+  await requireLocationAccess(userId, item.order.locationId, roles);
+  return item;
+}
+
+posRouter.post(
+  '/pos/order-items/:itemId/ready',
+  authMiddleware,
+  handler(async (req, res) => {
+    const item = await requireItemAccess(req.userId, req.params.itemId);
+    if (item.status !== 'ENVIADO') throw new HttpError(409, 'Este producto no está en producción');
+    const updated = await prisma.posOrderItem.update({
+      where: { id: item.id },
+      data: { status: 'LISTO', readyAt: new Date() },
+    });
+    res.json({ ok: true, item: updated });
+  }),
+);
+
+posRouter.post(
+  '/pos/order-items/:itemId/delivered',
+  authMiddleware,
+  handler(async (req, res) => {
+    const item = await requireItemAccess(req.userId, req.params.itemId);
+    if (item.status !== 'LISTO') throw new HttpError(409, 'Este producto aún no está listo');
+    const updated = await prisma.posOrderItem.update({
+      where: { id: item.id },
+      data: { status: 'ENTREGADO', deliveredAt: new Date() },
+    });
+    res.json({ ok: true, item: updated });
+  }),
+);
+
+// Lo capturado y aún no enviado lo cancela quien lo capturó; lo ya enviado
+// a producción requiere gerente o superior, siempre con motivo.
+posRouter.post(
+  '/pos/order-items/:itemId/cancel',
+  authMiddleware,
+  handler(async (req, res) => {
+    const { reason } = cancelSchema.parse(req.body);
+    const current = await requireItemAccess(req.userId, req.params.itemId);
+    if (current.status === 'CANCELADO') throw new HttpError(409, 'Este producto ya está cancelado');
+    if (!openOrderStatuses.includes(current.order.status)) throw new HttpError(409, 'La orden ya está cerrada');
+    if (current.status !== 'CAPTURADO') await requireItemAccess(req.userId, req.params.itemId, managerRoles);
+    const updated = await prisma.posOrderItem.update({
+      where: { id: current.id },
+      data: { status: 'CANCELADO', cancelledAt: new Date(), cancelledById: req.userId, cancelReason: reason },
+    });
+    res.json({ ok: true, item: updated });
+  }),
+);
+
+// ---------- Cobro ----------
+
+posRouter.post(
+  '/pos/orders/:orderId/pay',
+  authMiddleware,
+  handler(async (req, res) => {
+    const { order, location } = await requireOrderAccess(req.userId, req.params.orderId);
+    if (!openOrderStatuses.includes(order.status)) throw new HttpError(409, 'La orden ya está cerrada');
+    const { payments, discount } = paySchema.parse(req.body);
+
+    const items = await prisma.posOrderItem.findMany({ where: { orderId: order.id }, include: { modifiers: true } });
+    const active = items.filter((item) => item.status !== 'CANCELADO');
+    if (!active.length) throw new HttpError(409, 'La orden no tiene productos por cobrar');
+    if (active.some((item) => item.status === 'CAPTURADO')) {
+      throw new HttpError(409, 'Hay productos sin enviar a producción; envíalos o cancélalos antes de cobrar');
+    }
+
+    const subtotal = orderSubtotalCents(items);
+    const discountCents = toCents(discount);
+    if (discountCents > subtotal) throw new HttpError(400, 'El descuento no puede ser mayor que el subtotal');
+    if (discountCents > 0) await requireLocationAccess(req.userId, order.locationId, managerRoles);
+    const total = subtotal - discountCents;
+    const paid = payments.reduce((sum, payment) => sum + toCents(payment.amount), 0);
+    if (paid !== total) {
+      throw new HttpError(400, `Los pagos suman $${fromCents(paid)} y el total es $${fromCents(total)}`);
+    }
+
+    const accountIds = [...new Set(payments.map((payment) => payment.moneyAccountId).filter(Boolean))];
+    if (accountIds.length) {
+      const found = await prisma.moneyAccount.count({
+        where: { id: { in: accountIds }, businessId: location.businessId, active: true },
+      });
+      if (found !== accountIds.length) throw new HttpError(400, 'Alguna cuenta no pertenece a este negocio');
+    }
+
+    const closedAt = new Date();
+    const [, updated] = await prisma.$transaction([
+      prisma.posPayment.createMany({
+        data: payments.map((payment) => ({
+          orderId: order.id,
+          method: payment.method,
+          amount: fromCents(toCents(payment.amount)),
+          tip: fromCents(toCents(payment.tip)),
+          moneyAccountId: payment.moneyAccountId,
+          reference: payment.reference,
+          createdById: req.userId,
+        })),
+      }),
+      prisma.posOrder.update({
+        // El status en el where evita cobrar dos veces la misma orden.
+        where: { id: order.id, status: { in: openOrderStatuses } },
+        data: {
+          status: 'PAGADA',
+          subtotal: fromCents(subtotal),
+          discount: fromCents(discountCents),
+          total: fromCents(total),
+          closedAt,
+        },
+        include: orderInclude,
+      }),
+    ]);
+    res.json({ ok: true, order: updated });
+  }),
+);
+
+posRouter.post(
+  '/pos/orders/:orderId/cancel',
+  authMiddleware,
+  handler(async (req, res) => {
+    const { reason } = cancelSchema.parse(req.body);
+    const { order } = await requireOrderAccess(req.userId, req.params.orderId, managerRoles);
+    if (!openOrderStatuses.includes(order.status)) throw new HttpError(409, 'La orden ya está cerrada');
+    const updated = await prisma.posOrder.update({
+      where: { id: order.id },
+      data: { status: 'CANCELADA', cancelledAt: new Date(), cancelReason: reason },
+      include: orderInclude,
+    });
+    res.json({ ok: true, order: updated });
+  }),
+);
+
+module.exports = { posRouter };
