@@ -110,7 +110,38 @@ export type AdminCategory = { id: string; name: string; active: boolean; product
 export type AdminStation = Station & { active: boolean; categories: Array<{ categoryId: string }> }
 export type AdminConfig = { businessId: string; stations: AdminStation[]; categories: AdminCategory[] }
 
+export type SalesDay = {
+  date: string
+  summary: {
+    sales: number
+    total: string
+    averageTicket: string
+    guests: number
+    averagePerGuest: string
+    tips: string
+    discounts: string
+    open: number
+    openTotal: string
+    cancelled: number
+  }
+  byMethod: Array<{ method: PayMethod; amount: string; tips: string }>
+  orders: Array<{
+    id: string
+    folio: number
+    status: OrderStatus
+    table: string | null
+    waiter: string | null
+    guests: number
+    openedAt: string
+    closedAt: string | null
+    total: string
+    tips: string
+  }>
+}
+
 export const posApi = {
+  sales: (token: string, locationId: string, date: string) =>
+    request<SalesDay>(token, 'GET', `/locations/${locationId}/pos/sales?date=${encodeURIComponent(date)}`),
   adminConfig: (token: string, locationId: string) =>
     request<AdminConfig>(token, 'GET', `/locations/${locationId}/pos/config?all=true`),
   createCategory: (token: string, businessId: string, name: string) =>

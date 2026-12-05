@@ -212,6 +212,21 @@ async function main() {
     const freed = await call('GET', `/locations/${location.id}/pos/floor`);
     check('la mesa queda libre', freed.json.areas?.[0]?.tables?.[0]?.order === null, why(freed));
 
+    const sales = await call('GET', `/locations/${location.id}/pos/sales`);
+    const card = sales.json.byMethod?.find((entry) => entry.method === 'TARJETA');
+    const cash = sales.json.byMethod?.find((entry) => entry.method === 'EFECTIVO');
+    check(
+      'las ventas del día suman total, propinas y formas de pago',
+      sales.status === 200 &&
+        sales.json.summary?.sales === 1 &&
+        sales.json.summary?.total === '463.00' &&
+        sales.json.summary?.tips === '40.00' &&
+        sales.json.summary?.averagePerGuest === '231.50' &&
+        card?.amount === '400.00' &&
+        cash?.amount === '63.00',
+      why(sales),
+    );
+
     console.log('\nÁreas');
     const areaId = area.json.area?.id;
     const renamed = await call('PATCH', `/pos/areas/${areaId}`, { name: 'Salón principal' });

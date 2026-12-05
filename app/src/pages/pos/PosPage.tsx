@@ -521,6 +521,9 @@ export function PosPage() {
           <span className="pos-nav-item is-current" aria-current="page">Sala</span>
           <Link to="/pos/monitor" className="pos-nav-item" onClick={(event) => { event.preventDefault(); tryLeave('/pos/monitor') }}>Cocina</Link>
           {canManage && (
+            <Link to="/pos/ventas" className="pos-nav-item" onClick={(event) => { event.preventDefault(); tryLeave('/pos/ventas') }}>Ventas</Link>
+          )}
+          {canManage && (
             <Link to="/pos/config" className="pos-nav-item" onClick={(event) => { event.preventDefault(); tryLeave('/pos/config') }}>Configuración</Link>
           )}
         </nav>

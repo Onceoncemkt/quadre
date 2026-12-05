@@ -916,6 +916,96 @@ posRouter.post(
   }),
 );
 
+// ---------- Ventas del día ----------
+
+// México ya no cambia de horario: el día de la sucursal va de 00:00 a 24:00 en UTC-6.
+function mexicoDayRange(dateString) {
+  const start = new Date(`${dateString}T00:00:00.000-06:00`);
+  if (Number.isNaN(start.getTime())) return null;
+  return { start, end: new Date(start.getTime() + 24 * 60 * 60 * 1000) };
+}
+
+posRouter.get(
+  '/locations/:locationId/pos/sales',
+  authMiddleware,
+  handler(async (req, res) => {
+    const { location } = await requireLocationAccess(req.userId, req.params.locationId, managerRoles);
+    const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' });
+    const date = typeof req.query.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.date) ? req.query.date : today;
+    const range = mexicoDayRange(date);
+    if (!range) throw new HttpError(400, 'Fecha inválida');
+
+    // Una venta pertenece al día en que se abrió la cuenta.
+    const orders = await prisma.posOrder.findMany({
+      where: { locationId: location.id, openedAt: { gte: range.start, lt: range.end } },
+      orderBy: { openedAt: 'desc' },
+      include: {
+        table: { select: { name: true } },
+        openedBy: { select: { name: true } },
+        items: { include: { modifiers: true } },
+        payments: true,
+      },
+    });
+
+    const methods = new Map();
+    const totals = { sales: 0, total: 0, guests: 0, tips: 0, discounts: 0, open: 0, openTotal: 0, cancelled: 0 };
+    const rows = orders.map((order) => {
+      const tips = order.payments.reduce((sum, payment) => sum + toCents(payment.tip), 0);
+      const total =
+        order.status === 'PAGADA' ? toCents(order.total) : Math.max(0, orderSubtotalCents(order.items) - toCents(order.discount));
+      if (order.status === 'PAGADA') {
+        totals.sales += 1;
+        totals.total += total;
+        totals.guests += order.guests;
+        totals.tips += tips;
+        totals.discounts += toCents(order.discount);
+        order.payments.forEach((payment) => {
+          const entry = methods.get(payment.method) || { method: payment.method, amount: 0, tips: 0 };
+          entry.amount += toCents(payment.amount);
+          entry.tips += toCents(payment.tip);
+          methods.set(payment.method, entry);
+        });
+      } else if (order.status === 'CANCELADA') {
+        totals.cancelled += 1;
+      } else {
+        totals.open += 1;
+        totals.openTotal += total;
+      }
+      return {
+        id: order.id,
+        folio: order.folio,
+        status: order.status,
+        table: order.table ? order.table.name : null,
+        waiter: order.openedBy ? order.openedBy.name : null,
+        guests: order.guests,
+        openedAt: order.openedAt,
+        closedAt: order.closedAt,
+        total: fromCents(total),
+        tips: fromCents(tips),
+      };
+    });
+
+    res.json({
+      ok: true,
+      date,
+      summary: {
+        sales: totals.sales,
+        total: fromCents(totals.total),
+        averageTicket: fromCents(totals.sales ? Math.round(totals.total / totals.sales) : 0),
+        guests: totals.guests,
+        averagePerGuest: fromCents(totals.guests ? Math.round(totals.total / totals.guests) : 0),
+        tips: fromCents(totals.tips),
+        discounts: fromCents(totals.discounts),
+        open: totals.open,
+        openTotal: fromCents(totals.openTotal),
+        cancelled: totals.cancelled,
+      },
+      byMethod: [...methods.values()].map((entry) => ({ method: entry.method, amount: fromCents(entry.amount), tips: fromCents(entry.tips) })),
+      orders: rows,
+    });
+  }),
+);
+
 posRouter.post(
   '/pos/orders/:orderId/cancel',
   authMiddleware,
