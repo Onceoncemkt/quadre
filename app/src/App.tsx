@@ -6,6 +6,7 @@ import { LoginPage } from './pages/LoginPage'
 import { ConfigPage } from './pages/pos/ConfigPage'
 import { MonitorPage } from './pages/pos/MonitorPage'
 import { PosPage } from './pages/pos/PosPage'
+import { TerminalPage } from './pages/pos/TerminalPage'
 import { VentasPage } from './pages/pos/VentasPage'
 import { RegisterPage } from './pages/RegisterPage'
 import { ProtectedRoute } from './router/ProtectedRoute'
@@ -31,6 +32,7 @@ function App() {
             </ProtectedRoute>
           }
         />
+        <Route path="/m/:code" element={<TerminalPage />} />
         <Route
           path="/pos/ventas"
           element={

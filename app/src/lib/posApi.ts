@@ -19,6 +19,18 @@ async function request<T>(token: string, method: string, path: string, body?: un
   return json as T
 }
 
+// Peticiones del enlace para meseros, que no llevan sesión.
+async function publicRequest<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const response = await fetch(`${API_URL}${path}`, {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  })
+  const json = await response.json().catch(() => null)
+  if (!response.ok) throw new Error(json?.error || 'Error de red')
+  return json as T
+}
+
 export type TableShape = 'CUADRADA' | 'REDONDA' | 'RECTANGULAR'
 export type OrderStatus = 'ABIERTA' | 'PIDIO_CUENTA' | 'PAGADA' | 'CANCELADA'
 export type ItemStatus = 'CAPTURADO' | 'ENVIADO' | 'LISTO' | 'ENTREGADO' | 'CANCELADO'
@@ -163,7 +175,27 @@ export type ClosingDraft = {
 
 export type StaffMember = { id: string; name: string; position: string; hasPin: boolean; posManager: boolean; active: boolean }
 
+export type MySales = {
+  name: string
+  sales: number
+  total: string
+  tips: string
+  open: number
+  openTotal: string
+  orders: Array<{ id: string; folio: number; paid: boolean; table: string | null; total: string; tips: string }>
+}
+
 export const posApi = {
+  terminalInfo: (code: string) =>
+    publicRequest<{ location: { id: string; name: string }; business: string }>('GET', `/pos/terminal/${encodeURIComponent(code)}`),
+  terminalLogin: (code: string, pin: string) =>
+    publicRequest<{ token: string; staff: { id: string; name: string; manager: boolean }; location: { id: string; name: string } }>(
+      'POST',
+      `/pos/terminal/${encodeURIComponent(code)}/login`,
+      { pin },
+    ),
+  terminalLink: (token: string, locationId: string) => request<{ code: string | null }>(token, 'GET', `/locations/${locationId}/pos/terminal-link`),
+  newTerminalLink: (token: string, locationId: string) => request<{ code: string }>(token, 'POST', `/locations/${locationId}/pos/terminal-link`),
   staffInfo: (token: string, locationId: string) => request<{ requirePin: boolean }>(token, 'GET', `/locations/${locationId}/pos/staff`),
   staffLogin: (token: string, locationId: string, pin: string) =>
     request<{ token: string; staff: { id: string; name: string; manager: boolean } }>(token, 'POST', `/locations/${locationId}/pos/staff/login`, { pin }),
@@ -188,6 +220,7 @@ export const posApi = {
       lines: ClosingDraft['lines']
     },
   ) => request<{ cashStatus: 'CUADRO' | 'FALTANTE'; closing: { difference: string } }>(token, 'POST', `/locations/${locationId}/shift-closings`, payload),
+  mySales: (token: string, locationId: string) => request<MySales>(token, 'GET', `/locations/${locationId}/pos/my-sales`),
   sales: (token: string, locationId: string, date: string) =>
     request<SalesDay>(token, 'GET', `/locations/${locationId}/pos/sales?date=${encodeURIComponent(date)}`),
   adminConfig: (token: string, locationId: string) =>

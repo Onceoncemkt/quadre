@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { posApi } from '../../lib/posApi'
+import type { MySales } from '../../lib/posApi'
 import type {
   FloorArea,
   FloorTable,
@@ -61,23 +62,40 @@ function minutesSince(iso: string) {
   return Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 60000))
 }
 
-export function PosPage() {
-  const { token, memberships } = useAuth()
+// session: cuando se entra por el enlace para meseros, sin cuenta de Quadre.
+export type PosTerminalSession = {
+  token: string
+  location: { id: string; name: string }
+  staff: { id: string; name: string; manager: boolean }
+  onLock: () => void
+}
+
+export function PosPage({ session }: { session?: PosTerminalSession }) {
+  const auth = useAuth()
+  const token = session ? session.token : auth.token
+  const memberships = auth.memberships
   const navigate = useNavigate()
 
+  const sessionLocationId = session?.location.id
+  const sessionLocationName = session?.location.name
+  const sessionManager = session?.staff.manager
   const locations = useMemo(
     () =>
-      memberships.flatMap((membership) =>
+      sessionLocationId
+        ? [{ id: sessionLocationId, name: sessionLocationName || '', role: sessionManager ? 'MANAGER' : 'STAFF' }]
+        : memberships.flatMap((membership) =>
         membership.business.locations
           .filter((location) => !membership.locationId || membership.locationId === location.id)
           .map((location) => ({ id: location.id, name: location.name, role: membership.role })),
       ),
-    [memberships],
+    [memberships, sessionLocationId, sessionLocationName, sessionManager],
   )
   const [locationId, setLocationId] = useState('')
   const location = locations.find((item) => item.id === locationId) || locations[0]
   // Quién usa la tablet. Si hay alguien con PIN, sus permisos mandan sobre los de la cuenta.
-  const [staff, setStaff] = useState<PosStaff | null>(getPosStaff)
+  const [staff, setStaff] = useState<PosStaff | null>(() =>
+    session ? { token: '', id: session.staff.id, name: session.staff.name, manager: session.staff.manager } : getPosStaff(),
+  )
   const [requirePin, setRequirePin] = useState(false)
   const canManage = staff ? staff.manager : Boolean(location && managerRoles.includes(location.role))
 
@@ -132,15 +150,25 @@ export function PosPage() {
   const activeCategory = categories.find((category) => category.id === categoryId) || categories[0]
   const selectedOrderId = selectedTable?.order?.id || ''
 
+  const onSessionLock = session?.onLock
   const fail = useCallback((caught: unknown) => {
     const message = caught instanceof Error ? caught.message : 'Algo salió mal'
     // El pase del PIN venció o lo quitaron: hay que volver a identificarse.
     if (message.includes('PIN')) {
+      if (onSessionLock) {
+        onSessionLock()
+        return
+      }
       setPosStaff(null)
       setStaff(null)
     }
     setError(message)
-  }, [])
+  }, [onSessionLock])
+  const [mine, setMine] = useState<MySales | null>(null)
+  function openMine() {
+    if (!token || !location) return
+    posApi.mySales(token, location.id).then(setMine).catch(fail)
+  }
 
   const loadFloor = useCallback(async () => {
     if (!token || !location) return
@@ -150,6 +178,10 @@ export function PosPage() {
   }, [token, location])
 
   function lock() {
+    if (session) {
+      session.onLock()
+      return
+    }
     setPosStaff(null)
     setStaff(null)
     setSelectedTableId('')
@@ -157,8 +189,18 @@ export function PosPage() {
   }
 
   // ¿Esta sucursal pide PIN? Sí, en cuanto alguien del equipo tiene uno.
+  // Una cuenta de gerente o superior entra directo, sin PIN. Con el enlace
+  // para meseros el PIN ya se pidió antes de llegar aquí.
+  const accountIsAdmin = Boolean(!session && location && managerRoles.includes(location.role))
+  const viaLink = Boolean(session)
   useEffect(() => {
-    if (!token || !location) return
+    if (!token || !location || viaLink) return
+    if (accountIsAdmin) {
+      setRequirePin(false)
+      setPosStaff(null)
+      setStaff(null)
+      return
+    }
     let cancelled = false
     posApi
       .staffInfo(token, location.id)
@@ -174,15 +216,16 @@ export function PosPage() {
     return () => {
       cancelled = true
     }
-  }, [token, location])
+  }, [token, location, accountIsAdmin, viaLink])
 
-  // Si nadie toca la pantalla en dos minutos, se bloquea para el siguiente mesero.
+  // En la tablet compartida, si nadie toca la pantalla en diez minutos se bloquea
+  // para el siguiente mesero. En el celular de cada quien la sesión se queda abierta.
   useEffect(() => {
-    if (!requirePin || !staff) return
-    let timer = window.setTimeout(lock, 120000)
+    if (!requirePin || viaLink || !staff) return
+    let timer = window.setTimeout(lock, 600000)
     const reset = () => {
       window.clearTimeout(timer)
-      timer = window.setTimeout(lock, 120000)
+      timer = window.setTimeout(lock, 600000)
     }
     window.addEventListener('pointerdown', reset)
     window.addEventListener('keydown', reset)
@@ -191,7 +234,9 @@ export function PosPage() {
       window.removeEventListener('pointerdown', reset)
       window.removeEventListener('keydown', reset)
     }
-  }, [requirePin, staff])
+    // lock se redefine en cada render; el temporizador solo depende de quién está dentro.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [requirePin, staff, viaLink])
 
   // Carga inicial y al cambiar de sucursal.
   useEffect(() => {
@@ -591,7 +636,17 @@ export function PosPage() {
   }
 
   if (requirePin && !staff && token) {
-    return <PinLock token={token} locationId={location.id} place={location.name} admin={managerRoles.includes(location.role)} onUnlock={setStaff} />
+    return (
+      <PinLock
+        place={location.name}
+        check={async (pin) => {
+          const data = await posApi.staffLogin(token, location.id, pin)
+          const next: PosStaff = { token: data.token, id: data.staff.id, name: data.staff.name, manager: data.staff.manager }
+          setPosStaff(next)
+          setStaff(next)
+        }}
+      />
+    )
   }
 
   const pendingToSend = order ? order.items.filter((item) => item.status === 'CAPTURADO').length : 0
@@ -620,10 +675,10 @@ export function PosPage() {
     <div className="pos-shell">
       <header className="pos-top">
         <div className="pos-brand">
-          <Link to="/app" className="pos-back">Quadre</Link>
+          {session ? <span className="pos-back">Quadre</span> : <Link to="/app" className="pos-back">Quadre</Link>}
           <span className="pos-place">{location.name}</span>
         </div>
-        <nav className="pos-nav" aria-label="Secciones del punto de venta">
+        <nav className="pos-nav" aria-label="Secciones del punto de venta" hidden={viaLink}>
           <span className="pos-nav-item is-current" aria-current="page">Sala</span>
           {(!staff || staff.manager) && (
             <Link to="/pos/monitor" className="pos-nav-item" onClick={(event) => { event.preventDefault(); tryLeave('/pos/monitor') }}>Cocina</Link>
@@ -639,6 +694,9 @@ export function PosPage() {
           {staff && (
             <>
               <span className="pos-place">{staff.name}</span>
+              <button type="button" className="pos-btn" aria-expanded={Boolean(mine)} onClick={() => (mine ? setMine(null) : openMine())}>
+                Mis ventas
+              </button>
               <button type="button" className="pos-btn" onClick={() => { if (pendingToSend > 0) setLeaveTo('map'); else lock() }}>
                 Bloquear
               </button>
@@ -696,6 +754,44 @@ export function PosPage() {
             <button type="button" className="pos-link" disabled={busy} onClick={() => go(leaveTo)}>Salir sin enviar</button>
           </div>
         </div>
+      )}
+
+      {mine && (
+        <section className="pos-mine" aria-label="Mis ventas de hoy">
+          <div className="pos-mine-head">
+            <h2>Mis ventas de hoy</h2>
+            <button type="button" className="pos-btn" onClick={() => setMine(null)}>Cerrar</button>
+          </div>
+          <dl className="pos-mine-nums">
+            <div>
+              <dt>Vendido</dt>
+              <dd>{money.format(Number(mine.total))}</dd>
+              <small>{mine.sales === 1 ? '1 cuenta cobrada' : `${mine.sales} cuentas cobradas`}</small>
+            </div>
+            <div>
+              <dt>Propinas</dt>
+              <dd>{money.format(Number(mine.tips))}</dd>
+              <small>de las cuentas ya cobradas</small>
+            </div>
+            <div>
+              <dt>Por cobrar</dt>
+              <dd>{money.format(Number(mine.openTotal))}</dd>
+              <small>{mine.open === 1 ? '1 mesa abierta' : `${mine.open} mesas abiertas`}</small>
+            </div>
+          </dl>
+          {mine.orders.length === 0 && <p className="pos-hint">Todavía no abres ninguna cuenta hoy.</p>}
+          {mine.orders.length > 0 && (
+            <ul className="pos-mine-list">
+              {mine.orders.map((order) => (
+                <li key={order.id}>
+                  <span>{order.table || 'Sin mesa'}, cuenta {order.folio}</span>
+                  <span>{order.paid ? (Number(order.tips) > 0 ? `propina ${money.format(Number(order.tips))}` : 'sin propina') : 'abierta'}</span>
+                  <strong>{money.format(Number(order.total))}</strong>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
       )}
 
       <div className="pos-body">

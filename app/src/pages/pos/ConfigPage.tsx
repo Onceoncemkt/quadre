@@ -155,6 +155,8 @@ export function ConfigPage() {
   const [tab, setTab] = useState<'menu' | 'stations' | 'team'>('menu')
   const [team, setTeam] = useState<StaffMember[]>([])
   const [newMember, setNewMember] = useState({ name: '', pin: '', posManager: false })
+  const [linkCode, setLinkCode] = useState<string | null>(null)
+  const [confirmNewLink, setConfirmNewLink] = useState(false)
   const [categoryId, setCategoryId] = useState('')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -169,6 +171,7 @@ export function ConfigPage() {
     const data = await posApi.adminConfig(token, currentLocationId)
     setConfig(data)
     setTeam((await posApi.staffList(token, data.businessId)).staff)
+    setLinkCode((await posApi.terminalLink(token, currentLocationId)).code)
   }, [token, currentLocationId])
 
   useEffect(() => {
@@ -387,6 +390,47 @@ export function ConfigPage() {
             </button>
           </div>
           <p className="pos-hint">Quien puede autorizar da descuentos y cancela productos ya enviados a cocina. El equipo es el mismo de Nómina.</p>
+
+          <div className="pos-cfg-card">
+            <h3>Enlace para meseros</h3>
+            <p className="pos-hint">
+              Lo abren en su celular y entran solo con su PIN, sin cuenta de Quadre. Sirve únicamente para {location.name}.
+            </p>
+            {linkCode && (
+              <div className="pos-inline-form">
+                <input aria-label="Enlace para meseros" readOnly value={`${window.location.origin}/m/${linkCode}`} onFocus={(event) => event.target.select()} />
+                <button
+                  type="button"
+                  className="pos-btn pos-btn-primary"
+                  onClick={() => {
+                    navigator.clipboard
+                      ?.writeText(`${window.location.origin}/m/${linkCode}`)
+                      .then(() => { setError(''); setNotice('Enlace copiado') })
+                      .catch(() => setNotice('Selecciona el enlace y cópialo a mano'))
+                  }}
+                >
+                  Copiar
+                </button>
+              </div>
+            )}
+            {!linkCode && (
+              <button type="button" className="pos-btn pos-btn-primary" disabled={busy} onClick={() => save(() => posApi.newTerminalLink(token, location.id), 'Enlace creado')}>
+                Crear enlace
+              </button>
+            )}
+            {linkCode && !confirmNewLink && (
+              <button type="button" className="pos-link" onClick={() => setConfirmNewLink(true)}>Cambiar por un enlace nuevo</button>
+            )}
+            {linkCode && confirmNewLink && (
+              <div className="pos-inline-form">
+                <span className="pos-hint is-warn">El enlace actual dejará de funcionar para todos.</span>
+                <button type="button" className="pos-btn pos-btn-danger" disabled={busy} onClick={() => { setConfirmNewLink(false); save(() => posApi.newTerminalLink(token, location.id), 'Enlace nuevo creado') }}>
+                  Sí, cambiarlo
+                </button>
+                <button type="button" className="pos-btn" onClick={() => setConfirmNewLink(false)}>No</button>
+              </div>
+            )}
+          </div>
         </section>
       )}
 

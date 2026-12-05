@@ -151,6 +151,9 @@ model Location {
   address    String?
   timezone   String   @default("America/Mexico_City")
   active     Boolean  @default(true)
+  // Código del enlace para meseros: con él se entra a la sala solo con PIN,
+  // sin cuenta de Quadre. Se puede regenerar para invalidar el enlace anterior.
+  posCode    String?  @unique
 
   business   Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
   memberships Membership[]
