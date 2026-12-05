@@ -77,6 +77,7 @@ export type OrderItem = {
   quantity: number
   notes: string | null
   status: ItemStatus
+  paidAt?: string | null
   modifiers: Array<{ id: string; name: string; priceDelta: string }>
 }
 
@@ -89,6 +90,9 @@ export type Order = {
   subtotal: string
   discount: string
   total: string
+  // Cuando se cobra por partes: lo ya pagado y lo que falta.
+  paid?: string
+  due?: string
   openedBy: { id: string; name: string } | null
   items: OrderItem[]
 }
@@ -125,7 +129,8 @@ export type Ticket = {
   items: TicketItem[]
 }
 
-export type AdminProduct = { id: string; name: string; price: string; active: boolean; categoryId: string }
+export type AdminProduct = { id: string; name: string; price: string; active: boolean; categoryId: string; modifierGroups: Array<{ groupId: string }> }
+export type GroupDraft = { name: string; minSelect: number; maxSelect: number; options: Array<{ id?: string; name: string; priceDelta: number }> }
 export type AdminCategory = { id: string; name: string; active: boolean; products: AdminProduct[] }
 export type AdminStation = Station & { active: boolean; printerId: string | null; categories: Array<{ categoryId: string }> }
 export type PrintSettings = { paper: 80 | 58; textSize: 'NORMAL' | 'GRANDE'; title: string; header: string; footer: string; tips: number[] }
@@ -136,7 +141,7 @@ export type Printing = {
   billPrinterId: string | null
   recent: Array<{ id: string; title: string; status: 'PENDIENTE' | 'IMPRESO' | 'ERROR' | 'VENCIDO'; error: string | null; createdAt: string; printer: string }>
 }
-export type AdminConfig = { businessId: string; stations: AdminStation[]; categories: AdminCategory[]; print: PrintSettings }
+export type AdminConfig = { businessId: string; stations: AdminStation[]; categories: AdminCategory[]; modifierGroups: ModifierGroup[]; print: PrintSettings }
 
 export type SalesDay = {
   date: string
@@ -241,11 +246,23 @@ export const posApi = {
     request<{ category: { id: string } }>(token, 'PATCH', `/businesses/${businessId}/menu/categories/${categoryId}`, payload),
   createProduct: (token: string, businessId: string, payload: { categoryId: string; name: string; price: number }) =>
     request<{ product: { id: string } }>(token, 'POST', `/businesses/${businessId}/menu/products`, payload),
+  createGroup: (token: string, businessId: string, payload: GroupDraft) =>
+    request<{ group: ModifierGroup }>(token, 'POST', `/businesses/${businessId}/menu/modifier-groups`, payload),
+  saveGroup: (token: string, businessId: string, groupId: string, payload: GroupDraft) =>
+    request<{ group: ModifierGroup }>(token, 'PUT', `/businesses/${businessId}/menu/modifier-groups/${groupId}`, payload),
+  removeGroup: (token: string, businessId: string, groupId: string) =>
+    request<{ ok: true }>(token, 'DELETE', `/businesses/${businessId}/menu/modifier-groups/${groupId}`),
+  payItems: (
+    token: string,
+    orderId: string,
+    items: Array<{ itemId: string; quantity: number }>,
+    payments: Array<{ method: string; amount: number; tip?: number }>,
+  ) => request<{ order: Order; closed: boolean }>(token, 'POST', `/pos/orders/${orderId}/pay-items`, { items, payments }),
   patchProduct: (
     token: string,
     businessId: string,
     productId: string,
-    payload: { name?: string; price?: number; active?: boolean },
+    payload: { name?: string; price?: number; active?: boolean; modifierGroupIds?: string[] },
   ) => request<{ product: { id: string } }>(token, 'PATCH', `/businesses/${businessId}/menu/products/${productId}`, payload),
   createStation: (token: string, locationId: string, payload: { name: string; kind: 'PRODUCCION' | 'DESPACHO' }) =>
     request<{ station: { id: string } }>(token, 'POST', `/locations/${locationId}/pos/stations`, payload),

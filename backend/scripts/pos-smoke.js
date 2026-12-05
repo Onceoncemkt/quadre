@@ -92,6 +92,37 @@ async function main() {
     });
     check('crear producto Cerveza clara', cerveza.status === 201, why(cerveza));
 
+    const groupUrl = `/businesses/${business.id}/menu/modifier-groups/${group.json.group?.id}`;
+    const ranch = (group.json.group?.options || []).find((o) => o.name === 'Ranch');
+    const grown = await call('PUT', groupUrl, {
+      name: 'Aderezos', minSelect: 0, maxSelect: 2,
+      options: [{ id: ranch?.id, name: 'Ranch' }, { id: extra?.id, name: 'Extra aderezo', priceDelta: 15 }, { name: 'Blue cheese', priceDelta: 10 }],
+    });
+    const shrunk = await call('PUT', groupUrl, {
+      name: 'Aderezos', minSelect: 0, maxSelect: 2,
+      options: [{ id: extra?.id, name: 'Extra aderezo', priceDelta: 15 }, { name: 'Chipotle' }],
+    });
+    const badGroup = await call('PUT', groupUrl, { name: 'Aderezos', minSelect: 3, maxSelect: 3, options: [{ name: 'Uno' }, { name: 'Dos' }] });
+    check(
+      'editar un grupo de opciones: agregar, quitar y conservar las que siguen',
+      grown.status === 200 && grown.json.group?.options?.length === 3 && shrunk.status === 200 && shrunk.json.group?.name === 'Aderezos' &&
+        shrunk.json.group?.options?.map((o) => o.name).join() === 'Extra aderezo,Chipotle' && shrunk.json.group?.options?.[0]?.id === extra?.id && badGroup.status === 400,
+      why(shrunk),
+    );
+    const productUrl = `/businesses/${business.id}/menu/products/${cerveza.json.product?.id}`;
+    const tempGroup = await call('POST', `/businesses/${business.id}/menu/modifier-groups`, { name: 'Temperatura', options: [{ name: 'Fría' }, { name: 'Al tiempo' }] });
+    const linked = await call('PATCH', productUrl, { modifierGroupIds: [tempGroup.json.group?.id] });
+    const withGroup = await call('GET', `/locations/${location.id}/pos/config`);
+    const removedGroup = await call('DELETE', `/businesses/${business.id}/menu/modifier-groups/${tempGroup.json.group?.id}`);
+    const withoutGroup = await call('GET', `/locations/${location.id}/pos/config`);
+    const findBeer = (config) => config.json.categories?.flatMap((c) => c.products).find((p) => p.name === 'Cerveza clara');
+    check(
+      'asignar opciones a un producto y eliminar el grupo',
+      linked.status === 200 && findBeer(withGroup)?.modifierGroups?.length === 1 && removedGroup.status === 200 && findBeer(withoutGroup)?.modifierGroups?.length === 0 &&
+        !withoutGroup.json.modifierGroups?.some((g) => g.name === 'Temperatura'),
+      why(linked),
+    );
+
     const area = await call('POST', `/locations/${location.id}/pos/areas`, { name: 'Salón' });
     check('crear área', area.status === 201, why(area));
     const table = await call('POST', `/pos/areas/${area.json.area?.id}/tables`, { name: 'Mesa 1', seats: 4 });
@@ -448,6 +479,49 @@ async function main() {
     const voided = await call('POST', `/shifts/${closing.json.closing?.shiftId}/void`, { reason: 'Prueba' });
     const restored = await call('GET', `/locations/${location.id}/pos/closing-draft?date=${today}`);
     check('anular el cierre libera sus ventas', voided.status === 200 && restored.json.ticketCount === 1, why(restored));
+
+    console.log('\nCobro por producto');
+    const splitTable = await call('POST', `/pos/areas/${area.json.area?.id}/tables`, { name: 'Mesa 9', seats: 4 });
+    const splitOrder = await call('POST', `/locations/${location.id}/pos/orders`, { tableId: splitTable.json.table?.id, guests: 3 });
+    const splitId = splitOrder.json.order?.id;
+    const splitAdded = await call('POST', `/pos/orders/${splitId}/items`, {
+      items: [
+        { productId: alitas.json.product?.id, quantity: 2, modifierOptionIds: [extra?.id] },
+        { productId: cerveza.json.product?.id, quantity: 1 },
+      ],
+    });
+    const wings = splitAdded.json.order?.items?.find((item) => item.name === 'Alitas BBQ');
+    const unsentPay = await call('POST', `/pos/orders/${splitId}/pay-items`, { items: [{ itemId: wings?.id, quantity: 1 }], payments: [{ method: 'EFECTIVO', amount: 204 }] });
+    await call('POST', `/pos/orders/${splitId}/send`);
+    const wrongPart = await call('POST', `/pos/orders/${splitId}/pay-items`, { items: [{ itemId: wings?.id, quantity: 1 }], payments: [{ method: 'EFECTIVO', amount: 200 }] });
+    const tooMany = await call('POST', `/pos/orders/${splitId}/pay-items`, { items: [{ itemId: wings?.id, quantity: 3 }], payments: [{ method: 'EFECTIVO', amount: 612 }] });
+    const part = await call('POST', `/pos/orders/${splitId}/pay-items`, { items: [{ itemId: wings?.id, quantity: 1 }], payments: [{ method: 'EFECTIVO', amount: 204, tip: 20 }] });
+    const partItems = part.json.order?.items || [];
+    check(
+      'una persona paga solo una de las dos alitas y la cuenta sigue abierta',
+      unsentPay.status === 409 && wrongPart.status === 400 && tooMany.status === 400 && part.status === 200 && part.json.closed === false &&
+        part.json.order?.status !== 'PAGADA' && part.json.order?.paid === '204.00' && part.json.order?.due === '259.00' &&
+        partItems.length === 3 && partItems.filter((item) => item.paidAt).length === 1 && part.json.order?.total === '463.00',
+      why(part),
+    );
+    const paidWing = partItems.find((item) => item.paidAt);
+    const paidAgain = await call('POST', `/pos/orders/${splitId}/pay-items`, { items: [{ itemId: paidWing?.id, quantity: 1 }], payments: [{ method: 'EFECTIVO', amount: 204 }] });
+    const overRest = await call('POST', `/pos/orders/${splitId}/pay`, { payments: [{ method: 'TARJETA', amount: 463 }] });
+    const rest = await call('POST', `/pos/orders/${splitId}/pay`, { payments: [{ method: 'TARJETA', amount: 259 }] });
+    check(
+      'el resto se cobra normal y la cuenta cierra con el total completo',
+      paidAgain.status === 409 && overRest.status === 400 && rest.status === 200 && rest.json.order?.status === 'PAGADA' &&
+        Number(rest.json.order?.total) === 463 && rest.json.order?.payments?.length === 2,
+      why(rest),
+    );
+    const allOrder = await call('POST', `/locations/${location.id}/pos/orders`, { tableId: splitTable.json.table?.id });
+    const allAdded = await call('POST', `/pos/orders/${allOrder.json.order?.id}/items`, { items: [{ productId: cerveza.json.product?.id, quantity: 2 }] });
+    await call('POST', `/pos/orders/${allOrder.json.order?.id}/send`);
+    const allPaid = await call('POST', `/pos/orders/${allOrder.json.order?.id}/pay-items`, {
+      items: [{ itemId: allAdded.json.order?.items?.[0]?.id, quantity: 2 }],
+      payments: [{ method: 'EFECTIVO', amount: 110 }],
+    });
+    check('si se paga todo por producto, la cuenta se cierra sola', allPaid.status === 200 && allPaid.json.closed === true && allPaid.json.order?.status === 'PAGADA', why(allPaid));
 
     console.log('\nÁreas');
     const areaId = area.json.area?.id;
