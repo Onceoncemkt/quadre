@@ -145,8 +145,8 @@ async function main() {
     check('dar de alta mesero y gerente con PIN', waiter.status === 201 && boss.status === 201 && waiter.json.staff?.hasPin === true, why(waiter));
     const samePin = await call('POST', `/businesses/${business.id}/pos/staff`, { name: 'Otro', pin: '1234' });
     check('no dejar repetir un PIN', samePin.status === 409, why(samePin));
-    const extra = await call('POST', `/businesses/${business.id}/pos/staff`, { name: 'De paso', pin: '5555' });
-    const gone = await call('DELETE', `/businesses/${business.id}/pos/staff/${extra.json.staff?.id}`);
+    const temp = await call('POST', `/businesses/${business.id}/pos/staff`, { name: 'De paso', pin: '5555' });
+    const gone = await call('DELETE', `/businesses/${business.id}/pos/staff/${temp.json.staff?.id}`);
     const afterGone = await call('GET', `/businesses/${business.id}/pos/staff`);
     const gonePin = await call('POST', `/locations/${location.id}/pos/staff/login`, { pin: '5555' });
     check(
