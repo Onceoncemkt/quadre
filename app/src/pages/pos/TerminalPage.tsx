@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { posApi } from '../../lib/posApi'
-import { getPosTerminal, setPosStaff, setPosTerminal } from '../../lib/posStaff'
+import { getPosTerminal, setPosStaff, setPosTerminal, setTerminalCode } from '../../lib/posStaff'
 import type { PosTerminal } from '../../lib/posStaff'
 import { PinLock } from './PinLock'
 import { PosPage } from './PosPage'
@@ -21,12 +21,16 @@ export function TerminalPage() {
     posApi
       .terminalInfo(code)
       .then((data) => {
-        if (!cancelled) setPlace(data.location.name)
+        if (cancelled) return
+        setPlace(data.location.name)
+        setTerminalCode(code)
       })
       .catch((caught) => {
         if (cancelled) return
         setPosTerminal(null)
         setSession(null)
+        // Solo se olvida el enlace si el servidor dijo que ya no existe, no por falta de internet.
+        if (caught instanceof Error && caught.message.includes('enlace')) setTerminalCode(null)
         setError(caught instanceof Error ? caught.message : 'No se pudo abrir el enlace')
       })
     return () => {
@@ -54,6 +58,7 @@ export function TerminalPage() {
     return (
       <PinLock
         place={place}
+        accountLink
         check={async (pin) => {
           const data = await posApi.terminalLogin(code, pin)
           const next: PosTerminal = { code, token: data.token, location: data.location, staff: data.staff }

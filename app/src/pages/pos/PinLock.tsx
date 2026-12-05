@@ -2,8 +2,10 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 
 // Pantalla de bloqueo: cada quien entra con su PIN de 4 dígitos.
-export function PinLock({ place, admin = false, check }: {
+export function PinLock({ place, admin = false, accountLink = false, check }: {
   place: string
+  // Muestra la salida hacia la entrada con cuenta (para dueños y administradores).
+  accountLink?: boolean
   // La cuenta con la que entró este dispositivo es de gerente o superior.
   admin?: boolean
   // Revisa el PIN y deja entrar; si es incorrecto, lanza el error con el motivo.
@@ -75,6 +77,7 @@ export function PinLock({ place, admin = false, check }: {
           </button>
         </div>
         {admin && <Link to="/pos/config" className="pos-link">Entrar a configuración sin PIN</Link>}
+        {accountLink && <Link to="/login?cuenta=1" className="pos-link">Entrar con una cuenta de Quadre</Link>}
       </div>
     </div>
   )

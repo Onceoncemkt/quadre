@@ -51,3 +51,25 @@ export function setPosTerminal(session: PosTerminal | null) {
     // Sin almacenamiento, la sesión dura lo que dure la pantalla abierta.
   }
 }
+
+// Último enlace para meseros que se abrió en este dispositivo. La app instalada
+// en la pantalla de inicio siempre arranca en la entrada general; con esto
+// sabe llevar al mesero directo a su pantalla de PIN.
+const TERMINAL_CODE_KEY = 'quadre_pos_terminal_code'
+
+export function getTerminalCode(): string | null {
+  try {
+    return localStorage.getItem(TERMINAL_CODE_KEY)
+  } catch {
+    return null
+  }
+}
+
+export function setTerminalCode(code: string | null) {
+  try {
+    if (code) localStorage.setItem(TERMINAL_CODE_KEY, code)
+    else localStorage.removeItem(TERMINAL_CODE_KEY)
+  } catch {
+    // Sin almacenamiento no hay atajo; el enlace sigue funcionando.
+  }
+}
