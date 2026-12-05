@@ -523,6 +523,47 @@ async function main() {
     });
     check('si se paga todo por producto, la cuenta se cierra sola', allPaid.status === 200 && allPaid.json.closed === true && allPaid.json.order?.status === 'PAGADA', why(allPaid));
 
+    console.log('\nCuentas separadas');
+    const sepOrder = await call('POST', `/locations/${location.id}/pos/orders`, { tableId: splitTable.json.table?.id, guests: 2, separate: true });
+    const sepId = sepOrder.json.order?.id;
+    const sepAdded = await call('POST', `/pos/orders/${sepId}/items`, {
+      items: [
+        { productId: cerveza.json.product?.id, quantity: 1, seat: 1 },
+        { productId: cerveza.json.product?.id, quantity: 2, seat: 2 },
+        { productId: alitas.json.product?.id, quantity: 1 },
+      ],
+    });
+    const sepItems = sepAdded.json.order?.items || [];
+    const ofSeat = (number) => sepItems.filter((item) => (item.seat || null) === number);
+    check(
+      'abrir la mesa con cuentas separadas y anotar a cada comensal lo suyo',
+      sepOrder.status === 201 && sepOrder.json.order?.separate === true && ofSeat(1).length === 1 && ofSeat(2).length === 1 && ofSeat(null).length === 1,
+      why(sepAdded),
+    );
+    await call('POST', `/pos/orders/${sepId}/send`);
+    const fewer = await call('PATCH', `/pos/orders/${sepId}`, { guests: 1 });
+    const third = await call('PATCH', `/pos/orders/${sepId}`, { guests: 3 });
+    const toThird = await call('POST', `/pos/order-items/${ofSeat(null)[0]?.id}/seat`, { seat: 3 });
+    const toNobody = await call('POST', `/pos/order-items/${ofSeat(null)[0]?.id}/seat`, { seat: 7 });
+    check(
+      'agregar un comensal, pasarle un producto y no quitar a quien ya pidió',
+      fewer.status === 409 && third.status === 200 && third.json.order?.guests === 3 && toThird.status === 200 &&
+        toThird.json.order?.items?.find((item) => item.name === 'Alitas BBQ')?.seat === 3 && toNobody.status === 400,
+      why(toThird),
+    );
+    const seatBill = await call('POST', `/pos/orders/${sepId}/print-bill`, { seat: 2 });
+    const seatPoll = await agent('/pos/agent/poll', {}, agentKey);
+    const seatJob = (seatPoll.json.jobs || []).find((job) => job.title.includes('comensal 2'));
+    const seatPay = await call('POST', `/pos/orders/${sepId}/pay-items`, { items: [{ itemId: ofSeat(2)[0]?.id, quantity: 2 }], payments: [{ method: 'TARJETA', amount: 110 }] });
+    check(
+      'imprimir y cobrar solo la cuenta de un comensal',
+      seatBill.status === 201 && Boolean(seatJob) && ticketText(seatJob).includes('$110.00') && !ticketText(seatJob).includes('Alitas') &&
+        seatPay.status === 200 && seatPay.json.closed === false && seatPay.json.order?.due === '244.00',
+      why(seatPay),
+    );
+    const sepRest = await call('POST', `/pos/orders/${sepId}/pay`, { payments: [{ method: 'EFECTIVO', amount: 244 }] });
+    check('cerrar la mesa cobrando lo que falta', sepRest.status === 200 && sepRest.json.order?.status === 'PAGADA', why(sepRest));
+
     console.log('\nÁreas');
     const areaId = area.json.area?.id;
     const renamed = await call('PATCH', `/pos/areas/${areaId}`, { name: 'Salón principal' });

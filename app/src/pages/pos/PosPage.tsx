@@ -129,6 +129,9 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
 
   // Comandero
   const [guests, setGuests] = useState(2)
+  // Cuentas separadas: se pregunta al abrir la mesa; seat es el comensal al que se anota lo siguiente.
+  const [separateNew, setSeparateNew] = useState(false)
+  const [seat, setSeat] = useState<number | null>(1)
   const [categoryId, setCategoryId] = useState('')
   const [picking, setPicking] = useState<MenuProduct | null>(null)
   const [pickOptions, setPickOptions] = useState<string[]>([])
@@ -313,6 +316,8 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
 
   function selectTable(tableId: string) {
     setSelectedTableId(tableId)
+    setSeat(1)
+    setSeparateNew(false)
     setPicking(null)
     setPayRows(null)
     setCancelId('')
@@ -439,8 +444,9 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
   function openOrder() {
     if (!token || !location || !selectedTable) return
     run(async () => {
-      const data = await posApi.openOrder(token, location.id, { tableId: selectedTable.id, guests })
+      const data = await posApi.openOrder(token, location.id, { tableId: selectedTable.id, guests, separate: separateNew })
       setOrder(data.order)
+      setSeat(1)
       await loadFloor()
     })
   }
@@ -461,7 +467,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
     if (!token || !order) return
     run(async () => {
       const data = await posApi.addItems(token, order.id, [
-        { productId: product.id, quantity, modifierOptionIds: optionIds, ...(notes.trim() ? { notes: notes.trim() } : {}) },
+        { productId: product.id, quantity, modifierOptionIds: optionIds, ...(notes.trim() ? { notes: notes.trim() } : {}), ...(order.separate && seat ? { seat } : {}) },
       ])
       setOrder(data.order)
       setPicking(null)
@@ -633,6 +639,46 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
   const unpaidItems = (order ? order.items : []).filter((item) => item.status !== 'CANCELADO' && !item.paidAt)
   const unitCents = (item: OrderItem) => Math.round((Number(item.unitPrice) + item.modifiers.reduce((sum, modifier) => sum + Number(modifier.priceDelta), 0)) * 100)
   const pickedCents = unpaidItems.reduce((sum, item) => sum + unitCents(item) * ((picked && picked[item.id]) || 0), 0)
+
+  const liveItems = order ? order.items.filter((item) => item.status !== 'CANCELADO') : []
+  // Con cuentas separadas la lista va agrupada por comensal; lo de compartir, al final.
+  const billItems = order?.separate ? [...liveItems].sort((a, b) => (a.seat || 999) - (b.seat || 999)) : liveItems
+  const seatItems = (number: number | null) => liveItems.filter((item) => (item.seat || null) === number)
+  const seatTotal = (number: number | null) => seatItems(number).reduce((sum, item) => sum + unitCents(item) * item.quantity, 0)
+  const seatDue = (number: number | null) => seatItems(number).filter((item) => !item.paidAt).reduce((sum, item) => sum + unitCents(item) * item.quantity, 0)
+
+  function changeOrder(patch: { guests?: number; separate?: boolean }) {
+    if (!token || !order) return
+    run(async () => {
+      const data = await posApi.patchOrder(token, order.id, patch)
+      setOrder(data.order)
+      if (patch.guests) setSeat(patch.guests)
+      if (patch.separate) setSeat(1)
+    })
+  }
+
+  function moveSeat(itemId: string, target: number | null) {
+    if (!token) return
+    run(async () => {
+      const data = await posApi.seatItem(token, itemId, target)
+      setOrder(data.order)
+    })
+  }
+
+  // Abre el cobro con lo de ese comensal ya marcado.
+  function startSeatPay(number: number | null) {
+    setDiscount('')
+    setPayRows([{ method: 'EFECTIVO', amount: Number(order?.due ?? order?.total ?? 0).toFixed(2), tip: '' }])
+    setPicked(Object.fromEntries(seatItems(number).filter((item) => !item.paidAt).map((item) => [item.id, item.quantity])))
+  }
+
+  function printSeat(number: number) {
+    if (!token || !order) return
+    run(async () => {
+      const sent = await posApi.printBill(token, order.id, number)
+      setNotice(`Cuenta del comensal ${number} enviada a la impresora ${sent.printer}`)
+    })
+  }
 
   function confirmPickedPay() {
     if (!token || !order || !picked || pickedCents <= 0) return
@@ -1155,6 +1201,14 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                   <strong>{guests}</strong>
                   <button type="button" className="pos-btn" aria-label="Una persona más" onClick={() => setGuests((value) => Math.min(99, value + 1))}>+</button>
                 </div>
+                <div className="pos-choice" role="group" aria-label="Cómo van a pagar">
+                  <button type="button" className={`pos-btn${separateNew ? '' : ' is-active'}`} aria-pressed={!separateNew} onClick={() => setSeparateNew(false)}>
+                    Todo junto
+                  </button>
+                  <button type="button" className={`pos-btn${separateNew ? ' is-active' : ''}`} aria-pressed={separateNew} onClick={() => setSeparateNew(true)}>
+                    Cuentas separadas
+                  </button>
+                </div>
                 <button type="button" className="pos-btn pos-btn-primary pos-btn-block" disabled={busy} onClick={openOrder}>
                   Abrir cuenta
                 </button>
@@ -1174,10 +1228,46 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                   </dl>
                 </div>
 
+                {order.separate ? (
+                  <div className="pos-seats">
+                    <span className="pos-hint">Lo que agregues es de</span>
+                    <div className="pos-seat-chips">
+                      {Array.from({ length: order.guests }, (_, index) => index + 1).map((number) => (
+                        <button key={number} type="button" className={`pos-btn${seat === number ? ' is-active' : ''}`} aria-pressed={seat === number} onClick={() => setSeat(number)}>
+                          {number}
+                        </button>
+                      ))}
+                      <button type="button" className={`pos-btn${seat === null ? ' is-active' : ''}`} aria-pressed={seat === null} onClick={() => setSeat(null)}>
+                        Compartir
+                      </button>
+                      <button type="button" className="pos-btn" aria-label="Agregar un comensal" disabled={busy} onClick={() => changeOrder({ guests: order.guests + 1 })}>+</button>
+                    </div>
+                    <button type="button" className="pos-link" disabled={busy} onClick={() => changeOrder({ separate: false })}>Juntar en una sola cuenta</button>
+                  </div>
+                ) : (
+                  <button type="button" className="pos-link pos-seats-toggle" disabled={busy} onClick={() => changeOrder({ separate: true })}>Separar cuentas por comensal</button>
+                )}
+
                 <ul className="pos-items">
                   {!visibleItems.length && <li className="pos-hint">Sin productos todavía. Agrégalos desde el menú.</li>}
-                  {visibleItems.map((item) => (
+                  {billItems.map((item, index) => (
                     <li key={item.id} className="pos-item">
+                      {order.separate && (index === 0 || (billItems[index - 1].seat || null) !== (item.seat || null)) && (
+                        <div className="pos-seat-head">
+                          <strong>{item.seat ? `Comensal ${item.seat}` : 'Para compartir'}</strong>
+                          <span className="q-mono">{fmt(seatTotal(item.seat || null) / 100)}</span>
+                          {seatDue(item.seat || null) > 0 ? (
+                            <span className="pos-item-links">
+                              {billPrinter && item.seat && (
+                                <button type="button" className="pos-link" disabled={busy || pendingToSend > 0} onClick={() => printSeat(item.seat as number)}>Imprimir</button>
+                              )}
+                              <button type="button" className="pos-link" disabled={busy || pendingToSend > 0} onClick={() => startSeatPay(item.seat || null)}>Cobrar</button>
+                            </span>
+                          ) : (
+                            <span className="pos-chip is-pagado">Pagado</span>
+                          )}
+                        </div>
+                      )}
                       <div className="pos-item-line">
                         <span><span className="q-mono">{item.quantity}</span> {item.name}</span>
                         <span className="q-mono">
@@ -1193,6 +1283,20 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                         <span>
                           <span className={`pos-chip is-${item.status.toLowerCase()}`}>{itemStatusLabels[item.status]}</span>
                           {item.paidAt && <span className="pos-chip is-pagado">Pagado</span>}
+                          {order.separate && !item.paidAt && (
+                            <select
+                              className="pos-seat-move"
+                              aria-label={`Comensal de ${item.name}`}
+                              disabled={busy}
+                              value={item.seat || ''}
+                              onChange={(event) => moveSeat(item.id, event.target.value ? Number(event.target.value) : null)}
+                            >
+                              {Array.from({ length: order.guests }, (_, index) => index + 1).map((number) => (
+                                <option key={number} value={number}>Comensal {number}</option>
+                              ))}
+                              <option value="">Compartir</option>
+                            </select>
+                          )}
                         </span>
                         <span className="pos-item-links">
                           {item.status === 'CAPTURADO' && noteId !== item.id && cancelId !== item.id && (
@@ -1252,6 +1356,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                           <li key={item.id} className={count > 0 ? 'is-on' : ''}>
                             <span className="pos-pick-name">
                               {item.name}
+                              {order.separate && <small>{item.seat ? `Comensal ${item.seat}` : 'Para compartir'}</small>}
                               {item.modifiers.length > 0 && <small>{item.modifiers.map((modifier) => modifier.name).join(', ')}</small>}
                             </span>
                             <span className="q-mono">{fmt(unitCents(item) / 100)}</span>

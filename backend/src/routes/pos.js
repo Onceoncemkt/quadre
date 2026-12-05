@@ -118,6 +118,7 @@ const orderSchema = z.object({
   type: z.enum(['MESA', 'MOSTRADOR', 'PARA_LLEVAR', 'ENTREGA']).optional(),
   channel: z.enum(['PISO', 'RAPPI', 'UBER_EATS', 'DIDI_FOOD', 'EVENTO', 'OTRO']).optional(),
   guests: z.coerce.number().int().min(1).max(99).optional(),
+  separate: z.boolean().optional(),
   customerName: z.string().trim().min(1).optional(),
   externalRef: z.string().trim().min(1).optional(),
   notes: z.string().trim().min(1).optional(),
@@ -130,6 +131,7 @@ const addItemsSchema = z.object({
         quantity: z.coerce.number().int().min(1).max(99).optional(),
         course: z.coerce.number().int().min(1).max(9).optional(),
         notes: z.string().trim().min(1).optional(),
+        seat: z.coerce.number().int().min(1).max(99).optional(),
         modifierOptionIds: z.array(id).optional(),
       }),
     )
@@ -997,6 +999,7 @@ async function queueKitchenTickets(order, itemIds, stations) {
           quantity: item.quantity,
           name: item.name,
           notes: item.notes,
+          seat: order.separate ? item.seat : null,
           modifiers: item.modifiers.map((modifier) => modifier.name),
         })),
       }),
@@ -1129,12 +1132,16 @@ posRouter.post(
     if (!location.posBillPrinterId) throw new HttpError(409, 'No hay impresora configurada para las cuentas');
     const printer = await prisma.posPrinter.findUnique({ where: { id: location.posBillPrinterId } });
     if (!printer) throw new HttpError(409, 'No hay impresora configurada para las cuentas');
+    const { seat } = z.object({ seat: z.coerce.number().int().min(1).max(99).optional() }).parse(req.body || {});
     const full = await prisma.posOrder.findUnique({ where: { id: order.id }, include: orderInclude });
-    const items = full.items.filter((item) => item.status !== 'CANCELADO');
-    if (items.some((item) => item.status === 'CAPTURADO')) throw new HttpError(409, 'Envía a cocina lo pendiente antes de imprimir la cuenta');
-    const discount = toCents(full.discount);
-    const total = full.status === 'PAGADA' ? toCents(full.total) : Math.max(0, orderSubtotalCents(items) - discount);
-    const table = full.table ? full.table.name : null;
+    const everything = full.items.filter((item) => item.status !== 'CANCELADO');
+    if (everything.some((item) => item.status === 'CAPTURADO')) throw new HttpError(409, 'Envía a cocina lo pendiente antes de imprimir la cuenta');
+    // Con comensal, sale solo lo suyo; sin él, la cuenta completa.
+    const items = seat ? everything.filter((item) => item.seat === seat) : everything;
+    if (!items.length) throw new HttpError(409, seat ? `El comensal ${seat} no tiene productos` : 'La cuenta no tiene productos');
+    const discount = seat ? 0 : toCents(full.discount);
+    const total = !seat && full.status === 'PAGADA' ? toCents(full.total) : Math.max(0, orderSubtotalCents(items) - discount);
+    const table = [full.table ? full.table.name : null, seat ? `comensal ${seat}` : null].filter(Boolean).join(', ') || null;
     await queueJob(
       printer,
       `Cuenta ${table || full.folio}`,
@@ -1143,7 +1150,7 @@ posRouter.post(
         settings: printSettings(location),
         table,
         folio: full.folio,
-        guests: full.guests,
+        guests: seat ? 1 : full.guests,
         waiter: full.staff ? full.staff.name : full.openedBy ? full.openedBy.name : null,
         items: items.map((item) => ({
           quantity: item.quantity,
@@ -1359,6 +1366,7 @@ posRouter.post(
         quantity: item.quantity || 1,
         course: item.course || 1,
         notes: item.notes,
+        seat: item.seat || null,
         modifiers: { create: modifiers },
       };
     });
@@ -1422,6 +1430,45 @@ posRouter.post(
     }
     // withoutStation: productos cuya categoría no tiene estación; no aparecen en ningún monitor.
     res.json({ ok: true, order: presentOrder(updated), sent: pending.length, withoutStation });
+  }),
+);
+
+// Cambia cuántas personas son o si la mesa va junta o con cuentas separadas.
+posRouter.patch(
+  '/pos/orders/:orderId',
+  posAuth,
+  handler(async (req, res) => {
+    const { order, location } = await requireOrderAccess(req.userId, req.params.orderId);
+    await requireOwnOrder(req, order, location.businessId);
+    if (!openOrderStatuses.includes(order.status)) throw new HttpError(409, 'La orden ya está cerrada');
+    const data = z
+      .object({ guests: z.coerce.number().int().min(1).max(99).optional(), separate: z.boolean().optional() })
+      .refine((value) => Object.keys(value).length > 0, atLeastOne)
+      .parse(req.body);
+    if (data.guests !== undefined) {
+      const highest = await prisma.posOrderItem.aggregate({ where: { orderId: order.id, status: { not: 'CANCELADO' } }, _max: { seat: true } });
+      if ((highest._max.seat || 0) > data.guests) throw new HttpError(409, `El comensal ${highest._max.seat} ya tiene productos; pásalos a otro antes de quitarlo`);
+    }
+    const updated = await prisma.posOrder.update({ where: { id: order.id }, data, include: orderInclude });
+    res.json({ ok: true, order: presentOrder(updated) });
+  }),
+);
+
+// Pasa un producto a otro comensal (o a "para compartir", con null).
+posRouter.post(
+  '/pos/order-items/:itemId/seat',
+  posAuth,
+  handler(async (req, res) => {
+    const { seat } = z.object({ seat: z.coerce.number().int().min(1).max(99).nullable() }).parse(req.body);
+    const current = await requireItemAccess(req.userId, req.params.itemId);
+    if (!openOrderStatuses.includes(current.order.status)) throw new HttpError(409, 'La orden ya está cerrada');
+    if (current.paidAt) throw new HttpError(409, 'Este producto ya está pagado');
+    const access = await requireLocationAccess(req.userId, current.order.locationId);
+    await requireOwnOrder(req, current.order, access.location.businessId);
+    if (seat && seat > current.order.guests) throw new HttpError(400, `En esta mesa hay ${current.order.guests} comensales`);
+    await prisma.posOrderItem.update({ where: { id: current.id }, data: { seat } });
+    const updated = await prisma.posOrder.findUnique({ where: { id: current.orderId }, include: orderInclude });
+    res.json({ ok: true, order: presentOrder(updated) });
   }),
 );
 
@@ -1748,6 +1795,7 @@ posRouter.post(
               quantity,
               course: item.course,
               notes: item.notes,
+              seat: item.seat,
               status: item.status,
               createdAt: item.createdAt,
               sentAt: item.sentAt,

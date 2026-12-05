@@ -1576,3 +1576,56 @@ a.pos-link {
 .pos-pick-qty strong {
   white-space: nowrap;
 }
+
+/* ---------- Cuentas separadas por comensal ---------- */
+.pos-choice {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.pos-seats {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 0;
+  border-bottom: 2px dashed var(--ink);
+}
+
+.pos-seat-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pos-seat-chips .pos-btn {
+  min-width: 48px;
+}
+
+.pos-seats-toggle {
+  align-self: flex-start;
+}
+
+.pos-seat-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 10px;
+  margin: 4px 0 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+}
+
+.pos-seat-head .pos-item-links,
+.pos-seat-head .pos-chip {
+  margin-left: auto;
+}
+
+:where(.pos-shell) select.pos-seat-move {
+  min-height: 32px;
+  margin-left: 6px;
+  padding: 0 6px;
+  font-size: 13px;
+}

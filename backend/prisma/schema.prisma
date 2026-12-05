@@ -872,6 +872,8 @@ model PosOrder {
   channel     RevenueChannel @default(PISO)
   status      PosOrderStatus @default(ABIERTA)
   guests      Int      @default(1)
+  // Cuentas separadas: cada producto se anota a un comensal y cada quien paga lo suyo.
+  separate    Boolean  @default(false)
   customerName String?
   externalRef String?  // folio de Rappi, Uber Eats, etc.
   notes       String?
@@ -934,6 +936,8 @@ model PosOrderItem {
   cancelledById String?
   cancelledByStaffId String?
   cancelReason String?
+  // Comensal al que se anotó (1, 2, 3…) cuando la mesa pidió cuentas separadas; vacío = para compartir.
+  seat        Int?
   // Cuando la cuenta se cobra por partes: este producto ya quedó pagado.
   paidAt      DateTime?
 
