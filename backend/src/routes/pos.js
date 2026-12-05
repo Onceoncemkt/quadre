@@ -22,6 +22,7 @@ const tableSchema = z.object({
   seats: z.coerce.number().int().min(1).max(99).optional(),
   sortOrder: z.coerce.number().int().optional(),
 });
+const areaPatchSchema = z.object({ name: z.string().trim().min(1) });
 const tablePatchSchema = z
   .object({
     name: z.string().trim().min(1).optional(),
@@ -271,6 +272,44 @@ posRouter.post(
     const data = areaSchema.parse(req.body);
     const area = await prisma.posArea.create({ data: { ...data, locationId: location.id } });
     res.status(201).json({ ok: true, area });
+  }),
+);
+
+posRouter.patch(
+  '/pos/areas/:areaId',
+  authMiddleware,
+  handler(async (req, res) => {
+    const current = await prisma.posArea.findUnique({ where: { id: req.params.areaId } });
+    if (!current || !current.active) throw new HttpError(404, 'Área no encontrada');
+    await requireLocationAccess(req.userId, current.locationId, managerRoles);
+    const { name } = areaPatchSchema.parse(req.body);
+    const area = await prisma.posArea.update({ where: { id: current.id }, data: { name } });
+    res.json({ ok: true, area });
+  }),
+);
+
+// Eliminar un área la oculta junto con sus mesas. No se borra de la base para
+// que las cuentas ya cobradas conserven su mesa en el historial.
+posRouter.delete(
+  '/pos/areas/:areaId',
+  authMiddleware,
+  handler(async (req, res) => {
+    const current = await prisma.posArea.findUnique({ where: { id: req.params.areaId } });
+    if (!current || !current.active) throw new HttpError(404, 'Área no encontrada');
+    await requireLocationAccess(req.userId, current.locationId, managerRoles);
+    const open = await prisma.posOrder.count({
+      where: { status: { in: openOrderStatuses }, table: { areaId: current.id } },
+    });
+    if (open) throw new HttpError(409, `No se puede eliminar: tiene ${open} ${open === 1 ? 'cuenta abierta' : 'cuentas abiertas'}`);
+    await prisma.$transaction([
+      prisma.posTable.updateMany({ where: { areaId: current.id }, data: { active: false } }),
+      prisma.posArea.update({
+        where: { id: current.id },
+        // El nombre se libera para poder crear otra área que se llame igual.
+        data: { active: false, name: `${current.name} (eliminada ${Date.now()})` },
+      }),
+    ]);
+    res.json({ ok: true, deleted: true });
   }),
 );
 

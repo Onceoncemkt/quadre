@@ -145,6 +145,9 @@ export const posApi = {
     request<{ categories: MenuCategory[]; modifierGroups: ModifierGroup[] }>(token, 'GET', `/locations/${locationId}/pos/config`),
   createArea: (token: string, locationId: string, name: string) =>
     request<{ area: { id: string } }>(token, 'POST', `/locations/${locationId}/pos/areas`, { name }),
+  renameArea: (token: string, areaId: string, name: string) =>
+    request<{ area: { id: string } }>(token, 'PATCH', `/pos/areas/${areaId}`, { name }),
+  deleteArea: (token: string, areaId: string) => request<{ deleted: boolean }>(token, 'DELETE', `/pos/areas/${areaId}`),
   createTable: (
     token: string,
     areaId: string,

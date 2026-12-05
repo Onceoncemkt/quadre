@@ -88,6 +88,8 @@ export function PosPage() {
   const [editMode, setEditMode] = useState(false)
   const [drafts, setDrafts] = useState<Record<string, Point>>({})
   const [newArea, setNewArea] = useState('')
+  const [areaName, setAreaName] = useState('')
+  const [confirmDeleteArea, setConfirmDeleteArea] = useState(false)
   const [newTable, setNewTable] = useState<{ name: string; seats: number; shape: TableShape }>({
     name: '',
     seats: 4,
@@ -249,6 +251,29 @@ export function PosPage() {
       setNewArea('')
       await loadFloor()
       setAreaId(created.area.id)
+    })
+  }
+
+  function renameArea() {
+    if (!token || !area || !areaName.trim()) return
+    run(async () => {
+      await posApi.renameArea(token, area.id, areaName.trim())
+      setAreaName('')
+      await loadFloor()
+      setNotice('Sala renombrada')
+    })
+  }
+
+  function deleteArea() {
+    if (!token || !area) return
+    run(async () => {
+      await posApi.deleteArea(token, area.id)
+      setConfirmDeleteArea(false)
+      setAreaId('')
+      setSelectedTableId('')
+      setDrafts({})
+      await loadFloor()
+      setNotice('Sala eliminada')
     })
   }
 
@@ -489,7 +514,7 @@ export function PosPage() {
                     key={item.id}
                     type="button"
                     className={`pos-tab${item.id === area?.id ? ' is-active' : ''}`}
-                    onClick={() => { setAreaId(item.id); selectTable('') }}
+                    onClick={() => { setAreaId(item.id); selectTable(''); setAreaName(''); setConfirmDeleteArea(false) }}
                   >
                     {item.name}
                     {open > 0 && <span className="pos-count" aria-label={`${open} mesas ocupadas`}>{open}</span>}
@@ -569,6 +594,36 @@ export function PosPage() {
 
             {area && editMode && (
               <div className="pos-edit-bar">
+                <div className="pos-inline-form">
+                  <strong>Sala {area.name}</strong>
+                  <input
+                    aria-label="Nuevo nombre de la sala"
+                    placeholder="Nuevo nombre"
+                    value={areaName}
+                    onChange={(event) => setAreaName(event.target.value)}
+                  />
+                  <button type="button" className="pos-btn" disabled={busy || !areaName.trim() || areaName.trim() === area.name} onClick={renameArea}>
+                    Renombrar
+                  </button>
+                  {!confirmDeleteArea && (
+                    <button type="button" className="pos-btn pos-btn-danger" disabled={busy} onClick={() => setConfirmDeleteArea(true)}>
+                      Eliminar sala
+                    </button>
+                  )}
+                  {confirmDeleteArea && (
+                    <>
+                      <span className="pos-hint is-warn">
+                        Se quitará {area.name} con sus {tables.length} {tables.length === 1 ? 'mesa' : 'mesas'}.
+                      </span>
+                      <button type="button" className="pos-btn pos-btn-danger" disabled={busy} onClick={deleteArea}>
+                        Sí, eliminar
+                      </button>
+                      <button type="button" className="pos-btn" disabled={busy} onClick={() => setConfirmDeleteArea(false)}>
+                        No
+                      </button>
+                    </>
+                  )}
+                </div>
                 <div className="pos-inline-form">
                   <input
                     aria-label="Nombre de la mesa"

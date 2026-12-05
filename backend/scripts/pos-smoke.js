@@ -202,6 +202,20 @@ async function main() {
 
     const freed = await call('GET', `/locations/${location.id}/pos/floor`);
     check('la mesa queda libre', freed.json.areas?.[0]?.tables?.[0]?.order === null, why(freed));
+
+    console.log('\nÁreas');
+    const areaId = area.json.area?.id;
+    const renamed = await call('PATCH', `/pos/areas/${areaId}`, { name: 'Salón principal' });
+    check('renombrar un área', renamed.status === 200 && renamed.json.area?.name === 'Salón principal', why(renamed));
+    const reopened = await call('POST', `/locations/${location.id}/pos/orders`, { tableId });
+    const blocked = await call('DELETE', `/pos/areas/${areaId}`);
+    check('no dejar eliminar un área con cuentas abiertas', blocked.status === 409, why(blocked));
+    await call('POST', `/pos/orders/${reopened.json.order?.id}/cancel`, { reason: 'Prueba' });
+    const removed = await call('DELETE', `/pos/areas/${areaId}`);
+    const afterRemoval = await call('GET', `/locations/${location.id}/pos/floor`);
+    check('eliminar un área la quita del mapa', removed.status === 200 && afterRemoval.json.areas?.length === 0, why(afterRemoval));
+    const again2 = await call('POST', `/locations/${location.id}/pos/areas`, { name: 'Salón principal' });
+    check('poder crear otra área con el mismo nombre', again2.status === 201, why(again2));
   } finally {
     server.close();
     // Limpieza en orden, para no chocar con las relaciones.
