@@ -1,17 +1,13 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { posApi } from '../../lib/posApi'
-import { setPosStaff } from '../../lib/posStaff'
-import type { PosStaff } from '../../lib/posStaff'
 
 // Pantalla de bloqueo: cada quien entra con su PIN de 4 dígitos.
-export function PinLock({ token, locationId, place, admin, onUnlock }: {
-  token: string
-  locationId: string
+export function PinLock({ place, admin = false, check }: {
   place: string
   // La cuenta con la que entró este dispositivo es de gerente o superior.
-  admin: boolean
-  onUnlock: (staff: PosStaff) => void
+  admin?: boolean
+  // Revisa el PIN y deja entrar; si es incorrecto, lanza el error con el motivo.
+  check: (pin: string) => Promise<void>
 }) {
   const [pin, setPin] = useState('')
   const [error, setError] = useState('')
@@ -21,14 +17,7 @@ export function PinLock({ token, locationId, place, admin, onUnlock }: {
     if (pin.length !== 4 || busy) return
     let cancelled = false
     setBusy(true)
-    posApi
-      .staffLogin(token, locationId, pin)
-      .then((data) => {
-        if (cancelled) return
-        const staff: PosStaff = { token: data.token, id: data.staff.id, name: data.staff.name, manager: data.staff.manager }
-        setPosStaff(staff)
-        onUnlock(staff)
-      })
+    check(pin)
       .catch((caught) => {
         if (cancelled) return
         setError(caught instanceof Error ? caught.message : 'No se pudo revisar el PIN')

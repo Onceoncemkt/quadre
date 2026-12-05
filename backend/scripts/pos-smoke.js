@@ -41,10 +41,15 @@ async function main() {
 
   // Pase del empleado identificado con PIN; vacío = sin PIN.
   let staffToken = '';
-  async function call(method, path, body) {
+  // bearer: para probar el enlace de meseros, donde el pase del PIN es la única credencial.
+  async function call(method, path, body, bearer) {
     const res = await fetch(base + path, {
       method,
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, ...(staffToken ? { 'X-Pos-Staff': staffToken } : {}) },
+      headers: {
+        'Content-Type': 'application/json',
+        ...(bearer === null ? {} : { Authorization: `Bearer ${bearer || token}` }),
+        ...(staffToken && !bearer ? { 'X-Pos-Staff': staffToken } : {}),
+      },
       body: body ? JSON.stringify(body) : undefined,
     });
     let json = null;
@@ -251,6 +256,32 @@ async function main() {
     const sideCancel = await call('POST', `/pos/orders/${side.json.order?.id}/cancel`, { reason: 'Prueba' });
     check('y cancelar la cuenta completa', sideCancel.status === 200, why(sideCancel));
     staffToken = waiterToken;
+
+    console.log('\nEnlace para meseros');
+    const link = await call('POST', `/locations/${location.id}/pos/terminal-link`);
+    const code = link.json.code;
+    const info = await call('GET', `/pos/terminal/${code}`, undefined, null);
+    check('el enlace abre sin cuenta y dice de qué sucursal es', link.status === 200 && info.status === 200 && info.json.location?.id === location.id, why(info));
+    const badLink = await call('GET', '/pos/terminal/no-existe', undefined, null);
+    check('un enlace inventado no sirve', badLink.status === 404, why(badLink));
+    const linkWrong = await call('POST', `/pos/terminal/${code}/login`, { pin: '0000' }, null);
+    const linkLogin = await call('POST', `/pos/terminal/${code}/login`, { pin: '1234' }, null);
+    check('entrar por el enlace solo con PIN', linkWrong.status === 401 && linkLogin.status === 200 && linkLogin.json.staff?.name === 'Mesero de prueba', why(linkLogin));
+    const pass = linkLogin.json.token;
+    const linkFloor = await call('GET', `/locations/${location.id}/pos/floor`, undefined, pass);
+    const linkOrder = await call('GET', `/pos/orders/${orderId}`, undefined, pass);
+    check('con ese pase ve la sala y su propia cuenta', linkFloor.status === 200 && linkOrder.status === 200, why(linkFloor));
+    const linkSales = await call('GET', `/locations/${location.id}/pos/sales`, undefined, pass);
+    const linkConfig = await call('POST', `/businesses/${business.id}/menu/categories`, { name: 'Intrusa' }, pass);
+    check('pero no ve ventas ni cambia el menú', linkSales.status === 403 && linkConfig.status === 403, why(linkSales));
+    const side2 = await call('POST', `/locations/${location.id}/pos/orders`, { tableId: table2.json.table?.id }, pass);
+    check('abrir una cuenta por el enlace queda a su nombre', side2.status === 201 && side2.json.order?.openedBy?.name === 'Mesero de prueba', why(side2));
+    staffToken = bossToken;
+    await call('POST', `/pos/orders/${side2.json.order?.id}/cancel`, { reason: 'Prueba' });
+    staffToken = waiterToken;
+    const relink = await call('POST', `/locations/${location.id}/pos/terminal-link`);
+    const oldLink = await call('GET', `/pos/terminal/${code}`, undefined, null);
+    check('al regenerar el enlace, el anterior deja de servir', relink.status === 200 && oldLink.status === 404, why(oldLink));
 
     console.log('\nSala y cobro');
     const floor = await call('GET', `/locations/${location.id}/pos/floor`);

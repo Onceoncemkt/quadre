@@ -61,23 +61,40 @@ function minutesSince(iso: string) {
   return Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 60000))
 }
 
-export function PosPage() {
-  const { token, memberships } = useAuth()
+// session: cuando se entra por el enlace para meseros, sin cuenta de Quadre.
+export type PosTerminalSession = {
+  token: string
+  location: { id: string; name: string }
+  staff: { id: string; name: string; manager: boolean }
+  onLock: () => void
+}
+
+export function PosPage({ session }: { session?: PosTerminalSession }) {
+  const auth = useAuth()
+  const token = session ? session.token : auth.token
+  const memberships = auth.memberships
   const navigate = useNavigate()
 
+  const sessionLocationId = session?.location.id
+  const sessionLocationName = session?.location.name
+  const sessionManager = session?.staff.manager
   const locations = useMemo(
     () =>
-      memberships.flatMap((membership) =>
+      sessionLocationId
+        ? [{ id: sessionLocationId, name: sessionLocationName || '', role: sessionManager ? 'MANAGER' : 'STAFF' }]
+        : memberships.flatMap((membership) =>
         membership.business.locations
           .filter((location) => !membership.locationId || membership.locationId === location.id)
           .map((location) => ({ id: location.id, name: location.name, role: membership.role })),
       ),
-    [memberships],
+    [memberships, sessionLocationId, sessionLocationName, sessionManager],
   )
   const [locationId, setLocationId] = useState('')
   const location = locations.find((item) => item.id === locationId) || locations[0]
   // Quién usa la tablet. Si hay alguien con PIN, sus permisos mandan sobre los de la cuenta.
-  const [staff, setStaff] = useState<PosStaff | null>(getPosStaff)
+  const [staff, setStaff] = useState<PosStaff | null>(() =>
+    session ? { token: '', id: session.staff.id, name: session.staff.name, manager: session.staff.manager } : getPosStaff(),
+  )
   const [requirePin, setRequirePin] = useState(false)
   const canManage = staff ? staff.manager : Boolean(location && managerRoles.includes(location.role))
 
@@ -132,15 +149,20 @@ export function PosPage() {
   const activeCategory = categories.find((category) => category.id === categoryId) || categories[0]
   const selectedOrderId = selectedTable?.order?.id || ''
 
+  const onSessionLock = session?.onLock
   const fail = useCallback((caught: unknown) => {
     const message = caught instanceof Error ? caught.message : 'Algo salió mal'
     // El pase del PIN venció o lo quitaron: hay que volver a identificarse.
     if (message.includes('PIN')) {
+      if (onSessionLock) {
+        onSessionLock()
+        return
+      }
       setPosStaff(null)
       setStaff(null)
     }
     setError(message)
-  }, [])
+  }, [onSessionLock])
 
   const loadFloor = useCallback(async () => {
     if (!token || !location) return
@@ -150,6 +172,10 @@ export function PosPage() {
   }, [token, location])
 
   function lock() {
+    if (session) {
+      session.onLock()
+      return
+    }
     setPosStaff(null)
     setStaff(null)
     setSelectedTableId('')
@@ -157,8 +183,18 @@ export function PosPage() {
   }
 
   // ¿Esta sucursal pide PIN? Sí, en cuanto alguien del equipo tiene uno.
+  // Una cuenta de gerente o superior entra directo, sin PIN. Con el enlace
+  // para meseros el PIN ya se pidió antes de llegar aquí.
+  const accountIsAdmin = Boolean(!session && location && managerRoles.includes(location.role))
+  const viaLink = Boolean(session)
   useEffect(() => {
-    if (!token || !location) return
+    if (!token || !location || viaLink) return
+    if (accountIsAdmin) {
+      setRequirePin(false)
+      setPosStaff(null)
+      setStaff(null)
+      return
+    }
     let cancelled = false
     posApi
       .staffInfo(token, location.id)
@@ -174,11 +210,11 @@ export function PosPage() {
     return () => {
       cancelled = true
     }
-  }, [token, location])
+  }, [token, location, accountIsAdmin, viaLink])
 
   // Si nadie toca la pantalla en dos minutos, se bloquea para el siguiente mesero.
   useEffect(() => {
-    if (!requirePin || !staff) return
+    if ((!requirePin && !viaLink) || !staff) return
     let timer = window.setTimeout(lock, 120000)
     const reset = () => {
       window.clearTimeout(timer)
@@ -191,7 +227,9 @@ export function PosPage() {
       window.removeEventListener('pointerdown', reset)
       window.removeEventListener('keydown', reset)
     }
-  }, [requirePin, staff])
+    // lock se redefine en cada render; el temporizador solo depende de quién está dentro.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [requirePin, staff, viaLink])
 
   // Carga inicial y al cambiar de sucursal.
   useEffect(() => {
@@ -591,7 +629,17 @@ export function PosPage() {
   }
 
   if (requirePin && !staff && token) {
-    return <PinLock token={token} locationId={location.id} place={location.name} admin={managerRoles.includes(location.role)} onUnlock={setStaff} />
+    return (
+      <PinLock
+        place={location.name}
+        check={async (pin) => {
+          const data = await posApi.staffLogin(token, location.id, pin)
+          const next: PosStaff = { token: data.token, id: data.staff.id, name: data.staff.name, manager: data.staff.manager }
+          setPosStaff(next)
+          setStaff(next)
+        }}
+      />
+    )
   }
 
   const pendingToSend = order ? order.items.filter((item) => item.status === 'CAPTURADO').length : 0
@@ -620,10 +668,10 @@ export function PosPage() {
     <div className="pos-shell">
       <header className="pos-top">
         <div className="pos-brand">
-          <Link to="/app" className="pos-back">Quadre</Link>
+          {session ? <span className="pos-back">Quadre</span> : <Link to="/app" className="pos-back">Quadre</Link>}
           <span className="pos-place">{location.name}</span>
         </div>
-        <nav className="pos-nav" aria-label="Secciones del punto de venta">
+        <nav className="pos-nav" aria-label="Secciones del punto de venta" hidden={viaLink}>
           <span className="pos-nav-item is-current" aria-current="page">Sala</span>
           {(!staff || staff.manager) && (
             <Link to="/pos/monitor" className="pos-nav-item" onClick={(event) => { event.preventDefault(); tryLeave('/pos/monitor') }}>Cocina</Link>

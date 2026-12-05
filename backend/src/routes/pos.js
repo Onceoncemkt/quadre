@@ -3,12 +3,14 @@
 // Configuración (sala, estaciones, menú), órdenes, monitores de
 // producción y cobro. Los montos se calculan en centavos enteros.
 // ============================================================
+const crypto = require('crypto');
 const { Router } = require('express');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
+const rateLimit = require('express-rate-limit');
 const { z } = require('zod');
 const { prisma } = require('../lib/prisma');
-const { authMiddleware } = require('../middleware/auth');
+const { verifyAuthToken } = require('../lib/auth');
 
 const posRouter = Router();
 const managerRoles = ['OWNER', 'ADMIN', 'MANAGER'];
@@ -180,7 +182,53 @@ function handler(fn) {
   };
 }
 
+// Entrada al punto de venta por dos caminos: la sesión de una cuenta de
+// Quadre, o el pase de un empleado que entró solo con su PIN desde el enlace
+// para meseros. En el segundo caso req.userId es un objeto con sus datos.
+const isStaffSession = (actor) => Boolean(actor) && typeof actor === 'object';
+const accountId = (req) => (typeof req.userId === 'string' ? req.userId : null);
+
+function posAuth(req, res, next) {
+  const [scheme, token] = (req.headers.authorization || '').split(' ');
+  if (scheme !== 'Bearer' || !token) {
+    res.status(401).json({ ok: false, error: 'Token Bearer requerido' });
+    return;
+  }
+  try {
+    const payload = verifyAuthToken(token);
+    if (payload && payload.userId) {
+      req.userId = payload.userId;
+      next();
+      return;
+    }
+  } catch (_error) {
+    // No es de cuenta; puede ser el pase de un empleado.
+  }
+  try {
+    const payload = jwt.verify(token, staffSecret());
+    req.userId = { staffId: payload.staffId, businessId: payload.businessId, locationId: payload.locationId || null };
+    next();
+  } catch (_error) {
+    res.status(401).json({ ok: false, error: 'Tu sesión venció. Vuelve a escribir tu PIN.' });
+  }
+}
+
+async function activeStaff(staffId, businessId) {
+  return prisma.employee.findFirst({
+    where: { id: staffId, businessId, active: true, status: 'ACTIVO', posPinHash: { not: null } },
+    select: { id: true, name: true, posManager: true },
+  });
+}
+
 async function requireBusinessAccess(userId, businessId, roles = []) {
+  if (isStaffSession(userId)) {
+    if (userId.businessId !== businessId) throw new HttpError(403, 'No autorizado para esta acción');
+    const employee = await activeStaff(userId.staffId, businessId);
+    if (!employee) throw new HttpError(401, 'Tu PIN ya no es válido. Vuelve a escribirlo.');
+    const role = employee.posManager ? 'MANAGER' : 'STAFF';
+    if (roles.length && !roles.includes(role)) throw new HttpError(403, 'No autorizado para esta acción');
+    return { role, locationId: userId.locationId };
+  }
   const membership = await prisma.membership.findUnique({
     where: { userId_businessId: { userId, businessId } },
   });
@@ -207,9 +255,16 @@ async function requireLocationAccess(userId, locationId, roles = []) {
 // como un pase firmado de un turno; la sesión de la cuenta sigue siendo la
 // del dispositivo.
 const staffSecret = () => `${process.env.JWT_SECRET || 'change-me'}:pos-staff`;
-const signStaff = (employee) => jwt.sign({ staffId: employee.id, businessId: employee.businessId }, staffSecret(), { expiresIn: '16h' });
+const signStaff = (employee, locationId) =>
+  jwt.sign({ staffId: employee.id, businessId: employee.businessId, ...(locationId ? { locationId } : {}) }, staffSecret(), { expiresIn: '16h' });
 
 async function staffFrom(req, businessId) {
+  if (isStaffSession(req.userId)) {
+    if (req.userId.businessId !== businessId) return null;
+    const employee = await activeStaff(req.userId.staffId, businessId);
+    if (!employee) throw new HttpError(401, 'Tu PIN ya no es válido. Vuelve a escribirlo.');
+    return employee;
+  }
   const raw = req.headers['x-pos-staff'];
   if (!raw) return null;
   let payload;
@@ -306,7 +361,7 @@ function presentOrder(order) {
 
 posRouter.get(
   '/locations/:locationId/pos/config',
-  authMiddleware,
+  posAuth,
   handler(async (req, res) => {
     const { location } = await requireLocationAccess(req.userId, req.params.locationId);
     // all=true incluye lo desactivado; lo usa la pantalla de configuración.
@@ -344,7 +399,7 @@ posRouter.get(
 
 posRouter.post(
   '/locations/:locationId/pos/areas',
-  authMiddleware,
+  posAuth,
   handler(async (req, res) => {
     const { location } = await requireLocationAccess(req.userId, req.params.locationId, managerRoles);
     const data = areaSchema.parse(req.body);
@@ -355,7 +410,7 @@ posRouter.post(
 
 posRouter.patch(
   '/pos/areas/:areaId',
-  authMiddleware,
+  posAuth,
   handler(async (req, res) => {
     const current = await prisma.posArea.findUnique({ where: { id: req.params.areaId } });
     if (!current || !current.active) throw new HttpError(404, 'Área no encontrada');
@@ -370,7 +425,7 @@ posRouter.patch(
 // que las cuentas ya cobradas conserven su mesa en el historial.
 posRouter.delete(
   '/pos/areas/:areaId',
-  authMiddleware,
+  posAuth,
   handler(async (req, res) => {
     const current = await prisma.posArea.findUnique({ where: { id: req.params.areaId } });
     if (!current || !current.active) throw new HttpError(404, 'Área no encontrada');
@@ -393,7 +448,7 @@ posRouter.delete(
 
 posRouter.post(
   '/pos/areas/:areaId/tables',
-  authMiddleware,
+  posAuth,
   handler(async (req, res) => {
     const area = await prisma.posArea.findUnique({ where: { id: req.params.areaId } });
     if (!area) throw new HttpError(404, 'Área no encontrada');
@@ -406,7 +461,7 @@ posRouter.post(
 
 posRouter.patch(
   '/pos/tables/:tableId',
-  authMiddleware,
+  posAuth,
   handler(async (req, res) => {
     const current = await prisma.posTable.findUnique({ where: { id: req.params.tableId }, include: { area: true } });
     if (!current) throw new HttpError(404, 'Mesa no encontrada');
@@ -427,7 +482,7 @@ posRouter.patch(
 // Guarda de una vez la posición de las mesas de un área en el mapa.
 posRouter.put(
   '/pos/areas/:areaId/layout',
-  authMiddleware,
+  posAuth,
   handler(async (req, res) => {
     const area = await prisma.posArea.findUnique({ where: { id: req.params.areaId } });
     if (!area) throw new HttpError(404, 'Área no encontrada');
@@ -447,7 +502,7 @@ posRouter.put(
 
 posRouter.post(
   '/locations/:locationId/pos/stations',
-  authMiddleware,
+  posAuth,
   handler(async (req, res) => {
     const { location } = await requireLocationAccess(req.userId, req.params.locationId, managerRoles);
     const { categoryIds = [], ...data } = stationSchema.parse(req.body);
@@ -471,7 +526,7 @@ posRouter.post(
 
 posRouter.post(
   '/businesses/:businessId/menu/categories',
-  authMiddleware,
+  posAuth,
   handler(async (req, res) => {
     await requireBusinessAccess(req.userId, req.params.businessId, managerRoles);
     const data = categorySchema.parse(req.body);
@@ -482,7 +537,7 @@ posRouter.post(
 
 posRouter.post(
   '/businesses/:businessId/menu/modifier-groups',
-  authMiddleware,
+  posAuth,
   handler(async (req, res) => {
     await requireBusinessAccess(req.userId, req.params.businessId, managerRoles);
     const { options, ...data } = modifierGroupSchema.parse(req.body);
@@ -506,7 +561,7 @@ posRouter.post(
 
 posRouter.post(
   '/businesses/:businessId/menu/products',
-  authMiddleware,
+  posAuth,
   handler(async (req, res) => {
     const { businessId } = req.params;
     await requireBusinessAccess(req.userId, businessId, managerRoles);
@@ -532,7 +587,7 @@ posRouter.post(
 
 posRouter.patch(
   '/businesses/:businessId/menu/categories/:categoryId',
-  authMiddleware,
+  posAuth,
   handler(async (req, res) => {
     const { businessId, categoryId } = req.params;
     await requireBusinessAccess(req.userId, businessId, managerRoles);
@@ -546,7 +601,7 @@ posRouter.patch(
 
 posRouter.patch(
   '/businesses/:businessId/menu/products/:productId',
-  authMiddleware,
+  posAuth,
   handler(async (req, res) => {
     const { businessId, productId } = req.params;
     await requireBusinessAccess(req.userId, businessId, managerRoles);
@@ -567,7 +622,7 @@ posRouter.patch(
 
 posRouter.patch(
   '/pos/stations/:stationId',
-  authMiddleware,
+  posAuth,
   handler(async (req, res) => {
     const current = await prisma.posStation.findUnique({ where: { id: req.params.stationId } });
     if (!current) throw new HttpError(404, 'Estación no encontrada');
@@ -597,10 +652,84 @@ posRouter.patch(
 
 // ---------- Personal ----------
 
+// ---------- Enlace para meseros ----------
+// El enlace es público, así que el PIN tiene límite de intentos por conexión.
+const pinLimiter = rateLimit({
+  windowMs: 5 * 60 * 1000,
+  limit: 40,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { ok: false, error: 'Demasiados intentos. Espera unos minutos y vuelve a probar tu PIN.' },
+});
+
+async function locationByCode(code) {
+  const location = await prisma.location.findFirst({
+    where: { posCode: code, active: true },
+    include: { business: { select: { id: true, name: true } } },
+  });
+  if (!location) throw new HttpError(404, 'Este enlace ya no es válido. Pide el enlace nuevo a tu gerente.');
+  return location;
+}
+
+posRouter.get(
+  '/pos/terminal/:code',
+  handler(async (req, res) => {
+    const location = await locationByCode(req.params.code);
+    res.json({ ok: true, location: { id: location.id, name: location.name }, business: location.business.name });
+  }),
+);
+
+posRouter.post(
+  '/pos/terminal/:code/login',
+  pinLimiter,
+  handler(async (req, res) => {
+    const location = await locationByCode(req.params.code);
+    const { pin: pinValue } = staffLoginSchema.parse(req.body);
+    const candidates = await prisma.employee.findMany({
+      where: { businessId: location.businessId, active: true, status: 'ACTIVO', posPinHash: { not: null } },
+    });
+    let found = null;
+    for (const employee of candidates) {
+      if (await bcrypt.compare(pinValue, employee.posPinHash)) {
+        found = employee;
+        break;
+      }
+    }
+    if (!found) throw new HttpError(401, 'PIN incorrecto');
+    res.json({
+      ok: true,
+      token: signStaff(found, location.id),
+      staff: { id: found.id, name: found.name, manager: found.posManager },
+      location: { id: location.id, name: location.name },
+    });
+  }),
+);
+
+posRouter.get(
+  '/locations/:locationId/pos/terminal-link',
+  posAuth,
+  handler(async (req, res) => {
+    const { location } = await requireLocationAccess(req.userId, req.params.locationId, managerRoles);
+    res.json({ ok: true, code: location.posCode || null });
+  }),
+);
+
+// Crea el enlace o lo cambia por uno nuevo; el anterior deja de funcionar.
+posRouter.post(
+  '/locations/:locationId/pos/terminal-link',
+  posAuth,
+  handler(async (req, res) => {
+    const { location } = await requireLocationAccess(req.userId, req.params.locationId, managerRoles);
+    const code = crypto.randomBytes(9).toString('base64url');
+    await prisma.location.update({ where: { id: location.id }, data: { posCode: code } });
+    res.json({ ok: true, code });
+  }),
+);
+
 // Para la pantalla de bloqueo: si esta sucursal pide PIN.
 posRouter.get(
   '/locations/:locationId/pos/staff',
-  authMiddleware,
+  posAuth,
   handler(async (req, res) => {
     const { location } = await requireLocationAccess(req.userId, req.params.locationId);
     const withPin = await prisma.employee.count({
@@ -612,7 +741,7 @@ posRouter.get(
 
 posRouter.post(
   '/locations/:locationId/pos/staff/login',
-  authMiddleware,
+  posAuth,
   handler(async (req, res) => {
     const { location } = await requireLocationAccess(req.userId, req.params.locationId);
     const { pin: pinValue } = staffLoginSchema.parse(req.body);
@@ -633,7 +762,7 @@ posRouter.post(
 
 posRouter.get(
   '/businesses/:businessId/pos/staff',
-  authMiddleware,
+  posAuth,
   handler(async (req, res) => {
     await requireBusinessAccess(req.userId, req.params.businessId, managerRoles);
     const employees = await prisma.employee.findMany({
@@ -646,7 +775,7 @@ posRouter.get(
 
 posRouter.post(
   '/businesses/:businessId/pos/staff',
-  authMiddleware,
+  posAuth,
   handler(async (req, res) => {
     const { businessId } = req.params;
     await requireBusinessAccess(req.userId, businessId, managerRoles);
@@ -667,7 +796,7 @@ posRouter.post(
 
 posRouter.patch(
   '/businesses/:businessId/pos/staff/:employeeId',
-  authMiddleware,
+  posAuth,
   handler(async (req, res) => {
     const { businessId, employeeId } = req.params;
     await requireBusinessAccess(req.userId, businessId, managerRoles);
@@ -690,7 +819,7 @@ posRouter.patch(
 
 posRouter.get(
   '/locations/:locationId/pos/floor',
-  authMiddleware,
+  posAuth,
   handler(async (req, res) => {
     const { location } = await requireLocationAccess(req.userId, req.params.locationId);
     const viewer = await staffFrom(req, location.businessId);
@@ -739,7 +868,7 @@ posRouter.get(
 
 posRouter.post(
   '/locations/:locationId/pos/orders',
-  authMiddleware,
+  posAuth,
   handler(async (req, res) => {
     const { location } = await requireLocationAccess(req.userId, req.params.locationId);
     const data = orderSchema.parse(req.body);
@@ -770,7 +899,7 @@ posRouter.post(
             type,
             locationId: location.id,
             folio: (last._max.folio || 0) + 1,
-            openedById: req.userId,
+            openedById: accountId(req),
             staffId: staff ? staff.id : null,
           },
           include: orderInclude,
@@ -785,7 +914,7 @@ posRouter.post(
 
 posRouter.get(
   '/pos/orders/:orderId',
-  authMiddleware,
+  posAuth,
   handler(async (req, res) => {
     const access = await requireOrderAccess(req.userId, req.params.orderId);
     await requireOwnOrder(req, access.order, access.location.businessId);
@@ -796,7 +925,7 @@ posRouter.get(
 
 posRouter.post(
   '/pos/orders/:orderId/items',
-  authMiddleware,
+  posAuth,
   handler(async (req, res) => {
     const { order, location } = await requireOrderAccess(req.userId, req.params.orderId);
     await requireOwnOrder(req, order, location.businessId);
@@ -851,7 +980,7 @@ posRouter.post(
 // Envía a producción lo capturado y lo rutea a la estación de su categoría.
 posRouter.post(
   '/pos/orders/:orderId/send',
-  authMiddleware,
+  posAuth,
   handler(async (req, res) => {
     const { order, location } = await requireOrderAccess(req.userId, req.params.orderId);
     await requireOwnOrder(req, order, location.businessId);
@@ -895,7 +1024,7 @@ posRouter.post(
 // Cambia la cuenta completa a otra mesa libre de la misma sucursal.
 posRouter.post(
   '/pos/orders/:orderId/move',
-  authMiddleware,
+  posAuth,
   handler(async (req, res) => {
     const { order, location } = await requireOrderAccess(req.userId, req.params.orderId);
     await requireOwnOrder(req, order, location.businessId);
@@ -922,7 +1051,7 @@ posRouter.post(
 
 posRouter.post(
   '/pos/orders/:orderId/request-bill',
-  authMiddleware,
+  posAuth,
   handler(async (req, res) => {
     const { order, location } = await requireOrderAccess(req.userId, req.params.orderId);
     await requireOwnOrder(req, order, location.businessId);
@@ -940,7 +1069,7 @@ posRouter.post(
 
 posRouter.get(
   '/pos/stations/:stationId/tickets',
-  authMiddleware,
+  posAuth,
   handler(async (req, res) => {
     const station = await prisma.posStation.findUnique({ where: { id: req.params.stationId } });
     if (!station) throw new HttpError(404, 'Estación no encontrada');
@@ -999,7 +1128,7 @@ async function requireItemAccess(userId, itemId, roles = []) {
 // la cocina ya lo está preparando con lo que vio en su monitor.
 posRouter.patch(
   '/pos/order-items/:itemId',
-  authMiddleware,
+  posAuth,
   handler(async (req, res) => {
     const { notes } = itemNoteSchema.parse(req.body);
     const item = await requireItemAccess(req.userId, req.params.itemId);
@@ -1013,7 +1142,7 @@ posRouter.patch(
 
 posRouter.post(
   '/pos/order-items/:itemId/ready',
-  authMiddleware,
+  posAuth,
   handler(async (req, res) => {
     const item = await requireItemAccess(req.userId, req.params.itemId);
     if (item.status !== 'ENVIADO') throw new HttpError(409, 'Este producto no está en producción');
@@ -1027,7 +1156,7 @@ posRouter.post(
 
 posRouter.post(
   '/pos/order-items/:itemId/delivered',
-  authMiddleware,
+  posAuth,
   handler(async (req, res) => {
     const item = await requireItemAccess(req.userId, req.params.itemId);
     if (item.status !== 'LISTO') throw new HttpError(409, 'Este producto aún no está listo');
@@ -1043,7 +1172,7 @@ posRouter.post(
 // a producción requiere gerente o superior, siempre con motivo.
 posRouter.post(
   '/pos/order-items/:itemId/cancel',
-  authMiddleware,
+  posAuth,
   handler(async (req, res) => {
     const { reason } = cancelSchema.parse(req.body);
     const current = await requireItemAccess(req.userId, req.params.itemId);
@@ -1060,7 +1189,7 @@ posRouter.post(
       data: {
         status: 'CANCELADO',
         cancelledAt: new Date(),
-        cancelledById: req.userId,
+        cancelledById: accountId(req),
         cancelledByStaffId: staff ? staff.id : null,
         cancelReason: reason,
       },
@@ -1073,7 +1202,7 @@ posRouter.post(
 
 posRouter.post(
   '/pos/orders/:orderId/pay',
-  authMiddleware,
+  posAuth,
   handler(async (req, res) => {
     const { order, location, membership } = await requireOrderAccess(req.userId, req.params.orderId);
     if (!openOrderStatuses.includes(order.status)) throw new HttpError(409, 'La orden ya está cerrada');
@@ -1115,7 +1244,7 @@ posRouter.post(
           tip: fromCents(toCents(payment.tip)),
           moneyAccountId: payment.moneyAccountId,
           reference: payment.reference,
-          createdById: req.userId,
+          createdById: accountId(req),
           staffId: cashier ? cashier.id : null,
         })),
       }),
@@ -1149,7 +1278,7 @@ function mexicoDayRange(dateString) {
 // agrupado como lo pide el cierre de turno (canal y forma de pago).
 posRouter.get(
   '/locations/:locationId/pos/closing-draft',
-  authMiddleware,
+  posAuth,
   handler(async (req, res) => {
     const { location } = await requireLocationAccess(req.userId, req.params.locationId, managerRoles);
     const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' });
@@ -1190,7 +1319,7 @@ posRouter.get(
 
 posRouter.get(
   '/locations/:locationId/pos/sales',
-  authMiddleware,
+  posAuth,
   handler(async (req, res) => {
     const { location } = await requireLocationAccess(req.userId, req.params.locationId, managerRoles);
     const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' });
@@ -1282,7 +1411,7 @@ posRouter.get(
 
 posRouter.post(
   '/pos/orders/:orderId/cancel',
-  authMiddleware,
+  posAuth,
   handler(async (req, res) => {
     const { reason } = cancelSchema.parse(req.body);
     const { order, location, membership } = await requireOrderAccess(req.userId, req.params.orderId);
@@ -1294,7 +1423,7 @@ posRouter.post(
     const [, updated] = await prisma.$transaction([
       prisma.posOrderItem.updateMany({
         where: { orderId: order.id, status: { in: ['CAPTURADO', 'ENVIADO', 'LISTO'] } },
-        data: { status: 'CANCELADO', cancelledAt, cancelledById: req.userId, cancelReason: reason },
+        data: { status: 'CANCELADO', cancelledAt, cancelledById: accountId(req), cancelReason: reason },
       }),
       prisma.posOrder.update({
         where: { id: order.id },
