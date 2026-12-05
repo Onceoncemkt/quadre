@@ -1443,3 +1443,18 @@ a.pos-link {
 .pos-form-stack input {
   font-weight: 400;
 }
+
+.pos-cfg-print {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 860px;
+}
+
+.pos-cfg-print label.pos-cfg-row select {
+  max-width: 100%;
+}
+
+.pos-mine-list strong.is-bad {
+  color: var(--red);
+}

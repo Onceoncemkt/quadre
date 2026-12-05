@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { posApi } from '../../lib/posApi'
 import type { AdminCategory, AdminConfig, AdminProduct, AdminStation, PrintSettings, StaffMember } from '../../lib/posApi'
 import { TicketFooter, TicketHeader, TicketStyle } from './ticket'
+import { PrintersPanel } from './PrintersPanel'
 import { getPosStaff } from '../../lib/posStaff'
 import { useAuth } from '../../state/auth'
 import './pos.css'
@@ -458,8 +459,9 @@ export function ConfigPage() {
 
       {tab === 'print' && print && (
         <section className="pos-cfg-print">
+          <PrintersPanel token={token} location={location} stations={stations} onStationsChanged={load} />
           <div className="pos-cfg-card">
-            <h3>Cuenta impresa</h3>
+            <h3>Cómo se ve la cuenta</h3>
             <p className="pos-hint">Aplica a todas las cuentas que se impriman en {location.name}.</p>
             <div className="pos-inline-form">
               <span className="pos-form-label">Papel</span>
@@ -502,10 +504,10 @@ export function ConfigPage() {
               >
                 Guardar
               </button>
-              <button type="button" className="pos-btn" onClick={() => window.print()}>Imprimir prueba</button>
+              <button type="button" className="pos-btn" onClick={() => window.print()}>Ver en el navegador</button>
             </div>
             <p className="pos-hint">
-              La prueba sale con lo que ves en pantalla, aunque no lo hayas guardado. La impresora se elige en la ventana de impresión de este dispositivo.
+              El papel y la letra de aquí son para imprimir desde el navegador. En las impresoras de arriba, el papel es el de cada una y el resto se toma de aquí.
             </p>
           </div>
         </section>

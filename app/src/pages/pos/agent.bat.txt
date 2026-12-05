@@ -1,0 +1,172 @@
+@echo off
+title Quadre impresion
+set "QUADRE_SELF=%~f0"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$m='#QUADRE'+'-PS#'; $s=[IO.File]::ReadAllText($env:QUADRE_SELF); Invoke-Expression $s.Substring($s.LastIndexOf($m)+$m.Length)"
+echo.
+echo El programa se detuvo. Cierra esta ventana y vuelve a abrirlo.
+pause
+exit /b
+#QUADRE-PS#
+$ErrorActionPreference = 'Stop'
+$Api = '__API__'
+$Key = '__KEY__'
+$Place = '__PLACE__'
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+
+function Say($text) {
+  Write-Host ((Get-Date -Format 'HH:mm:ss') + '  ' + $text)
+}
+
+Write-Host ''
+Write-Host ('  Quadre - impresion de ' + $Place)
+Write-Host '  Deja esta ventana abierta (puedes minimizarla).'
+Write-Host ''
+
+# Una sola copia a la vez: dos imprimirian todo doble.
+$created = $false
+$mutex = New-Object System.Threading.Mutex($true, 'QuadreImpresion', [ref]$created)
+if (-not $created) {
+  Say 'Ya hay otra ventana de Quadre impresion abierta. Esta se puede cerrar.'
+  return
+}
+
+# La primera vez se copia a una carpeta fija y se pone a abrir sola al prender.
+try {
+  $dir = Join-Path $env:LOCALAPPDATA 'Quadre'
+  $target = Join-Path $dir 'Quadre impresion.bat'
+  if ($env:QUADRE_SELF -and ($env:QUADRE_SELF -ne $target)) {
+    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    Copy-Item -LiteralPath $env:QUADRE_SELF -Destination $target -Force
+    $shell = New-Object -ComObject WScript.Shell
+    $link = $shell.CreateShortcut((Join-Path ([Environment]::GetFolderPath('Startup')) 'Quadre impresion.lnk'))
+    $link.TargetPath = $target
+    $link.WorkingDirectory = $dir
+    $link.WindowStyle = 7
+    $link.Save()
+    Say 'Instalado. Se abrira solo cada vez que prendas la computadora.'
+  }
+} catch {
+  Say ('No se pudo dejar instalado para abrir solo: ' + $_.Exception.Message)
+}
+
+Add-Type -TypeDefinition @"
+using System;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+
+public class QuadreRaw {
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+  public class DOCINFO {
+    [MarshalAs(UnmanagedType.LPWStr)] public string pDocName;
+    [MarshalAs(UnmanagedType.LPWStr)] public string pOutputFile;
+    [MarshalAs(UnmanagedType.LPWStr)] public string pDataType;
+  }
+
+  [DllImport("winspool.drv", EntryPoint = "OpenPrinterW", SetLastError = true, CharSet = CharSet.Unicode)]
+  static extern bool OpenPrinter(string name, out IntPtr handle, IntPtr defaults);
+  [DllImport("winspool.drv", SetLastError = true)]
+  static extern bool ClosePrinter(IntPtr handle);
+  [DllImport("winspool.drv", EntryPoint = "StartDocPrinterW", SetLastError = true, CharSet = CharSet.Unicode)]
+  static extern int StartDocPrinter(IntPtr handle, int level, [In] DOCINFO info);
+  [DllImport("winspool.drv", SetLastError = true)]
+  static extern bool EndDocPrinter(IntPtr handle);
+  [DllImport("winspool.drv", SetLastError = true)]
+  static extern bool StartPagePrinter(IntPtr handle);
+  [DllImport("winspool.drv", SetLastError = true)]
+  static extern bool EndPagePrinter(IntPtr handle);
+  [DllImport("winspool.drv", SetLastError = true)]
+  static extern bool WritePrinter(IntPtr handle, byte[] data, int count, out int written);
+
+  public static void Send(string printer, string title, byte[] data) {
+    IntPtr handle;
+    if (!OpenPrinter(printer, out handle, IntPtr.Zero)) throw new Win32Exception(Marshal.GetLastWin32Error());
+    try {
+      DOCINFO info = new DOCINFO();
+      info.pDocName = title;
+      info.pDataType = "RAW";
+      if (StartDocPrinter(handle, 1, info) == 0) throw new Win32Exception(Marshal.GetLastWin32Error());
+      try {
+        if (!StartPagePrinter(handle)) throw new Win32Exception(Marshal.GetLastWin32Error());
+        int written;
+        bool ok = WritePrinter(handle, data, data.Length, out written);
+        int code = Marshal.GetLastWin32Error();
+        EndPagePrinter(handle);
+        if (!ok) throw new Win32Exception(code);
+        if (written != data.Length) throw new Exception("La impresora no recibio el ticket completo");
+      } finally {
+        EndDocPrinter(handle);
+      }
+    } finally {
+      ClosePrinter(handle);
+    }
+  }
+}
+"@
+
+function Get-PrinterNames {
+  try {
+    return @(Get-CimInstance -ClassName Win32_Printer | ForEach-Object { $_.Name })
+  } catch {
+    try { return @(Get-WmiObject -Class Win32_Printer | ForEach-Object { $_.Name }) } catch { return @() }
+  }
+}
+
+function Call($path, $payload) {
+  $json = $payload | ConvertTo-Json -Compress -Depth 4
+  $bytes = [Text.Encoding]::UTF8.GetBytes($json)
+  return Invoke-RestMethod -Method Post -Uri ($Api + $path) -Headers @{ 'X-Agent-Key' = $Key } -ContentType 'application/json; charset=utf-8' -Body $bytes -TimeoutSec 20
+}
+
+$names = Get-PrinterNames
+Say ('Impresoras en esta computadora: ' + ($names -join ', '))
+$connected = $false
+$warned = $false
+$round = 0
+
+while ($true) {
+  try {
+    $round = $round + 1
+    if ($round % 30 -eq 0) { $names = Get-PrinterNames }
+    $answer = Call '/pos/agent/poll' @{ printers = @($names) }
+    if (-not $connected) {
+      Say 'Conectado a Quadre. Esperando tickets...'
+      $connected = $true
+      $warned = $false
+    }
+    foreach ($job in @($answer.jobs)) {
+      if (-not $job) { continue }
+      $result = @{ ok = $true }
+      try {
+        [QuadreRaw]::Send([string]$job.printer, [string]$job.title, [Convert]::FromBase64String([string]$job.data))
+        Say ('Impreso: ' + $job.title + ' en ' + $job.printer)
+      } catch {
+        $reason = $_.Exception.Message
+        if ($_.Exception.InnerException) { $reason = $_.Exception.InnerException.Message }
+        if ($reason.Length -gt 250) { $reason = $reason.Substring(0, 250) }
+        $result = @{ ok = $false; error = $reason }
+        Say ('NO se imprimio ' + $job.title + ' en ' + $job.printer + ': ' + $reason)
+      }
+      # Si el aviso no llega, Quadre lo volveria a mandar: se insiste unas veces.
+      for ($try = 1; $try -le 4; $try++) {
+        try {
+          Call ('/pos/agent/jobs/' + $job.id) $result | Out-Null
+          break
+        } catch {
+          Start-Sleep -Seconds 2
+        }
+      }
+    }
+  } catch {
+    $code = 0
+    try { $code = [int]$_.Exception.Response.StatusCode } catch { $code = 0 }
+    if ($code -eq 401) {
+      Say 'La llave de este equipo ya no sirve. Descarga el programa de nuevo desde Quadre, Configuracion, Impresion.'
+      Start-Sleep -Seconds 30
+    } elseif ($connected -or -not $warned) {
+      Say ('Sin conexion con Quadre, reintentando... (' + $_.Exception.Message + ')')
+      $warned = $true
+    }
+    $connected = $false
+  }
+  Start-Sleep -Seconds 2
+}

@@ -168,6 +168,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
     setError(message)
   }, [onSessionLock])
   const [mine, setMine] = useState<MySales | null>(null)
+  const [billPrinter, setBillPrinter] = useState(false)
   const [print, setPrint] = useState<PrintSettings>({ paper: 80, textSize: 'NORMAL', title: '', header: '', footer: '', tips: [10, 15, 20] })
   function openMine() {
     if (!token || !location) return
@@ -254,6 +255,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
         setCategories(config.categories)
         setModifierGroups(config.modifierGroups)
         setPrint(config.print)
+        setBillPrinter(config.billPrinter)
         setLoaded(true)
       })
       .catch((caught) => {
@@ -548,6 +550,13 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
         const data = await posApi.requestBill(token, order.id)
         setOrder(data.order)
         await loadFloor()
+      }
+      // Con impresora configurada, la cuenta sale en el restaurante sin importar
+      // desde qué dispositivo se pida. Sin ella, se abre la impresión del navegador.
+      if (billPrinter) {
+        const sent = await posApi.printBill(token, order.id)
+        setNotice(`Cuenta enviada a la impresora ${sent.printer}`)
+        return
       }
       // Da tiempo a que la pantalla pinte el ticket antes de abrir la impresión.
       window.setTimeout(() => window.print(), 150)
