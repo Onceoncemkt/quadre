@@ -107,6 +107,8 @@ export function PosPage() {
   const [pickQty, setPickQty] = useState(1)
   const [cancelId, setCancelId] = useState('')
   const [cancelReason, setCancelReason] = useState('')
+  const [noteId, setNoteId] = useState('')
+  const [noteText, setNoteText] = useState('')
   const [payRows, setPayRows] = useState<PayRow[] | null>(null)
   const [search, setSearch] = useState('')
 
@@ -195,6 +197,7 @@ export function PosPage() {
     setPicking(null)
     setPayRows(null)
     setCancelId('')
+    setNoteId('')
     setSearch('')
     setError('')
     setNotice('')
@@ -380,6 +383,17 @@ export function PosPage() {
       setCancelId('')
       setCancelReason('')
       await loadFloor()
+    })
+  }
+
+  function saveNote() {
+    if (!token || !order || !noteId) return
+    run(async () => {
+      await posApi.noteItem(token, noteId, noteText.trim())
+      const data = await posApi.order(token, order.id)
+      setOrder(data.order)
+      setNoteId('')
+      setNoteText('')
     })
   }
 
@@ -834,12 +848,35 @@ export function PosPage() {
                       )}
                       <div className="pos-item-line">
                         <span className={`pos-chip is-${item.status.toLowerCase()}`}>{itemStatusLabels[item.status]}</span>
-                        {cancelId !== item.id && (
-                          <button type="button" className="pos-link" onClick={() => { setCancelId(item.id); setCancelReason('') }}>
-                            Cancelar
-                          </button>
-                        )}
+                        <span className="pos-item-links">
+                          {item.status === 'CAPTURADO' && noteId !== item.id && cancelId !== item.id && (
+                            <button type="button" className="pos-link" onClick={() => { setNoteId(item.id); setNoteText(item.notes || ''); setCancelId('') }}>
+                              {item.notes ? 'Editar comentario' : 'Comentario'}
+                            </button>
+                          )}
+                          {cancelId !== item.id && noteId !== item.id && (
+                            <button type="button" className="pos-link" onClick={() => { setCancelId(item.id); setCancelReason(''); setNoteId('') }}>
+                              Cancelar
+                            </button>
+                          )}
+                        </span>
                       </div>
+                      {noteId === item.id && (
+                        <div className="pos-inline-form">
+                          <input
+                            aria-label={`Comentario para ${item.name}`}
+                            placeholder="Comentario para cocina o barra"
+                            maxLength={200}
+                            value={noteText}
+                            onChange={(event) => setNoteText(event.target.value)}
+                            onKeyDown={(event) => { if (event.key === 'Enter') saveNote() }}
+                          />
+                          <button type="button" className="pos-btn pos-btn-primary" disabled={busy} onClick={saveNote}>
+                            Guardar
+                          </button>
+                          <button type="button" className="pos-btn" onClick={() => setNoteId('')}>No</button>
+                        </div>
+                      )}
                       {cancelId === item.id && (
                         <div className="pos-inline-form">
                           <input

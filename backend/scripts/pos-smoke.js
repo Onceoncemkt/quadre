@@ -148,6 +148,10 @@ async function main() {
     // 2 x (189 + 15) + 55 = 463
     check('agregar productos y calcular total 463.00', added.status === 201 && added.json.order?.total === '463.00', why(added));
 
+    const beer = added.json.order?.items?.find((item) => item.name === 'Cerveza clara');
+    const noted = await call('PATCH', `/pos/order-items/${beer?.id}`, { notes: 'Bien fría' });
+    check('agregar comentario a un producto sin opciones', noted.status === 200 && noted.json.item?.notes === 'Bien fría', why(noted));
+
     const early = await call('POST', `/pos/orders/${orderId}/pay`, { payments: [{ method: 'EFECTIVO', amount: 463 }] });
     check('no dejar cobrar con productos sin enviar', early.status === 409, why(early));
 
@@ -172,6 +176,8 @@ async function main() {
       why(tickets),
     );
 
+    const lateNote = await call('PATCH', `/pos/order-items/${ticket?.items?.[0]?.id}`, { notes: 'Tarde' });
+    check('no dejar cambiar el comentario de algo ya enviado', lateNote.status === 409, why(lateNote));
     const ready = await call('POST', `/pos/order-items/${ticket?.items?.[0]?.id}/ready`);
     check('marcar listo', ready.status === 200 && ready.json.item?.status === 'LISTO', why(ready));
     const after = await call('GET', `/pos/stations/${stationId}/tickets`);

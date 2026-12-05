@@ -117,6 +117,7 @@ const addItemsSchema = z.object({
     .min(1),
 });
 const cancelSchema = z.object({ reason: z.string().trim().min(1) });
+const itemNoteSchema = z.object({ notes: z.string().trim().max(200) });
 const paySchema = z.object({
   discount: z.coerce.number().min(0).optional(),
   payments: z
@@ -787,6 +788,20 @@ async function requireItemAccess(userId, itemId, roles = []) {
   await requireLocationAccess(userId, item.order.locationId, roles);
   return item;
 }
+
+// Comentario para cocina. Solo mientras el producto no se ha enviado: después
+// la cocina ya lo está preparando con lo que vio en su monitor.
+posRouter.patch(
+  '/pos/order-items/:itemId',
+  authMiddleware,
+  handler(async (req, res) => {
+    const { notes } = itemNoteSchema.parse(req.body);
+    const item = await requireItemAccess(req.userId, req.params.itemId);
+    if (item.status !== 'CAPTURADO') throw new HttpError(409, 'Este producto ya se envió a cocina; el comentario ya no se puede cambiar');
+    const updated = await prisma.posOrderItem.update({ where: { id: item.id }, data: { notes: notes || null } });
+    res.json({ ok: true, item: updated });
+  }),
+);
 
 posRouter.post(
   '/pos/order-items/:itemId/ready',

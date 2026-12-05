@@ -169,6 +169,8 @@ export const posApi = {
     request<{ order: Order; sent: number; withoutStation: string[] }>(token, 'POST', `/pos/orders/${orderId}/send`),
   requestBill: (token: string, orderId: string) =>
     request<{ order: Order }>(token, 'POST', `/pos/orders/${orderId}/request-bill`),
+  noteItem: (token: string, itemId: string, notes: string) =>
+    request<{ item: OrderItem }>(token, 'PATCH', `/pos/order-items/${itemId}`, { notes }),
   cancelItem: (token: string, itemId: string, reason: string) =>
     request<{ item: OrderItem }>(token, 'POST', `/pos/order-items/${itemId}/cancel`, { reason }),
   pay: (
