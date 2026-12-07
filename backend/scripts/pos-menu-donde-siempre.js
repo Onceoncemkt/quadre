@@ -44,6 +44,12 @@ const EXTRAS_BURGER = group('Extras', 0, 7, [
 const QUESO_EXTRA = group('Agrega queso', 0, 1, [['Queso', 15]]);
 const AGREGA_ARRACHERA = group('Agrega arrachera', 0, 1, [['Arrachera', 50]]);
 const LECHE = group('Cambio de leche', 0, 1, [['Avena', 8], ['Almendras', 8], ['Coco', 8], ['Deslactosada', 8]]);
+const VERDURA_BAGUETTE = group('Verdura', 1, 1, [['Con verdura', 0], ['Sin verdura', 0]]);
+// Extras sueltos para lo que no es burger (papas con queso, con arrachera…).
+// Precios tomados del menú. Faltan fruta y boneless: aún no tienen precio definido.
+const EXTRAS_SUELTOS = group('Extras para agregar', 0, 5, [
+  ['Queso', 15], ['Aderezo extra', 12], ['Pollo', 35], ['Arrachera', 50], ['Camarones', 55],
+]);
 const burger = [PAPAS, EXTRAS_BURGER];
 
 // Cervezas: tamaño y preparado en una sola elección, para que el cargo del
@@ -87,12 +93,12 @@ const menu = [
     products: [
       ['Alitas 8 pz', 135, [SALSAS]],
       ['Boneless 250 g', 145, [SALSAS]],
-      ['Nuggets con papas', 78, []],
+      ['Nuggets con papas', 78, [EXTRAS_SUELTOS]],
       ['Tapas', 115, [group('Extra en las 6 tapas', 0, 2, [['Arrachera en las 6', 72], ['Camarones en las 6', 72]])]],
       ['Pan de ajo', 105, [group('Agrega al pan de ajo', 0, 2, [['Chorizo', 20], ['Arrachera', 50]])]],
-      ['Papas gajo 300 g', 85, []],
-      ['Papas francesas 250 g', 80, []],
-      ['Papas callejeras', 109, []],
+      ['Papas gajo 300 g', 85, [EXTRAS_SUELTOS]],
+      ['Papas francesas 250 g', 80, [EXTRAS_SUELTOS]],
+      ['Papas callejeras', 109, [EXTRAS_SUELTOS]],
       ['Nachos con carne', 135, [choice('Carne de los nachos', [['Res', 0], ['Pollo', 0]]), AGREGA_ARRACHERA]],
       ['Tequesitos 6 pz', 105, []],
       ['Plato de Siempre', 165, [choice('Tamaño del plato', [['Individual', 0], ['Grande', 114]]), SALSA, BOTANA]],
@@ -146,8 +152,8 @@ const menu = [
     category: 'Baguettes',
     station: 'Cocina',
     products: [
-      ['Baguette El Pepito de Siempre', 125, []], ['Baguette El Pastor', 95, []], ['Baguette Original Crunch', 120, []],
-      ['Baguette El de toda la vida', 95, []], ['Baguette Español', 120, []], ['Baguette Carnívoro', 145, []],
+      ['Baguette El Pepito de Siempre', 125, [VERDURA_BAGUETTE]], ['Baguette El Pastor', 95, [VERDURA_BAGUETTE]], ['Baguette Original Crunch', 120, [VERDURA_BAGUETTE]],
+      ['Baguette El de toda la vida', 95, [VERDURA_BAGUETTE]], ['Baguette Español', 120, [VERDURA_BAGUETTE]], ['Baguette Carnívoro', 145, [VERDURA_BAGUETTE]],
     ],
   },
   {

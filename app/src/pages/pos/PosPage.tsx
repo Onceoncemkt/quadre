@@ -144,6 +144,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
   const [leaveTo, setLeaveTo] = useState<string | null>(null)
   const [noteText, setNoteText] = useState('')
   const [payRows, setPayRows] = useState<PayRow[] | null>(null)
+  const [discountPercent, setDiscountPercent] = useState(false)
   const [picked, setPicked] = useState<Record<string, number> | null>(null)
   const [pickMethod, setPickMethod] = useState<PayMethod>('EFECTIVO')
   const [pickTip, setPickTip] = useState('')
@@ -586,15 +587,21 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
 
   // Si ya se cobraron productos por separado, aquí va solo lo que falta.
   const subtotalCents = Math.round(Number((order?.due ?? order?.total) || 0) * 100)
-  const discountCents = clamp(Math.round(Number(discount || 0) * 100), 0, subtotalCents)
+  // El descuento se escribe en pesos o en porcentaje; al servidor siempre va en pesos.
+  const discountFor = (value: string, percent: boolean) =>
+    clamp(percent ? Math.round((subtotalCents * clamp(Number(value || 0), 0, 100)) / 100) : Math.round(Number(value || 0) * 100), 0, subtotalCents)
+  const discountCents = discountFor(discount, discountPercent)
   const totalCents = subtotalCents - discountCents
   const paidCents = (payRows || []).reduce((sum, row) => sum + Math.round(Number(row.amount || 0) * 100), 0)
   const remainingCents = totalCents - paidCents
+  // La propina va aparte del total de la cuenta, pero se le muestra sumada a quien cobra.
+  const tipCents = (payRows || []).reduce((sum, row) => sum + Math.round(Number(row.tip || 0) * 100), 0)
 
   // Al cambiar el descuento, un pago único se ajusta solo al nuevo total.
-  function changeDiscount(value: string) {
+  function changeDiscount(value: string, percent = discountPercent) {
     setDiscount(value)
-    const cents = clamp(Math.round(Number(value || 0) * 100), 0, subtotalCents)
+    setDiscountPercent(percent)
+    const cents = discountFor(value, percent)
     setPayRows((previous) =>
       previous && previous.length === 1 ? [{ ...previous[0], amount: ((subtotalCents - cents) / 100).toFixed(2) }] : previous,
     )
@@ -1349,12 +1356,12 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                   <div className="pos-sheet">
                     <h3>Cobrar por producto</h3>
                     <p className="pos-hint">Marca lo que paga esta persona. La cuenta sigue abierta hasta que todo quede pagado.</p>
-                    <ul className="pos-pick">
+                    <ul className="pos-paypick">
                       {unpaidItems.map((item) => {
                         const count = picked[item.id] || 0
                         return (
                           <li key={item.id} className={count > 0 ? 'is-on' : ''}>
-                            <span className="pos-pick-name">
+                            <span className="pos-paypick-name">
                               {item.name}
                               {order.separate && <small>{item.seat ? `Comensal ${item.seat}` : 'Para compartir'}</small>}
                               {item.modifiers.length > 0 && <small>{item.modifiers.map((modifier) => modifier.name).join(', ')}</small>}
@@ -1370,7 +1377,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                                 {count ? 'Marcado' : 'Marcar'}
                               </button>
                             ) : (
-                              <span className="pos-pick-qty">
+                              <span className="pos-paypick-qty">
                                 <button type="button" className="pos-btn" aria-label={`Una pieza menos de ${item.name}`} disabled={count === 0} onClick={() => setPicked({ ...picked, [item.id]: count - 1 })}>−</button>
                                 <strong className="q-mono">{count} de {item.quantity}</strong>
                                 <button type="button" className="pos-btn" aria-label={`Una pieza más de ${item.name}`} disabled={count >= item.quantity} onClick={() => setPicked({ ...picked, [item.id]: count + 1 })}>+</button>
@@ -1392,14 +1399,14 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                       </label>
                     </div>
                     <div className="pos-total">
-                      <span>Esta persona paga</span>
-                      <strong className="q-mono">{fmt(pickedCents / 100)}</strong>
+                      <span>{Number(pickTip) > 0 ? 'Esta persona paga, con propina' : 'Esta persona paga'}</span>
+                      <strong className="q-mono">{fmt((pickedCents + Math.round(Number(pickTip || 0) * 100)) / 100)}</strong>
                     </div>
                     <div className="pos-actions">
                       <button type="button" className="pos-btn" onClick={() => setPicked(null)}>Regresar</button>
                       <button type="button" className="pos-btn" onClick={() => setPicked(Object.fromEntries(unpaidItems.map((item) => [item.id, item.quantity])))}>Marcar todo</button>
                       <button type="button" className="pos-btn pos-btn-primary" disabled={busy || pickedCents <= 0} onClick={confirmPickedPay}>
-                        Cobrar {fmt(pickedCents / 100)}
+                        Cobrar {fmt((pickedCents + Math.round(Number(pickTip || 0) * 100)) / 100)}
                       </button>
                     </div>
                   </div>
@@ -1415,10 +1422,24 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                       </p>
                     )}
                     {canAuthorize && (
-                      <label className="pos-field">
-                        Descuento en pesos
-                        <input type="number" min={0} step="0.01" inputMode="decimal" placeholder="0.00" value={discount} onChange={(event) => changeDiscount(event.target.value)} />
-                      </label>
+                      <div className="pos-inline-form">
+                        <label className="pos-field">
+                          Descuento
+                          <input
+                            type="number"
+                            min={0}
+                            max={discountPercent ? 100 : undefined}
+                            step={discountPercent ? '1' : '0.01'}
+                            inputMode="decimal"
+                            placeholder={discountPercent ? '0' : '0.00'}
+                            value={discount}
+                            onChange={(event) => changeDiscount(event.target.value)}
+                          />
+                        </label>
+                        <button type="button" className={`pos-btn${discountPercent ? '' : ' is-active'}`} aria-pressed={!discountPercent} onClick={() => changeDiscount('', false)}>$</button>
+                        <button type="button" className={`pos-btn${discountPercent ? ' is-active' : ''}`} aria-pressed={discountPercent} onClick={() => changeDiscount('', true)}>%</button>
+                        {discountCents > 0 && <span className="pos-hint">Se descuentan {fmt(discountCents / 100)}</span>}
+                      </div>
                     )}
                     <div className="pos-inline-form">
                       <span className="pos-hint">Dividir entre</span>
@@ -1445,6 +1466,23 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                         </label>
                       </div>
                     ))}
+                    {print.tips.length > 0 && payRows.length === 1 && (
+                      <div className="pos-inline-form">
+                        <span className="pos-hint">Propina</span>
+                        {print.tips.map((percent) => (
+                          <button key={percent} type="button" className="pos-btn" onClick={() => updatePayRow(0, { tip: (Math.round((totalCents * percent) / 100) / 100).toFixed(2) })}>
+                            {percent}%
+                          </button>
+                        ))}
+                        <button type="button" className="pos-btn" onClick={() => updatePayRow(0, { tip: '' })}>Sin propina</button>
+                      </div>
+                    )}
+                    {tipCents > 0 && (
+                      <div className="pos-total">
+                        <span>Con propina de {fmt(tipCents / 100)}</span>
+                        <strong className="q-mono">{fmt((totalCents + tipCents) / 100)}</strong>
+                      </div>
+                    )}
                     <p className={`pos-hint${remainingCents !== 0 ? ' is-warn' : ''}`}>
                       {remainingCents === 0
                         ? 'Los pagos cubren el total.'
@@ -1456,7 +1494,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                       <button type="button" className="pos-btn" onClick={() => setPayRows(null)}>Regresar</button>
                       <button type="button" className="pos-btn" disabled={remainingCents <= 0} onClick={addPayRow}>Otro pago</button>
                       <button type="button" className="pos-btn pos-btn-primary" disabled={busy || remainingCents !== 0} onClick={confirmPay}>
-                        Confirmar cobro
+                        Cobrar {fmt((totalCents + tipCents) / 100)}
                       </button>
                     </div>
                   </div>

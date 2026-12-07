@@ -1460,14 +1460,14 @@ a.pos-link {
 }
 
 /* ---------- Cobro por producto ---------- */
-.pos-pick {
+.pos-paypick {
   list-style: none;
   margin: 0;
   padding: 0;
   border-top: 1px solid var(--rule);
 }
 
-.pos-pick li {
+.pos-paypick li {
   display: grid;
   grid-template-columns: 1fr auto auto;
   align-items: center;
@@ -1476,22 +1476,22 @@ a.pos-link {
   border-bottom: 1px solid var(--rule);
 }
 
-.pos-pick li.is-on {
+.pos-paypick li.is-on {
   background: color-mix(in srgb, var(--lime) 28%, transparent);
 }
 
-.pos-pick-name {
+.pos-paypick-name {
   display: flex;
   flex-direction: column;
   font-weight: 600;
 }
 
-.pos-pick-name small {
+.pos-paypick-name small {
   font-weight: 400;
   color: var(--muted);
 }
 
-.pos-pick-qty {
+.pos-paypick-qty {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -1573,7 +1573,7 @@ a.pos-link {
   color: var(--muted);
 }
 
-.pos-pick-qty strong {
+.pos-paypick-qty strong {
   white-space: nowrap;
 }
 
