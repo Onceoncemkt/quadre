@@ -132,7 +132,7 @@ export type Ticket = {
   items: TicketItem[]
 }
 
-export type AdminProduct = { id: string; name: string; price: string; active: boolean; categoryId: string; modifierGroups: Array<{ groupId: string }> }
+export type AdminProduct = { id: string; name: string; price: string; active: boolean; categoryId: string; days: number[]; modifierGroups: Array<{ groupId: string }> }
 export type GroupDraft = { name: string; minSelect: number; maxSelect: number; options: Array<{ id?: string; name: string; priceDelta: number }> }
 export type AdminCategory = { id: string; name: string; active: boolean; products: AdminProduct[] }
 export type AdminStation = Station & { active: boolean; printerId: string | null; categories: Array<{ categoryId: string }> }
@@ -265,7 +265,7 @@ export const posApi = {
     token: string,
     businessId: string,
     productId: string,
-    payload: { name?: string; price?: number; active?: boolean; modifierGroupIds?: string[] },
+    payload: { name?: string; price?: number; active?: boolean; modifierGroupIds?: string[]; days?: number[] },
   ) => request<{ product: { id: string } }>(token, 'PATCH', `/businesses/${businessId}/menu/products/${productId}`, payload),
   createStation: (token: string, locationId: string, payload: { name: string; kind: 'PRODUCCION' | 'DESPACHO' }) =>
     request<{ station: { id: string } }>(token, 'POST', `/locations/${locationId}/pos/stations`, payload),

@@ -67,6 +67,7 @@ const productSchema = z.object({
   sku: z.string().trim().min(1).optional(),
   sortOrder: z.coerce.number().int().optional(),
   modifierGroupIds: z.array(id).optional(),
+  days: z.array(z.coerce.number().int().min(0).max(6)).max(7).optional(),
 });
 const modifierGroupSchema = z
   .object({
@@ -89,6 +90,7 @@ const productPatchSchema = z
     categoryId: id.optional(),
     active: z.boolean().optional(),
     modifierGroupIds: z.array(id).max(30).optional(),
+    days: z.array(z.coerce.number().int().min(0).max(6)).max(7).optional(),
   })
   .refine((data) => Object.keys(data).length > 0, atLeastOne);
 const modifierGroupEditSchema = z
@@ -420,7 +422,13 @@ posRouter.get(
         include: { options: { where: { active: true }, orderBy: { sortOrder: 'asc' } } },
       }),
     ]);
-    res.json({ ok: true, businessId: location.businessId, areas, stations, categories, modifierGroups, print: printSettings(location), billPrinter: Boolean(location.posBillPrinterId) });
+    // El comandero solo ve lo que se vende hoy; la configuración ve todo.
+    if (req.query.all !== 'true') {
+      categories.forEach((category) => {
+        category.products = category.products.filter(soldToday);
+      });
+    }
+    res.json({ ok: true, businessId: location.businessId, areas, stations, categories: req.query.all === 'true' ? categories : categories.filter((category) => category.products.length > 0), modifierGroups, print: printSettings(location), billPrinter: Boolean(location.posBillPrinterId) });
   }),
 );
 
@@ -1341,6 +1349,10 @@ posRouter.post(
       include: { modifierGroups: { include: { group: { include: { options: { where: { active: true } } } } } } },
     });
     const productById = new Map(products.map((product) => [product.id, product]));
+    const offDay = products.find((product) => !soldToday(product));
+    if (offDay) {
+      throw new HttpError(409, `${offDay.name} solo se vende los ${offDay.days.map((day) => weekdayNames[day]).join(', ')}`);
+    }
 
     const rows = items.map((item) => {
       const product = productById.get(item.productId);
@@ -1834,6 +1846,13 @@ posRouter.post(
 // ---------- Ventas del día ----------
 
 // México ya no cambia de horario: el día de la sucursal va de 00:00 a 24:00 en UTC-6.
+// Día de la semana en el restaurante (0 domingo … 6 sábado), con la misma hora fija que los cortes.
+function mexicoWeekday(now = new Date()) {
+  return new Date(now.getTime() - 6 * 60 * 60 * 1000).getUTCDay();
+}
+const weekdayNames = ['domingos', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábados'];
+const soldToday = (product) => !product.days || product.days.length === 0 || product.days.includes(mexicoWeekday());
+
 function mexicoDayRange(dateString) {
   const start = new Date(`${dateString}T00:00:00.000-06:00`);
   if (Number.isNaN(start.getTime())) return null;

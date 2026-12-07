@@ -262,6 +262,25 @@ async function main() {
     // 2 x (189 + 15) + 55 = 463
     check('agregar productos y calcular total 463.00', added.status === 201 && added.json.order?.total === '463.00', why(added));
 
+    const weekday = new Date(Date.now() - 6 * 60 * 60 * 1000).getUTCDay();
+    const promo = await call('POST', `/businesses/${business.id}/menu/products`, {
+      categoryId: catAlitas.json.category?.id, name: 'Promo de mañana', price: 99, days: [(weekday + 1) % 7],
+    });
+    const promoUrl = `/businesses/${business.id}/menu/products/${promo.json.product?.id}`;
+    const names = (config) => (config.json.categories || []).flatMap((c) => c.products).map((p) => p.name);
+    const menuOff = await call('GET', `/locations/${location.id}/pos/config`);
+    const menuAdmin = await call('GET', `/locations/${location.id}/pos/config?all=true`);
+    const addOff = await call('POST', `/pos/orders/${orderId}/items`, { items: [{ productId: promo.json.product?.id, quantity: 1 }] });
+    await call('PATCH', promoUrl, { days: [weekday] });
+    const menuOn = await call('GET', `/locations/${location.id}/pos/config`);
+    await call('PATCH', promoUrl, { active: false });
+    check(
+      'una promo por día solo aparece y se puede comandar el día que toca',
+      promo.status === 201 && !names(menuOff).includes('Promo de mañana') && names(menuAdmin).includes('Promo de mañana') &&
+        addOff.status === 409 && names(menuOn).includes('Promo de mañana'),
+      why(addOff),
+    );
+
     const beer = added.json.order?.items?.find((item) => item.name === 'Cerveza clara');
     const noted = await call('PATCH', `/pos/order-items/${beer?.id}`, { notes: 'Bien fría' });
     check('agregar comentario a un producto sin opciones', noted.status === 200 && noted.json.item?.notes === 'Bien fría', why(noted));

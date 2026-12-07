@@ -17,8 +17,10 @@ function ProductRow({ product, groups, busy, onSave }: {
   product: AdminProduct
   groups: ModifierGroup[]
   busy: boolean
-  onSave: (payload: { name?: string; price?: number; active?: boolean; modifierGroupIds?: string[] }) => void
+  onSave: (payload: { name?: string; price?: number; active?: boolean; modifierGroupIds?: string[]; days?: number[] }) => void
 }) {
+  const [dayPicking, setDayPicking] = useState(false)
+  const days = product.days || []
   const [choosing, setChoosing] = useState(false)
   const [filter, setFilter] = useState('')
   const current = product.modifierGroups.map((entry) => entry.groupId)
@@ -46,6 +48,29 @@ function ProductRow({ product, groups, busy, onSave }: {
       <button type="button" className="pos-btn" aria-expanded={choosing} onClick={() => { setChoosing(!choosing); setChosen(current); setFilter('') }}>
         Opciones ({current.length})
       </button>
+      <button type="button" className="pos-btn" aria-expanded={dayPicking} onClick={() => setDayPicking(!dayPicking)}>
+        {days.length ? [...days].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7)).map((day) => dayNames[day]).join(', ') : 'Todos los días'}
+      </button>
+      {dayPicking && (
+        <div className="pos-mod-choose">
+          <span className="pos-hint">Días en que se vende. Sin marcar ninguno, se vende todos los días.</span>
+          <div className="pos-inline-form">
+            {[1, 2, 3, 4, 5, 6, 0].map((day) => (
+              <button
+                key={day}
+                type="button"
+                className={`pos-btn${days.includes(day) ? ' is-active' : ''}`}
+                aria-pressed={days.includes(day)}
+                disabled={busy}
+                onClick={() => onSave({ days: days.includes(day) ? days.filter((value) => value !== day) : [...days, day] })}
+              >
+                {dayNames[day]}
+              </button>
+            ))}
+            <button type="button" className="pos-btn" onClick={() => setDayPicking(false)}>Cerrar</button>
+          </div>
+        </div>
+      )}
       {choosing && (
         <div className="pos-mod-choose">
           <input aria-label="Buscar grupo de opciones" placeholder="Buscar grupo" value={filter} onChange={(event) => setFilter(event.target.value)} />
@@ -78,6 +103,8 @@ function ProductRow({ product, groups, busy, onSave }: {
     </li>
   )
 }
+
+const dayNames = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb']
 
 const parseTips = (text: string) =>
   [...new Set(text.split(',').map((part) => Math.round(Number(part.trim()))).filter((value) => value >= 1 && value <= 50))].sort((a, b) => a - b).slice(0, 4)
@@ -376,7 +403,7 @@ export function ConfigPage() {
                   {!category.products.length && <li className="pos-hint">Esta categoría aún no tiene productos.</li>}
                   {category.products.map((product) => (
                     <ProductRow
-                      key={`${product.id}-${product.name}-${product.price}-${product.active}-${product.modifierGroups.map((entry) => entry.groupId).join()}`}
+                      key={`${product.id}-${product.name}-${product.price}-${product.active}-${product.modifierGroups.map((entry) => entry.groupId).join()}-${(product.days || []).join()}`}
                       product={product}
                       groups={config?.modifierGroups || []}
                       busy={busy}

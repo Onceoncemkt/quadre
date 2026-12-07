@@ -46,9 +46,9 @@ const AGREGA_ARRACHERA = group('Agrega arrachera', 0, 1, [['Arrachera', 50]]);
 const LECHE = group('Cambio de leche', 0, 1, [['Avena', 8], ['Almendras', 8], ['Coco', 8], ['Deslactosada', 8]]);
 const VERDURA_BAGUETTE = group('Verdura', 1, 1, [['Con verdura', 0], ['Sin verdura', 0]]);
 // Extras sueltos para lo que no es burger (papas con queso, con arrachera…).
-// Precios tomados del menú; fruta a $20 por indicación de María. Falta boneless: aún sin precio.
-const EXTRAS_SUELTOS = group('Extras para agregar', 0, 6, [
-  ['Queso', 15], ['Aderezo extra', 12], ['Fruta', 20], ['Pollo', 35], ['Arrachera', 50], ['Camarones', 55],
+// Precios tomados del menú; fruta a $20 y boneless a $40 por indicación de María.
+const EXTRAS_SUELTOS = group('Extras para agregar', 0, 7, [
+  ['Queso', 15], ['Aderezo extra', 12], ['Fruta', 20], ['Pollo', 35], ['Boneless', 40], ['Arrachera', 50], ['Camarones', 55],
 ]);
 const FRUTA_EXTRA = group('Fruta extra', 0, 1, [['Fruta extra', 20]]);
 const burger = [PAPAS, EXTRAS_BURGER];
@@ -75,6 +75,8 @@ const waffle = (entero, medio) => choice('Tamaño de waffle', [['Medio', 0], ['E
 const menu = [
   {
     // Promos por día. El sistema no revisa qué día es: el mesero elige la del día.
+    // Promos por día: el cuarto dato de cada producto son los días en que se vende
+    // (0 domingo … 6 sábado). Fuera de su día no aparecen en el comandero.
     category: 'Promos',
     station: 'Cocina',
     products: [
@@ -82,20 +84,21 @@ const menu = [
         choice('Carne de la primera Clásica', [['Pollo', 0], ['Res', 0]]),
         choice('Carne de la segunda Clásica', [['Pollo', 0], ['Res', 0]]),
         VERDURAS, ...burger,
-      ]],
-      ['Miércoles: tacos al pastor 2x1 (6 pz)', 89, [QUESO_EXTRA]],
-      ['Jueves: alita por pieza', 12, [group('Salsa de las alitas por pieza', 1, 2, salsas.map(([name]) => [name, 0]))]],
+      ], [1]],
+      ['Miércoles: tacos al pastor 2x1 (6 pz)', 89, [QUESO_EXTRA], [3]],
+      // En la promo no entran las salsas con botana (Takis, Cheetos, Doritos).
+      ['Jueves: alita por pieza', 12, [group('Salsa de las alitas por pieza', 1, 2, salsas.filter(([, extra]) => !extra).map(([name]) => [name, 0]))], [4]],
       // Viernes: la segunda pizza, de igual o menor precio, a mitad de precio.
-      ['Viernes: 2.ª Pizza La de Siempre al 50%', 94.5, [choice('Tamaño de la segunda pizza', [['Chica, 8 rebanadas', 0], ['Grande, 12 rebanadas', 100]])]],
-      ['Viernes: 2.ª Pizza Al pastor al 50%', 79.5, [choice('Tamaño de la segunda pizza', [['Chica, 8 rebanadas', 0], ['Grande, 12 rebanadas', 88]])]],
-      ['Viernes: 2.ª Pizza Chilaquiles al 50%', 87.5, [choice('Tamaño de la segunda pizza', [['Chica, 8 rebanadas', 0], ['Grande, 12 rebanadas', 106.5]])]],
-      ["Viernes: 2.ª Pizza Takis Fuego, Doritos Nacho o Cheetos Flamin' al 50%", 87.5, [choice('Botana de la pizza', [['Takis Fuego', 0], ['Doritos Nacho', 0], ["Cheetos Flamin'", 0]]), choice('Tamaño de la segunda pizza', [['Chica, 8 rebanadas', 0], ['Grande, 12 rebanadas', 106.5]])]],
-      ['Viernes: 2.ª Pizza Margarita al 50%', 74.5, [choice('Tamaño de la segunda pizza', [['Chica, 8 rebanadas', 0], ['Grande, 12 rebanadas', 75]])]],
-      ['Viernes: 2.ª Pizza Del mar al 50%', 144.5, []],
-      ['Viernes: 2.ª Pizza Pepperoni al 50%', 74.5, [choice('Tamaño de la segunda pizza', [['Chica, 8 rebanadas', 0], ['Grande, 12 rebanadas', 75]])]],
-      ['Viernes: 2.ª Pizza Hawaiana al 50%', 87.5, [choice('Tamaño de la segunda pizza', [['Chica, 8 rebanadas', 0], ['Grande, 12 rebanadas', 106.5]])]],
-      ['Viernes: 2.ª Pizza Meatzza al 50%', 97.5, [choice('Tamaño de la segunda pizza', [['Chica, 8 rebanadas', 0], ['Grande, 12 rebanadas', 110]])]],
-      ['Viernes: 2.ª Pizza Manzana serrana al 50%', 94.5, [choice('Tamaño de la segunda pizza', [['Chica, 8 rebanadas', 0], ['Grande, 12 rebanadas', 100]])]],
+      ['Viernes: 2.ª Pizza La de Siempre al 50%', 94.5, [choice('Tamaño de la segunda pizza', [['Chica, 8 rebanadas', 0], ['Grande, 12 rebanadas', 100]])], [5]],
+      ['Viernes: 2.ª Pizza Al pastor al 50%', 79.5, [choice('Tamaño de la segunda pizza', [['Chica, 8 rebanadas', 0], ['Grande, 12 rebanadas', 88]])], [5]],
+      ['Viernes: 2.ª Pizza Chilaquiles al 50%', 87.5, [choice('Tamaño de la segunda pizza', [['Chica, 8 rebanadas', 0], ['Grande, 12 rebanadas', 106.5]])], [5]],
+      ["Viernes: 2.ª Pizza Takis Fuego, Doritos Nacho o Cheetos Flamin' al 50%", 87.5, [choice('Botana de la pizza', [['Takis Fuego', 0], ['Doritos Nacho', 0], ["Cheetos Flamin'", 0]]), choice('Tamaño de la segunda pizza', [['Chica, 8 rebanadas', 0], ['Grande, 12 rebanadas', 106.5]])], [5]],
+      ['Viernes: 2.ª Pizza Margarita al 50%', 74.5, [choice('Tamaño de la segunda pizza', [['Chica, 8 rebanadas', 0], ['Grande, 12 rebanadas', 75]])], [5]],
+      ['Viernes: 2.ª Pizza Del mar al 50%', 144.5, [], [5]],
+      ['Viernes: 2.ª Pizza Pepperoni al 50%', 74.5, [choice('Tamaño de la segunda pizza', [['Chica, 8 rebanadas', 0], ['Grande, 12 rebanadas', 75]])], [5]],
+      ['Viernes: 2.ª Pizza Hawaiana al 50%', 87.5, [choice('Tamaño de la segunda pizza', [['Chica, 8 rebanadas', 0], ['Grande, 12 rebanadas', 106.5]])], [5]],
+      ['Viernes: 2.ª Pizza Meatzza al 50%', 97.5, [choice('Tamaño de la segunda pizza', [['Chica, 8 rebanadas', 0], ['Grande, 12 rebanadas', 110]])], [5]],
+      ['Viernes: 2.ª Pizza Manzana serrana al 50%', 94.5, [choice('Tamaño de la segunda pizza', [['Chica, 8 rebanadas', 0], ['Grande, 12 rebanadas', 100]])], [5]],
     ],
   },
   {
@@ -326,8 +329,8 @@ const menu = [
       ['Red Label', 115, [copeoLitro(115, 240)]], ['Black & White', 80, [copeoLitro(80, 170)]],
       ['Riunite Lambrusco', 120, [copaBotella(120, 460)]], ['Don Simón', 70, [copaBotella(70, 210)]],
       ['Cuatro Soles', 105, [copaBotella(105, 390)]],
-      // Martes de tapas: al comprar unas tapas van dos copas de vino sin costo.
-      ['Copa de vino, martes de tapas', 0, []],
+      // Martes de tapas: al comprar unas tapas van dos copas de Don Simón sin costo.
+      ['Copa de Don Simón, martes de tapas', 0, [], [2]],
     ],
   },
 ];
@@ -416,7 +419,7 @@ async function main() {
     for (const [index, entry] of menu.entries()) {
       const category = await prisma.menuCategory.create({ data: { businessId: business.id, name: entry.category, sortOrder: index } });
       await prisma.posStationCategory.create({ data: { stationId: stationIds[entry.station], categoryId: category.id } });
-      for (const [sortOrder, [name, price, groupNames]] of entry.products.entries()) {
+      for (const [sortOrder, [name, price, groupNames, days = []]] of entry.products.entries()) {
         await prisma.menuProduct.create({
           data: {
             businessId: business.id,
@@ -424,6 +427,7 @@ async function main() {
             name,
             price,
             sortOrder,
+            days,
             modifierGroups: { create: groupNames.map((groupName, position) => ({ groupId: groupIds[groupName], sortOrder: position })) },
           },
         });

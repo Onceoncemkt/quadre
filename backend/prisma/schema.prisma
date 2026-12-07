@@ -813,6 +813,8 @@ model MenuProduct {
   sku        String?
   sortOrder  Int      @default(0)
   active     Boolean  @default(true)
+  // Días en que se vende (0 domingo … 6 sábado). Vacío = todos los días. Sirve para promos por día.
+  days       Int[]    @default([])
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
 
