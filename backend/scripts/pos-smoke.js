@@ -551,6 +551,29 @@ async function main() {
     const restored = await call('GET', `/locations/${location.id}/pos/closing-draft?date=${today}`);
     check('anular el cierre libera sus ventas y sus gastos', voided.status === 200 && restored.json.ticketCount === 1 && restored.json.cashExpenses === 60, why(restored));
 
+    console.log('\nRecetas y costeo');
+    const supply = await call('POST', `/businesses/${business.id}/pos/supplies`, { name: 'Alas', unit: 'KG', cost: 60 });
+    const recipeUrl = `/businesses/${business.id}/pos/recipes/${alitas.json.product?.id}`;
+    const recipeSaved = await call('PUT', recipeUrl, { optionId: null, lines: [{ itemId: supply.json.item?.id, quantity: 0.5 }] });
+    const repeated = await call('PUT', recipeUrl, { lines: [{ itemId: supply.json.item?.id, quantity: 1 }, { itemId: supply.json.item?.id, quantity: 2 }] });
+    const costing = await call('GET', `/businesses/${business.id}/pos/costing`);
+    const wingsCost = costing.json.products?.find((row) => row.name === 'Alitas BBQ');
+    await call('PATCH', `/businesses/${business.id}/pos/supplies/${supply.json.item?.id}`, { cost: 80 });
+    const recosted = (await call('GET', `/businesses/${business.id}/pos/costing`)).json.products?.find((row) => row.name === 'Alitas BBQ');
+    check(
+      'la receta da el costo del platillo y cambia al subir el insumo',
+      supply.status === 201 && recipeSaved.status === 200 && repeated.status === 400 && wingsCost?.cost === '30.00' && wingsCost?.lines?.length === 1 && recosted?.cost === '40.00',
+      why(costing),
+    );
+    const profitStats = await call('GET', `/locations/${location.id}/pos/product-sales?from=${today}&to=${today}`);
+    const wingsProfit = profitStats.json.products?.find((row) => row.name === 'Alitas BBQ');
+    // 2 alitas a 204 = 408 con IVA (351.72 sin IVA) menos 80 de costo.
+    check(
+      'las estadísticas muestran costo y utilidad de lo que tiene receta',
+      wingsProfit?.cost === '80.00' && wingsProfit?.profit === '271.72' && wingsProfit?.foodCost === 22.7 && Number(profitStats.json.costing?.cost) === 80,
+      why(profitStats),
+    );
+
     console.log('\nCobro por producto');
     const splitTable = await call('POST', `/pos/areas/${area.json.area?.id}/tables`, { name: 'Mesa 9', seats: 4 });
     const splitOrder = await call('POST', `/locations/${location.id}/pos/orders`, { tableId: splitTable.json.table?.id, guests: 3 });

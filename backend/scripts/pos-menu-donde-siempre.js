@@ -387,6 +387,14 @@ async function main() {
     if (existing && !replace) {
       throw new Error(`"${business.name}" ya tiene menú. Para borrarlo y cargar este, agrega --reemplazar al comando.`);
     }
+    // Recargar borra los productos y, con ellos, sus recetas. Si ya hay recetas, se pide confirmarlo.
+    const recipeLines = await prisma.recipeLine.count({ where: { product: { businessId: business.id } } });
+    if (replace && recipeLines > 0 && !args.includes('--borrar-recetas')) {
+      throw new Error(
+        `"${business.name}" ya tiene recetas cargadas y recargar el menú las borraría. Cambia el menú desde Configuración; ` +
+          'si de verdad quieres recargarlo, agrega --borrar-recetas y después vuelve a correr pos-recetas-donde-siempre.js.',
+      );
+    }
     // Todo o nada: si algo falla a medias, el menú queda como estaba.
     await prisma.$transaction(
       async (tx) => {

@@ -73,6 +73,7 @@ export function ProductStats({ token, locationId }: { token: string; locationId:
   const topHour = stats ? Math.max(1, ...stats.hours.map((row) => Number(row.total))) : 1
   const topDay = stats ? Math.max(1, ...stats.weekdays.map((row) => Number(row.total))) : 1
   const gross = Number(stats?.summary.gross || 0) || 1
+  const withCost = rows.some((row) => row.cost !== undefined)
 
   return (
     <section className="pos-stats">
@@ -108,6 +109,9 @@ export function ProductStats({ token, locationId }: { token: string; locationId:
             <div><dt>Cuentas</dt><dd>{stats.summary.orders}</dd><small>{stats.summary.guests} personas</small></div>
             <div><dt>Ticket promedio</dt><dd>{fmt(stats.summary.averageTicket)}</dd><small>por cuenta</small></div>
             <div><dt>Productos</dt><dd>{stats.summary.pieces}</dd><small>piezas vendidas</small></div>
+            {stats.costing.foodCost !== null && (
+              <div><dt>Food cost</dt><dd>{stats.costing.foodCost}%</dd><small>de lo que tiene receta ({stats.costing.coverage}% de la venta)</small></div>
+            )}
             {Number(stats.summary.discounts) > 0 && (
               <div><dt>Descuentos</dt><dd>{fmt(stats.summary.discounts)}</dd><small>ya restados de lo vendido</small></div>
             )}
@@ -121,8 +125,8 @@ export function ProductStats({ token, locationId }: { token: string; locationId:
                 className="pos-btn"
                 onClick={() =>
                   download(`ventas-por-producto-${stats.from}-a-${stats.to}.csv`, [
-                    ['Producto', 'Categoría', 'Piezas', 'Vendido'],
-                    ...rows.map((row) => [row.name, row.category || '', String(row.quantity), row.total]),
+                    ['Producto', 'Categoría', 'Piezas', 'Vendido', 'Costo', 'Utilidad sin IVA', 'Food cost %'],
+                    ...rows.map((row) => [row.name, row.category || '', String(row.quantity), row.total, row.cost || '', row.profit || '', row.foodCost !== undefined ? String(row.foodCost) : '']),
                   ])
                 }
               >
@@ -141,7 +145,10 @@ export function ProductStats({ token, locationId }: { token: string; locationId:
             </div>
             <table className="pos-stat-table">
               <thead>
-                <tr><th scope="col">Producto</th><th scope="col">Piezas</th><th scope="col">Vendido</th><th scope="col">Del total</th></tr>
+                <tr>
+                  <th scope="col">Producto</th><th scope="col">Piezas</th><th scope="col">Vendido</th><th scope="col">Del total</th>
+                  {withCost && <><th scope="col">Utilidad</th><th scope="col">Food cost</th></>}
+                </tr>
               </thead>
               <tbody>
                 {rows.map((row, index) => (
@@ -153,11 +160,12 @@ export function ProductStats({ token, locationId }: { token: string; locationId:
                     <td>{row.quantity}</td>
                     <td>{fmt(row.total)}</td>
                     <td>{((Number(row.total) / gross) * 100).toFixed(1)}%</td>
+                    {withCost && <><td>{row.profit ? fmt(row.profit) : ''}</td><td>{row.foodCost !== undefined ? `${row.foodCost}%` : ''}</td></>}
                   </tr>
                 ))}
               </tbody>
             </table>
-            <p className="pos-hint">Lo vendido de cada producto incluye sus extras y va antes de descuentos.</p>
+            <p className="pos-hint">Lo vendido de cada producto incluye sus extras y va antes de descuentos.{withCost ? ' La utilidad es la venta sin IVA menos el costo de su receta, con los costos de hoy.' : ''}</p>
           </div>
 
           <div className="pos-stat-grid">

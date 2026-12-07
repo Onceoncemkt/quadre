@@ -1721,3 +1721,31 @@ a.pos-link {
 .pos-field[hidden] {
   display: none;
 }
+
+/* ---------- Costeo ---------- */
+.pos-costing {
+  max-width: 1100px;
+}
+
+.pos-cost-head {
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) 90px 100px 190px auto;
+  align-items: center;
+  gap: 12px;
+}
+
+.pos-cost-head .q-mono {
+  text-align: right;
+}
+
+.pos-chip.is-cancelado {
+  background: color-mix(in srgb, var(--red) 14%, transparent);
+  border-color: var(--red);
+  color: var(--red);
+}
+
+@media (max-width: 760px) {
+  .pos-cost-head {
+    grid-template-columns: 1fr auto;
+  }
+}

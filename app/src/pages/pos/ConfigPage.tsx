@@ -5,6 +5,7 @@ import type { AdminCategory, AdminConfig, AdminProduct, AdminStation, ModifierGr
 import { TicketFooter, TicketHeader, TicketStyle } from './ticket'
 import { PrintersPanel } from './PrintersPanel'
 import { ModifiersPanel } from './ModifiersPanel'
+import { CostingPanel } from './CostingPanel'
 import { getPosStaff } from '../../lib/posStaff'
 import { useAuth } from '../../state/auth'
 import './pos.css'
@@ -306,7 +307,7 @@ export function ConfigPage() {
   const canManage = !staff && Boolean(location && managerRoles.includes(location.role))
 
   const [config, setConfig] = useState<AdminConfig | null>(null)
-  const [tab, setTab] = useState<'menu' | 'options' | 'stations' | 'team' | 'print'>('menu')
+  const [tab, setTab] = useState<'menu' | 'options' | 'costing' | 'stations' | 'team' | 'print'>('menu')
   const [print, setPrint] = useState<PrintSettings | null>(null)
   const [tipsText, setTipsText] = useState('')
   const [team, setTeam] = useState<StaffMember[]>([])
@@ -392,6 +393,7 @@ export function ConfigPage() {
         <div className="pos-tabs">
           <button type="button" className={`pos-tab${tab === 'menu' ? ' is-active' : ''}`} onClick={() => setTab('menu')}>Menú</button>
           <button type="button" className={`pos-tab${tab === 'options' ? ' is-active' : ''}`} onClick={() => setTab('options')}>Opciones</button>
+          <button type="button" className={`pos-tab${tab === 'costing' ? ' is-active' : ''}`} onClick={() => setTab('costing')}>Costeo</button>
           <button type="button" className={`pos-tab${tab === 'stations' ? ' is-active' : ''}`} onClick={() => setTab('stations')}>Estaciones</button>
           <button type="button" className={`pos-tab${tab === 'team' ? ' is-active' : ''}`} onClick={() => setTab('team')}>Equipo</button>
           <button type="button" className={`pos-tab${tab === 'print' ? ' is-active' : ''}`} onClick={() => setTab('print')}>Impresión</button>
@@ -613,6 +615,8 @@ export function ConfigPage() {
       {tab === 'options' && (
         <ModifiersPanel token={token} businessId={businessId} groups={config?.modifierGroups || []} categories={categories} busy={busy} save={save} />
       )}
+
+      {tab === 'costing' && businessId && <CostingPanel token={token} businessId={businessId} />}
 
       {tab === 'print' && print && (
         <section className="pos-cfg-print">

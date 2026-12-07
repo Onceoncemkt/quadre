@@ -210,7 +210,22 @@ export type CashExpenses = {
   categories: Array<{ id: string; name: string }>
   expenses: Array<{ id: string; concept: string; amount: string; category: string; by: string | null; at: string; closed: boolean }>
 }
-export type StatRow = { name: string; category?: string; quantity: number; total: string }
+export type StatRow = { name: string; category?: string; quantity: number; total: string; cost?: string; profit?: string; foodCost?: number }
+export type SupplyUnit = 'PZA' | 'KG' | 'G' | 'LT' | 'ML' | 'CAJA' | 'PAQUETE' | 'BOTELLA'
+export type Supply = { id: string; name: string; unit: SupplyUnit; cost: number; category?: string | null }
+export type RecipeLine = { itemId: string; quantity: number }
+export type CostedProduct = {
+  id: string
+  name: string
+  category: string
+  active: boolean
+  price: number
+  cost: string | null
+  lines: RecipeLine[]
+  options: Array<{ id: string; name: string; group: string; priceDelta: number }>
+  variants: Array<{ optionId: string; cost: string; lines: RecipeLine[] }>
+}
+export type Costing = { items: Supply[]; products: CostedProduct[] }
 export type ProductStats = {
   from: string
   to: string
@@ -221,6 +236,8 @@ export type ProductStats = {
   options: StatRow[]
   hours: Array<{ hour: number; orders: number; total: string }>
   weekdays: Array<{ weekday: number; orders: number; total: string }>
+  // De lo que tiene receta: costo, su venta, food cost y qué parte de la venta cubre.
+  costing: { cost: string; sales: string; foodCost: number | null; coverage: number }
 }
 
 export const posApi = {
@@ -261,6 +278,13 @@ export const posApi = {
       lines: ClosingDraft['lines']
     },
   ) => request<{ cashStatus: 'CUADRO' | 'FALTANTE'; closing: { difference: string } }>(token, 'POST', `/locations/${locationId}/shift-closings`, payload),
+  costing: (token: string, businessId: string) => request<Costing>(token, 'GET', `/businesses/${businessId}/pos/costing`),
+  saveRecipe: (token: string, businessId: string, productId: string, payload: { optionId: string | null; lines: RecipeLine[] }) =>
+    request<{ ok: true }>(token, 'PUT', `/businesses/${businessId}/pos/recipes/${productId}`, payload),
+  createSupply: (token: string, businessId: string, payload: { name: string; unit: SupplyUnit; cost: number }) =>
+    request<{ item: Supply }>(token, 'POST', `/businesses/${businessId}/pos/supplies`, payload),
+  patchSupply: (token: string, businessId: string, itemId: string, payload: Partial<{ name: string; unit: SupplyUnit; cost: number }>) =>
+    request<{ item: Supply }>(token, 'PATCH', `/businesses/${businessId}/pos/supplies/${itemId}`, payload),
   cashExpenses: (token: string, locationId: string) => request<CashExpenses>(token, 'GET', `/locations/${locationId}/pos/cash-expenses`),
   addCashExpense: (token: string, locationId: string, payload: { concept: string; amount: number; categoryId?: string }) =>
     request<CashExpenses>(token, 'POST', `/locations/${locationId}/pos/cash-expenses`, payload),
