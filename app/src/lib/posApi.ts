@@ -77,6 +77,9 @@ export type OrderItem = {
   quantity: number
   notes: string | null
   status: ItemStatus
+  paidAt?: string | null
+  // Comensal al que se anotó; vacío = para compartir.
+  seat?: number | null
   modifiers: Array<{ id: string; name: string; priceDelta: string }>
 }
 
@@ -86,9 +89,13 @@ export type Order = {
   tableId: string | null
   status: OrderStatus
   guests: number
+  separate?: boolean
   subtotal: string
   discount: string
   total: string
+  // Cuando se cobra por partes: lo ya pagado y lo que falta.
+  paid?: string
+  due?: string
   openedBy: { id: string; name: string } | null
   items: OrderItem[]
 }
@@ -125,7 +132,8 @@ export type Ticket = {
   items: TicketItem[]
 }
 
-export type AdminProduct = { id: string; name: string; price: string; active: boolean; categoryId: string }
+export type AdminProduct = { id: string; name: string; price: string; active: boolean; categoryId: string; days: number[]; modifierGroups: Array<{ groupId: string }> }
+export type GroupDraft = { name: string; minSelect: number; maxSelect: number; options: Array<{ id?: string; name: string; priceDelta: number }> }
 export type AdminCategory = { id: string; name: string; active: boolean; products: AdminProduct[] }
 export type AdminStation = Station & { active: boolean; printerId: string | null; categories: Array<{ categoryId: string }> }
 export type PrintSettings = { paper: 80 | 58; textSize: 'NORMAL' | 'GRANDE'; title: string; header: string; footer: string; tips: number[] }
@@ -136,7 +144,7 @@ export type Printing = {
   billPrinterId: string | null
   recent: Array<{ id: string; title: string; status: 'PENDIENTE' | 'IMPRESO' | 'ERROR' | 'VENCIDO'; error: string | null; createdAt: string; printer: string }>
 }
-export type AdminConfig = { businessId: string; stations: AdminStation[]; categories: AdminCategory[]; print: PrintSettings }
+export type AdminConfig = { businessId: string; stations: AdminStation[]; categories: AdminCategory[]; modifierGroups: ModifierGroup[]; print: PrintSettings }
 
 export type SalesDay = {
   date: string
@@ -241,11 +249,23 @@ export const posApi = {
     request<{ category: { id: string } }>(token, 'PATCH', `/businesses/${businessId}/menu/categories/${categoryId}`, payload),
   createProduct: (token: string, businessId: string, payload: { categoryId: string; name: string; price: number }) =>
     request<{ product: { id: string } }>(token, 'POST', `/businesses/${businessId}/menu/products`, payload),
+  createGroup: (token: string, businessId: string, payload: GroupDraft) =>
+    request<{ group: ModifierGroup }>(token, 'POST', `/businesses/${businessId}/menu/modifier-groups`, payload),
+  saveGroup: (token: string, businessId: string, groupId: string, payload: GroupDraft) =>
+    request<{ group: ModifierGroup }>(token, 'PUT', `/businesses/${businessId}/menu/modifier-groups/${groupId}`, payload),
+  removeGroup: (token: string, businessId: string, groupId: string) =>
+    request<{ ok: true }>(token, 'DELETE', `/businesses/${businessId}/menu/modifier-groups/${groupId}`),
+  payItems: (
+    token: string,
+    orderId: string,
+    items: Array<{ itemId: string; quantity: number }>,
+    payments: Array<{ method: string; amount: number; tip?: number }>,
+  ) => request<{ order: Order; closed: boolean }>(token, 'POST', `/pos/orders/${orderId}/pay-items`, { items, payments }),
   patchProduct: (
     token: string,
     businessId: string,
     productId: string,
-    payload: { name?: string; price?: number; active?: boolean },
+    payload: { name?: string; price?: number; active?: boolean; modifierGroupIds?: string[]; days?: number[] },
   ) => request<{ product: { id: string } }>(token, 'PATCH', `/businesses/${businessId}/menu/products/${productId}`, payload),
   createStation: (token: string, locationId: string, payload: { name: string; kind: 'PRODUCCION' | 'DESPACHO' }) =>
     request<{ station: { id: string } }>(token, 'POST', `/locations/${locationId}/pos/stations`, payload),
@@ -276,7 +296,12 @@ export const posApi = {
   testPrinter: (token: string, printerId: string) => request<{ ok: true }>(token, 'POST', `/pos/printers/${printerId}/test`),
   setBillPrinter: (token: string, locationId: string, printerId: string | null) =>
     request<{ billPrinterId: string | null }>(token, 'PUT', `/locations/${locationId}/pos/bill-printer`, { printerId }),
-  printBill: (token: string, orderId: string) => request<{ printer: string }>(token, 'POST', `/pos/orders/${orderId}/print-bill`),
+  printBill: (token: string, orderId: string, seat?: number) =>
+    request<{ printer: string }>(token, 'POST', `/pos/orders/${orderId}/print-bill`, seat ? { seat } : {}),
+  patchOrder: (token: string, orderId: string, payload: { guests?: number; separate?: boolean }) =>
+    request<{ order: Order }>(token, 'PATCH', `/pos/orders/${orderId}`, payload),
+  seatItem: (token: string, itemId: string, seat: number | null) =>
+    request<{ order: Order }>(token, 'POST', `/pos/order-items/${itemId}/seat`, { seat }),
   savePrint: (token: string, locationId: string, payload: PrintSettings) =>
     request<{ print: PrintSettings }>(token, 'PUT', `/locations/${locationId}/pos/print`, payload),
   createArea: (token: string, locationId: string, name: string) =>
@@ -293,13 +318,13 @@ export const posApi = {
     request<{ table: FloorTable }>(token, 'PATCH', `/pos/tables/${tableId}`, payload),
   saveLayout: (token: string, areaId: string, tables: Array<{ id: string; posX: number; posY: number }>) =>
     request<{ saved: number }>(token, 'PUT', `/pos/areas/${areaId}/layout`, { tables }),
-  openOrder: (token: string, locationId: string, payload: { tableId: string; guests: number }) =>
+  openOrder: (token: string, locationId: string, payload: { tableId: string; guests: number; separate?: boolean }) =>
     request<{ order: Order }>(token, 'POST', `/locations/${locationId}/pos/orders`, payload),
   order: (token: string, orderId: string) => request<{ order: Order }>(token, 'GET', `/pos/orders/${orderId}`),
   addItems: (
     token: string,
     orderId: string,
-    items: Array<{ productId: string; quantity: number; notes?: string; modifierOptionIds?: string[] }>,
+    items: Array<{ productId: string; quantity: number; notes?: string; seat?: number; modifierOptionIds?: string[] }>,
   ) => request<{ order: Order }>(token, 'POST', `/pos/orders/${orderId}/items`, { items }),
   send: (token: string, orderId: string) =>
     request<{ order: Order; sent: number; withoutStation: string[] }>(token, 'POST', `/pos/orders/${orderId}/send`),

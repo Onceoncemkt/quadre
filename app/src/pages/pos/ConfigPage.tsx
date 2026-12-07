@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { posApi } from '../../lib/posApi'
-import type { AdminCategory, AdminConfig, AdminProduct, AdminStation, PrintSettings, StaffMember } from '../../lib/posApi'
+import type { AdminCategory, AdminConfig, AdminProduct, AdminStation, ModifierGroup, PrintSettings, StaffMember } from '../../lib/posApi'
 import { TicketFooter, TicketHeader, TicketStyle } from './ticket'
 import { PrintersPanel } from './PrintersPanel'
+import { ModifiersPanel } from './ModifiersPanel'
 import { getPosStaff } from '../../lib/posStaff'
 import { useAuth } from '../../state/auth'
 import './pos.css'
@@ -12,7 +13,19 @@ const managerRoles = ['OWNER', 'ADMIN', 'MANAGER']
 
 type Save = (action: () => Promise<unknown>, done?: string) => Promise<void>
 
-function ProductRow({ product, busy, onSave }: { product: AdminProduct; busy: boolean; onSave: (payload: { name?: string; price?: number; active?: boolean }) => void }) {
+function ProductRow({ product, groups, busy, onSave }: {
+  product: AdminProduct
+  groups: ModifierGroup[]
+  busy: boolean
+  onSave: (payload: { name?: string; price?: number; active?: boolean; modifierGroupIds?: string[]; days?: number[] }) => void
+}) {
+  const [dayPicking, setDayPicking] = useState(false)
+  const days = product.days || []
+  const [choosing, setChoosing] = useState(false)
+  const [filter, setFilter] = useState('')
+  const current = product.modifierGroups.map((entry) => entry.groupId)
+  const [chosen, setChosen] = useState<string[]>(current)
+  const needle = filter.trim().toLowerCase()
   const [name, setName] = useState(product.name)
   const [price, setPrice] = useState(Number(product.price).toFixed(2))
   const dirty = name.trim() !== product.name || Number(price) !== Number(product.price)
@@ -32,9 +45,66 @@ function ProductRow({ product, busy, onSave }: { product: AdminProduct; busy: bo
       <button type="button" className="pos-btn" disabled={busy} onClick={() => onSave({ active: !product.active })}>
         {product.active ? 'Ocultar' : 'Mostrar'}
       </button>
+      <button type="button" className="pos-btn" aria-expanded={choosing} onClick={() => { setChoosing(!choosing); setChosen(current); setFilter('') }}>
+        Opciones ({current.length})
+      </button>
+      <button type="button" className="pos-btn" aria-expanded={dayPicking} onClick={() => setDayPicking(!dayPicking)}>
+        {days.length ? [...days].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7)).map((day) => dayNames[day]).join(', ') : 'Todos los días'}
+      </button>
+      {dayPicking && (
+        <div className="pos-mod-choose">
+          <span className="pos-hint">Días en que se vende. Sin marcar ninguno, se vende todos los días.</span>
+          <div className="pos-inline-form">
+            {[1, 2, 3, 4, 5, 6, 0].map((day) => (
+              <button
+                key={day}
+                type="button"
+                className={`pos-btn${days.includes(day) ? ' is-active' : ''}`}
+                aria-pressed={days.includes(day)}
+                disabled={busy}
+                onClick={() => onSave({ days: days.includes(day) ? days.filter((value) => value !== day) : [...days, day] })}
+              >
+                {dayNames[day]}
+              </button>
+            ))}
+            <button type="button" className="pos-btn" onClick={() => setDayPicking(false)}>Cerrar</button>
+          </div>
+        </div>
+      )}
+      {choosing && (
+        <div className="pos-mod-choose">
+          <input aria-label="Buscar grupo de opciones" placeholder="Buscar grupo" value={filter} onChange={(event) => setFilter(event.target.value)} />
+          <ul>
+            {[...groups]
+              .sort((a, b) => Number(chosen.includes(b.id)) - Number(chosen.includes(a.id)) || a.name.localeCompare(b.name, 'es'))
+              .filter((group) => !needle || group.name.toLowerCase().includes(needle))
+              .map((group) => (
+                <li key={group.id}>
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={chosen.includes(group.id)}
+                      onChange={(event) => setChosen(event.target.checked ? [...chosen, group.id] : chosen.filter((id) => id !== group.id))}
+                    />
+                    <span>
+                      <strong>{group.name}</strong>
+                      <small>{group.options.map((option) => option.name).join(', ')}</small>
+                    </span>
+                  </label>
+                </li>
+              ))}
+          </ul>
+          <div className="pos-inline-form">
+            <button type="button" className="pos-btn pos-btn-primary" disabled={busy} onClick={() => onSave({ modifierGroupIds: chosen })}>Guardar opciones</button>
+            <button type="button" className="pos-btn" onClick={() => setChoosing(false)}>Cerrar</button>
+          </div>
+        </div>
+      )}
     </li>
   )
 }
+
+const dayNames = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb']
 
 const parseTips = (text: string) =>
   [...new Set(text.split(',').map((part) => Math.round(Number(part.trim()))).filter((value) => value >= 1 && value <= 50))].sort((a, b) => a - b).slice(0, 4)
@@ -169,7 +239,7 @@ export function ConfigPage() {
   const canManage = !staff && Boolean(location && managerRoles.includes(location.role))
 
   const [config, setConfig] = useState<AdminConfig | null>(null)
-  const [tab, setTab] = useState<'menu' | 'stations' | 'team' | 'print'>('menu')
+  const [tab, setTab] = useState<'menu' | 'options' | 'stations' | 'team' | 'print'>('menu')
   const [print, setPrint] = useState<PrintSettings | null>(null)
   const [tipsText, setTipsText] = useState('')
   const [team, setTeam] = useState<StaffMember[]>([])
@@ -254,6 +324,7 @@ export function ConfigPage() {
         </nav>
         <div className="pos-tabs">
           <button type="button" className={`pos-tab${tab === 'menu' ? ' is-active' : ''}`} onClick={() => setTab('menu')}>Menú</button>
+          <button type="button" className={`pos-tab${tab === 'options' ? ' is-active' : ''}`} onClick={() => setTab('options')}>Opciones</button>
           <button type="button" className={`pos-tab${tab === 'stations' ? ' is-active' : ''}`} onClick={() => setTab('stations')}>Estaciones</button>
           <button type="button" className={`pos-tab${tab === 'team' ? ' is-active' : ''}`} onClick={() => setTab('team')}>Equipo</button>
           <button type="button" className={`pos-tab${tab === 'print' ? ' is-active' : ''}`} onClick={() => setTab('print')}>Impresión</button>
@@ -332,8 +403,9 @@ export function ConfigPage() {
                   {!category.products.length && <li className="pos-hint">Esta categoría aún no tiene productos.</li>}
                   {category.products.map((product) => (
                     <ProductRow
-                      key={`${product.id}-${product.name}-${product.price}-${product.active}`}
+                      key={`${product.id}-${product.name}-${product.price}-${product.active}-${product.modifierGroups.map((entry) => entry.groupId).join()}-${(product.days || []).join()}`}
                       product={product}
+                      groups={config?.modifierGroups || []}
                       busy={busy}
                       onSave={(payload) => save(() => posApi.patchProduct(token, businessId, product.id, payload))}
                     />
@@ -455,6 +527,10 @@ export function ConfigPage() {
             )}
           </div>
         </section>
+      )}
+
+      {tab === 'options' && (
+        <ModifiersPanel token={token} businessId={businessId} groups={config?.modifierGroups || []} categories={categories} busy={busy} save={save} />
       )}
 
       {tab === 'print' && print && (

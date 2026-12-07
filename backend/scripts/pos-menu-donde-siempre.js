@@ -44,6 +44,13 @@ const EXTRAS_BURGER = group('Extras', 0, 7, [
 const QUESO_EXTRA = group('Agrega queso', 0, 1, [['Queso', 15]]);
 const AGREGA_ARRACHERA = group('Agrega arrachera', 0, 1, [['Arrachera', 50]]);
 const LECHE = group('Cambio de leche', 0, 1, [['Avena', 8], ['Almendras', 8], ['Coco', 8], ['Deslactosada', 8]]);
+const VERDURA_BAGUETTE = group('Verdura', 1, 1, [['Con verdura', 0], ['Sin verdura', 0]]);
+// Extras sueltos para lo que no es burger (papas con queso, con arrachera…).
+// Precios tomados del menú; fruta a $20 y boneless a $40 por indicación de María.
+const EXTRAS_SUELTOS = group('Extras para agregar', 0, 7, [
+  ['Queso', 15], ['Aderezo extra', 12], ['Fruta', 20], ['Pollo', 35], ['Boneless', 40], ['Arrachera', 50], ['Camarones', 55],
+]);
+const FRUTA_EXTRA = group('Fruta extra', 0, 1, [['Fruta extra', 20]]);
 const burger = [PAPAS, EXTRAS_BURGER];
 
 // Cervezas: tamaño y preparado en una sola elección, para que el cargo del
@@ -67,6 +74,34 @@ const waffle = (entero, medio) => choice('Tamaño de waffle', [['Medio', 0], ['E
 // Cada producto: [nombre, precio base, grupos de modificadores]
 const menu = [
   {
+    // Promos por día. El sistema no revisa qué día es: el mesero elige la del día.
+    // Promos por día: el cuarto dato de cada producto son los días en que se vende
+    // (0 domingo … 6 sábado). Fuera de su día no aparecen en el comandero.
+    category: 'Promos',
+    station: 'Cocina',
+    products: [
+      ['Lunes de clásicas: 2 burgers', 199, [
+        choice('Carne de la primera Clásica', [['Pollo', 0], ['Res', 0]]),
+        choice('Carne de la segunda Clásica', [['Pollo', 0], ['Res', 0]]),
+        VERDURAS, ...burger,
+      ], [1]],
+      ['Miércoles: tacos al pastor 2x1 (6 pz)', 89, [QUESO_EXTRA], [3]],
+      // En la promo no entran las salsas con botana (Takis, Cheetos, Doritos).
+      ['Jueves: alita por pieza', 12, [group('Salsa de las alitas por pieza', 1, 2, salsas.filter(([, extra]) => !extra).map(([name]) => [name, 0]))], [4]],
+      // Viernes: la segunda pizza, de igual o menor precio, a mitad de precio.
+      ['Viernes: 2.ª Pizza La de Siempre al 50%', 94.5, [choice('Tamaño de la segunda pizza', [['Chica, 8 rebanadas', 0], ['Grande, 12 rebanadas', 100]])], [5]],
+      ['Viernes: 2.ª Pizza Al pastor al 50%', 79.5, [choice('Tamaño de la segunda pizza', [['Chica, 8 rebanadas', 0], ['Grande, 12 rebanadas', 88]])], [5]],
+      ['Viernes: 2.ª Pizza Chilaquiles al 50%', 87.5, [choice('Tamaño de la segunda pizza', [['Chica, 8 rebanadas', 0], ['Grande, 12 rebanadas', 106.5]])], [5]],
+      ["Viernes: 2.ª Pizza Takis Fuego, Doritos Nacho o Cheetos Flamin' al 50%", 87.5, [choice('Botana de la pizza', [['Takis Fuego', 0], ['Doritos Nacho', 0], ["Cheetos Flamin'", 0]]), choice('Tamaño de la segunda pizza', [['Chica, 8 rebanadas', 0], ['Grande, 12 rebanadas', 106.5]])], [5]],
+      ['Viernes: 2.ª Pizza Margarita al 50%', 74.5, [choice('Tamaño de la segunda pizza', [['Chica, 8 rebanadas', 0], ['Grande, 12 rebanadas', 75]])], [5]],
+      ['Viernes: 2.ª Pizza Del mar al 50%', 144.5, [], [5]],
+      ['Viernes: 2.ª Pizza Pepperoni al 50%', 74.5, [choice('Tamaño de la segunda pizza', [['Chica, 8 rebanadas', 0], ['Grande, 12 rebanadas', 75]])], [5]],
+      ['Viernes: 2.ª Pizza Hawaiana al 50%', 87.5, [choice('Tamaño de la segunda pizza', [['Chica, 8 rebanadas', 0], ['Grande, 12 rebanadas', 106.5]])], [5]],
+      ['Viernes: 2.ª Pizza Meatzza al 50%', 97.5, [choice('Tamaño de la segunda pizza', [['Chica, 8 rebanadas', 0], ['Grande, 12 rebanadas', 110]])], [5]],
+      ['Viernes: 2.ª Pizza Manzana serrana al 50%', 94.5, [choice('Tamaño de la segunda pizza', [['Chica, 8 rebanadas', 0], ['Grande, 12 rebanadas', 100]])], [5]],
+    ],
+  },
+  {
     category: 'Burgers',
     station: 'Cocina',
     products: [
@@ -87,12 +122,12 @@ const menu = [
     products: [
       ['Alitas 8 pz', 135, [SALSAS]],
       ['Boneless 250 g', 145, [SALSAS]],
-      ['Nuggets con papas', 78, []],
+      ['Nuggets con papas', 78, [EXTRAS_SUELTOS]],
       ['Tapas', 115, [group('Extra en las 6 tapas', 0, 2, [['Arrachera en las 6', 72], ['Camarones en las 6', 72]])]],
       ['Pan de ajo', 105, [group('Agrega al pan de ajo', 0, 2, [['Chorizo', 20], ['Arrachera', 50]])]],
-      ['Papas gajo 300 g', 85, []],
-      ['Papas francesas 250 g', 80, []],
-      ['Papas callejeras', 109, []],
+      ['Papas gajo 300 g', 85, [EXTRAS_SUELTOS]],
+      ['Papas francesas 250 g', 80, [EXTRAS_SUELTOS]],
+      ['Papas callejeras', 109, [EXTRAS_SUELTOS]],
       ['Nachos con carne', 135, [choice('Carne de los nachos', [['Res', 0], ['Pollo', 0]]), AGREGA_ARRACHERA]],
       ['Tequesitos 6 pz', 105, []],
       ['Plato de Siempre', 165, [choice('Tamaño del plato', [['Individual', 0], ['Grande', 114]]), SALSA, BOTANA]],
@@ -146,8 +181,8 @@ const menu = [
     category: 'Baguettes',
     station: 'Cocina',
     products: [
-      ['Baguette El Pepito de Siempre', 125, []], ['Baguette El Pastor', 95, []], ['Baguette Original Crunch', 120, []],
-      ['Baguette El de toda la vida', 95, []], ['Baguette Español', 120, []], ['Baguette Carnívoro', 145, []],
+      ['Baguette El Pepito de Siempre', 125, [VERDURA_BAGUETTE]], ['Baguette El Pastor', 95, [VERDURA_BAGUETTE]], ['Baguette Original Crunch', 120, [VERDURA_BAGUETTE]],
+      ['Baguette El de toda la vida', 95, [VERDURA_BAGUETTE]], ['Baguette Español', 120, [VERDURA_BAGUETTE]], ['Baguette Carnívoro', 145, [VERDURA_BAGUETTE]],
     ],
   },
   {
@@ -158,16 +193,17 @@ const menu = [
         waffle(115, 75),
         choice('Fruta', [['Plátano', 0], ['Fresa', 0]]),
         choice('Helado', [['Vainilla', 0], ['Chocolate', 0], ['Fresa', 0]]),
+        FRUTA_EXTRA,
       ]],
-      ['Waffle Cajetoso', 71, [waffle(109, 71)]],
-      ['Waffle Kardashian', 71, [waffle(109, 71)]],
-      ['Waffle Churro', 71, [waffle(109, 71)]],
-      ['Waffle Oreo', 71, [waffle(109, 71)]],
+      ['Waffle Cajetoso', 71, [waffle(109, 71), FRUTA_EXTRA]],
+      ['Waffle Kardashian', 71, [waffle(109, 71), FRUTA_EXTRA]],
+      ['Waffle Churro', 71, [waffle(109, 71), FRUTA_EXTRA]],
+      ['Waffle Oreo', 71, [waffle(109, 71), FRUTA_EXTRA]],
       ['Crazy Waffle', 125, []],
-      ['Waffle Gansito', 85, [waffle(139, 85)]],
-      ['Waffle Chocolatoso', 85, [waffle(139, 85)]],
-      ['Waffle Fresón', 71, [waffle(109, 71)]],
-      ['Waffle Kinder Delice', 99, [waffle(149, 99)]],
+      ['Waffle Gansito', 85, [waffle(139, 85), FRUTA_EXTRA]],
+      ['Waffle Chocolatoso', 85, [waffle(139, 85), FRUTA_EXTRA]],
+      ['Waffle Fresón', 71, [waffle(109, 71), FRUTA_EXTRA]],
+      ['Waffle Kinder Delice', 99, [waffle(149, 99), FRUTA_EXTRA]],
     ],
   },
   {
@@ -293,6 +329,8 @@ const menu = [
       ['Red Label', 115, [copeoLitro(115, 240)]], ['Black & White', 80, [copeoLitro(80, 170)]],
       ['Riunite Lambrusco', 120, [copaBotella(120, 460)]], ['Don Simón', 70, [copaBotella(70, 210)]],
       ['Cuatro Soles', 105, [copaBotella(105, 390)]],
+      // Martes de tapas: al comprar unas tapas van dos copas de Don Simón sin costo.
+      ['Copa de Don Simón, martes de tapas', 0, [], [2]],
     ],
   },
 ];
@@ -303,7 +341,7 @@ const names = new Set();
 for (const [name, price, groupNames] of allProducts) {
   if (names.has(name)) throw new Error(`Nombre repetido en el menú: ${name}`);
   names.add(name);
-  if (!(price > 0)) throw new Error(`Precio inválido en ${name}`);
+  if (!(price >= 0)) throw new Error(`Precio inválido en ${name}`);
   for (const groupName of groupNames) {
     if (!groups[groupName]) throw new Error(`"${name}" usa un grupo que no existe: ${groupName}`);
   }
@@ -381,7 +419,7 @@ async function main() {
     for (const [index, entry] of menu.entries()) {
       const category = await prisma.menuCategory.create({ data: { businessId: business.id, name: entry.category, sortOrder: index } });
       await prisma.posStationCategory.create({ data: { stationId: stationIds[entry.station], categoryId: category.id } });
-      for (const [sortOrder, [name, price, groupNames]] of entry.products.entries()) {
+      for (const [sortOrder, [name, price, groupNames, days = []]] of entry.products.entries()) {
         await prisma.menuProduct.create({
           data: {
             businessId: business.id,
@@ -389,6 +427,7 @@ async function main() {
             name,
             price,
             sortOrder,
+            days,
             modifierGroups: { create: groupNames.map((groupName, position) => ({ groupId: groupIds[groupName], sortOrder: position })) },
           },
         });

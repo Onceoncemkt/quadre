@@ -147,6 +147,7 @@ function kitchenTicket(printer, { station, table, folio, waiter, items, at = new
   ticket.rule();
   items.forEach((item) => {
     ticket.bold(true).size(2).line(`${item.quantity} ${item.name}`).size(1).bold(false);
+    if (item.seat) ticket.line(`  Comensal ${item.seat}`);
     item.modifiers.forEach((modifier) => ticket.line(`  + ${modifier}`));
     if (item.notes) ticket.bold(true).line(`  ** ${item.notes}`).bold(false);
     ticket.feed(1);
