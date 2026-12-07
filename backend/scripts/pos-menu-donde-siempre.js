@@ -387,52 +387,58 @@ async function main() {
     if (existing && !replace) {
       throw new Error(`"${business.name}" ya tiene menú. Para borrarlo y cargar este, agrega --reemplazar al comando.`);
     }
-    if (existing) {
-      // Las órdenes ya hechas conservan el nombre y precio de cada producto.
-      await prisma.menuProduct.deleteMany({ where: { businessId: business.id } });
-      await prisma.modifierGroup.deleteMany({ where: { businessId: business.id } });
-      await prisma.menuCategory.deleteMany({ where: { businessId: business.id } });
-    }
+    // Todo o nada: si algo falla a medias, el menú queda como estaba.
+    await prisma.$transaction(
+      async (tx) => {
+      if (replace) {
+        // Las órdenes ya hechas conservan el nombre y precio de cada producto.
+        await tx.menuProduct.deleteMany({ where: { businessId: business.id } });
+        await tx.modifierGroup.deleteMany({ where: { businessId: business.id } });
+        await tx.menuCategory.deleteMany({ where: { businessId: business.id } });
+      }
 
-    const groupIds = {};
-    for (const [name, item] of Object.entries(groups)) {
-      const created = await prisma.modifierGroup.create({
-        data: {
-          businessId: business.id,
-          name,
-          minSelect: item.min,
-          maxSelect: item.max,
-          options: { create: item.options.map(([optionName, priceDelta], sortOrder) => ({ name: optionName, priceDelta, sortOrder })) },
-        },
-      });
-      groupIds[name] = created.id;
-    }
-
-    const stationIds = {};
-    for (const [index, name] of [...new Set(menu.map((entry) => entry.station))].entries()) {
-      const station =
-        (await prisma.posStation.findFirst({ where: { locationId: location.id, name } })) ||
-        (await prisma.posStation.create({ data: { locationId: location.id, name, sortOrder: index } }));
-      stationIds[name] = station.id;
-    }
-
-    for (const [index, entry] of menu.entries()) {
-      const category = await prisma.menuCategory.create({ data: { businessId: business.id, name: entry.category, sortOrder: index } });
-      await prisma.posStationCategory.create({ data: { stationId: stationIds[entry.station], categoryId: category.id } });
-      for (const [sortOrder, [name, price, groupNames, days = []]] of entry.products.entries()) {
-        await prisma.menuProduct.create({
+      const groupIds = {};
+      for (const [name, item] of Object.entries(groups)) {
+        const created = await tx.modifierGroup.create({
           data: {
             businessId: business.id,
-            categoryId: category.id,
             name,
-            price,
-            sortOrder,
-            days,
-            modifierGroups: { create: groupNames.map((groupName, position) => ({ groupId: groupIds[groupName], sortOrder: position })) },
+            minSelect: item.min,
+            maxSelect: item.max,
+            options: { create: item.options.map(([optionName, priceDelta], sortOrder) => ({ name: optionName, priceDelta, sortOrder })) },
           },
         });
+        groupIds[name] = created.id;
       }
-    }
+
+      const stationIds = {};
+      for (const [index, name] of [...new Set(menu.map((entry) => entry.station))].entries()) {
+        const station =
+          (await tx.posStation.findFirst({ where: { locationId: location.id, name } })) ||
+          (await tx.posStation.create({ data: { locationId: location.id, name, sortOrder: index } }));
+        stationIds[name] = station.id;
+      }
+
+      for (const [index, entry] of menu.entries()) {
+        const category = await tx.menuCategory.create({ data: { businessId: business.id, name: entry.category, sortOrder: index } });
+        await tx.posStationCategory.create({ data: { stationId: stationIds[entry.station], categoryId: category.id } });
+        for (const [sortOrder, [name, price, groupNames, days = []]] of entry.products.entries()) {
+          await tx.menuProduct.create({
+            data: {
+              businessId: business.id,
+              categoryId: category.id,
+              name,
+              price,
+              sortOrder,
+              days,
+              modifierGroups: { create: groupNames.map((groupName, position) => ({ groupId: groupIds[groupName], sortOrder: position })) },
+            },
+          });
+        }
+      }
+      },
+      { maxWait: 20000, timeout: 180000 },
+    );
 
     console.log(`Listo en "${business.name}": ${menu.length} categorías, ${allProducts.length} productos y ${Object.keys(groups).length} grupos de modificadores.`);
   } finally {
