@@ -201,6 +201,19 @@ export type MySales = {
   orders: Array<{ id: string; folio: number; paid: boolean; table: string | null; total: string; tips: string }>
 }
 
+export type StatRow = { name: string; category?: string; quantity: number; total: string }
+export type ProductStats = {
+  from: string
+  to: string
+  days: number
+  summary: { orders: number; guests: number; pieces: number; gross: string; discounts: string; total: string; averageTicket: string }
+  products: StatRow[]
+  categories: StatRow[]
+  options: StatRow[]
+  hours: Array<{ hour: number; orders: number; total: string }>
+  weekdays: Array<{ weekday: number; orders: number; total: string }>
+}
+
 export const posApi = {
   terminalInfo: (code: string) =>
     publicRequest<{ location: { id: string; name: string }; business: string }>('GET', `/pos/terminal/${encodeURIComponent(code)}`),
@@ -238,6 +251,8 @@ export const posApi = {
       lines: ClosingDraft['lines']
     },
   ) => request<{ cashStatus: 'CUADRO' | 'FALTANTE'; closing: { difference: string } }>(token, 'POST', `/locations/${locationId}/shift-closings`, payload),
+  productStats: (token: string, locationId: string, from: string, to: string) =>
+    request<ProductStats>(token, 'GET', `/locations/${locationId}/pos/product-sales?from=${from}&to=${to}`),
   mySales: (token: string, locationId: string) => request<MySales>(token, 'GET', `/locations/${locationId}/pos/my-sales`),
   sales: (token: string, locationId: string, date: string) =>
     request<SalesDay>(token, 'GET', `/locations/${locationId}/pos/sales?date=${encodeURIComponent(date)}`),

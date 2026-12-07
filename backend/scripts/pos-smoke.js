@@ -471,6 +471,16 @@ async function main() {
 
     console.log('\nCorte de caja');
     const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' });
+    const stats = await call('GET', `/locations/${location.id}/pos/product-sales?from=${today}&to=${today}`);
+    const wingsStat = stats.json.products?.find((row) => row.name === 'Alitas BBQ');
+    const badRange = await call('GET', `/locations/${location.id}/pos/product-sales?from=${today}&to=2020-01-01`);
+    check(
+      'las estadísticas dicen cuánto se vendió de cada producto',
+      stats.status === 200 && stats.json.summary?.orders === 1 && Number(stats.json.summary?.total) === 463 && wingsStat?.quantity === 2 &&
+        Number(wingsStat?.total) === 408 && stats.json.categories?.length === 2 && stats.json.options?.[0]?.name === 'Extra aderezo' && badRange.status === 400,
+      why(stats),
+    );
+
     const draft = await call('GET', `/locations/${location.id}/pos/closing-draft?date=${today}`);
     const draftCash = draft.json.lines?.find((line) => line.method === 'EFECTIVO');
     const draftCard = draft.json.lines?.find((line) => line.method === 'TARJETA');

@@ -1843,6 +1843,113 @@ posRouter.post(
   }),
 );
 
+// ---------- Estadísticas por producto ----------
+
+// Qué se vende, cuánto y cuándo, en un rango de fechas. Cuenta las cuentas
+// cobradas según el día en que se abrieron, igual que las ventas del día.
+posRouter.get(
+  '/locations/:locationId/pos/product-sales',
+  posAuth,
+  handler(async (req, res) => {
+    const { location } = await requireLocationAccess(req.userId, req.params.locationId, managerRoles);
+    const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' });
+    const valid = (value) => (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : null);
+    const from = valid(req.query.from) || today;
+    const to = valid(req.query.to) || from;
+    const first = mexicoDayRange(from);
+    const last = mexicoDayRange(to);
+    if (!first || !last || last.start < first.start) throw new HttpError(400, 'Rango de fechas inválido');
+    const days = Math.round((last.end - first.start) / (24 * 60 * 60 * 1000));
+    if (days > 366) throw new HttpError(400, 'El rango máximo es de un año');
+
+    const orders = await prisma.posOrder.findMany({
+      where: { locationId: location.id, status: 'PAGADA', openedAt: { gte: first.start, lt: last.end } },
+      select: {
+        openedAt: true,
+        discount: true,
+        guests: true,
+        items: {
+          where: { status: { not: 'CANCELADO' } },
+          select: {
+            name: true,
+            quantity: true,
+            unitPrice: true,
+            modifiers: { select: { name: true, priceDelta: true } },
+            product: { select: { category: { select: { name: true } } } },
+          },
+        },
+      },
+    });
+
+    const products = new Map();
+    const categories = new Map();
+    const options = new Map();
+    const hours = Array.from({ length: 24 }, () => ({ orders: 0, cents: 0 }));
+    const weekdays = Array.from({ length: 7 }, () => ({ orders: 0, cents: 0 }));
+    let gross = 0;
+    let discounts = 0;
+    let pieces = 0;
+    let guests = 0;
+
+    for (const order of orders) {
+      let orderCents = 0;
+      for (const item of order.items) {
+        const cents = lineCents(item);
+        const category = item.product && item.product.category ? item.product.category.name : 'Ya no está en el menú';
+        const product = products.get(item.name) || { name: item.name, category, quantity: 0, cents: 0 };
+        product.quantity += item.quantity;
+        product.cents += cents;
+        products.set(item.name, product);
+        const group = categories.get(category) || { name: category, quantity: 0, cents: 0 };
+        group.quantity += item.quantity;
+        group.cents += cents;
+        categories.set(category, group);
+        for (const modifier of item.modifiers) {
+          const option = options.get(modifier.name) || { name: modifier.name, quantity: 0, cents: 0 };
+          option.quantity += item.quantity;
+          option.cents += toCents(modifier.priceDelta) * item.quantity;
+          options.set(modifier.name, option);
+        }
+        orderCents += cents;
+        pieces += item.quantity;
+      }
+      const net = Math.max(0, orderCents - toCents(order.discount));
+      gross += orderCents;
+      discounts += orderCents - net;
+      guests += order.guests;
+      // Hora y día de la semana en el restaurante (misma hora fija que los cortes).
+      const local = new Date(order.openedAt.getTime() - 6 * 60 * 60 * 1000);
+      hours[local.getUTCHours()].orders += 1;
+      hours[local.getUTCHours()].cents += net;
+      weekdays[local.getUTCDay()].orders += 1;
+      weekdays[local.getUTCDay()].cents += net;
+    }
+
+    const out = (row) => ({ name: row.name, ...(row.category ? { category: row.category } : {}), quantity: row.quantity, total: fromCents(row.cents) });
+    const byMoney = (a, b) => b.cents - a.cents || b.quantity - a.quantity || a.name.localeCompare(b.name, 'es');
+    res.json({
+      ok: true,
+      from,
+      to,
+      days,
+      summary: {
+        orders: orders.length,
+        guests,
+        pieces,
+        gross: fromCents(gross),
+        discounts: fromCents(discounts),
+        total: fromCents(gross - discounts),
+        averageTicket: fromCents(orders.length ? Math.round((gross - discounts) / orders.length) : 0),
+      },
+      products: [...products.values()].sort(byMoney).map(out),
+      categories: [...categories.values()].sort(byMoney).map(out),
+      options: [...options.values()].sort((a, b) => b.quantity - a.quantity || a.name.localeCompare(b.name, 'es')).slice(0, 40).map(out),
+      hours: hours.map((slot, hourOfDay) => ({ hour: hourOfDay, orders: slot.orders, total: fromCents(slot.cents) })).filter((slot) => slot.orders > 0),
+      weekdays: weekdays.map((slot, weekday) => ({ weekday, orders: slot.orders, total: fromCents(slot.cents) })),
+    });
+  }),
+);
+
 // ---------- Ventas del día ----------
 
 // México ya no cambia de horario: el día de la sucursal va de 00:00 a 24:00 en UTC-6.
