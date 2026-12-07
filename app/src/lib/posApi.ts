@@ -187,6 +187,8 @@ export type ClosingDraft = {
     method: PayMethod
     gross: number
   }>
+  // Gastos pagados de la caja ese día que este corte va a descontar.
+  cashExpenses: number
 }
 
 export type StaffMember = { id: string; name: string; position: string; hasPin: boolean; posManager: boolean; active: boolean }
@@ -201,6 +203,13 @@ export type MySales = {
   orders: Array<{ id: string; folio: number; paid: boolean; table: string | null; total: string; tips: string }>
 }
 
+export type CashExpenses = {
+  date: string
+  total: string
+  pending: string
+  categories: Array<{ id: string; name: string }>
+  expenses: Array<{ id: string; concept: string; amount: string; category: string; by: string | null; at: string; closed: boolean }>
+}
 export type StatRow = { name: string; category?: string; quantity: number; total: string }
 export type ProductStats = {
   from: string
@@ -248,9 +257,15 @@ export const posApi = {
       countedCash: number
       ticketCount: number
       notes?: string
+      includeCashExpenses?: boolean
       lines: ClosingDraft['lines']
     },
   ) => request<{ cashStatus: 'CUADRO' | 'FALTANTE'; closing: { difference: string } }>(token, 'POST', `/locations/${locationId}/shift-closings`, payload),
+  cashExpenses: (token: string, locationId: string) => request<CashExpenses>(token, 'GET', `/locations/${locationId}/pos/cash-expenses`),
+  addCashExpense: (token: string, locationId: string, payload: { concept: string; amount: number; categoryId?: string }) =>
+    request<CashExpenses>(token, 'POST', `/locations/${locationId}/pos/cash-expenses`, payload),
+  removeCashExpense: (token: string, locationId: string, expenseId: string) =>
+    request<CashExpenses>(token, 'DELETE', `/locations/${locationId}/pos/cash-expenses/${expenseId}`),
   productStats: (token: string, locationId: string, from: string, to: string) =>
     request<ProductStats>(token, 'GET', `/locations/${locationId}/pos/product-sales?from=${from}&to=${to}`),
   mySales: (token: string, locationId: string) => request<MySales>(token, 'GET', `/locations/${locationId}/pos/my-sales`),
@@ -264,6 +279,12 @@ export const posApi = {
     request<{ category: { id: string } }>(token, 'PATCH', `/businesses/${businessId}/menu/categories/${categoryId}`, payload),
   createProduct: (token: string, businessId: string, payload: { categoryId: string; name: string; price: number }) =>
     request<{ product: { id: string } }>(token, 'POST', `/businesses/${businessId}/menu/products`, payload),
+  menuOrder: (token: string, businessId: string, payload: { categoryIds: string[] } | { categoryId: string; productIds: string[] }) =>
+    request<{ ok: true }>(token, 'PUT', `/businesses/${businessId}/menu/order`, payload),
+  removeProduct: (token: string, businessId: string, productId: string) =>
+    request<{ ok: true }>(token, 'DELETE', `/businesses/${businessId}/menu/products/${productId}`),
+  removeCategory: (token: string, businessId: string, categoryId: string) =>
+    request<{ ok: true }>(token, 'DELETE', `/businesses/${businessId}/menu/categories/${categoryId}`),
   createGroup: (token: string, businessId: string, payload: GroupDraft) =>
     request<{ group: ModifierGroup }>(token, 'POST', `/businesses/${businessId}/menu/modifier-groups`, payload),
   saveGroup: (token: string, businessId: string, groupId: string, payload: GroupDraft) =>
@@ -280,7 +301,7 @@ export const posApi = {
     token: string,
     businessId: string,
     productId: string,
-    payload: { name?: string; price?: number; active?: boolean; modifierGroupIds?: string[]; days?: number[] },
+    payload: { name?: string; price?: number; active?: boolean; categoryId?: string; modifierGroupIds?: string[]; days?: number[] },
   ) => request<{ product: { id: string } }>(token, 'PATCH', `/businesses/${businessId}/menu/products/${productId}`, payload),
   createStation: (token: string, locationId: string, payload: { name: string; kind: 'PRODUCCION' | 'DESPACHO' }) =>
     request<{ station: { id: string } }>(token, 'POST', `/locations/${locationId}/pos/stations`, payload),

@@ -21,6 +21,9 @@ const createShiftClosingSchema = z.object({
   type: z.enum(['MATUTINO', 'VESPERTINO', 'NOCTURNO', 'UNICO']),
   openingCash: z.coerce.number().finite(),
   cashWithdrawn: z.coerce.number().finite(),
+  // El corte del punto de venta lo manda en true: resta del efectivo esperado los
+  // gastos pagados de la caja ese día que aún no entran a otro corte.
+  includeCashExpenses: z.boolean().optional(),
   countedCash: z.coerce.number().finite(),
   cashBreakdown: z.record(z.string(), z.coerce.number().int().nonnegative()).optional(),
   ticketCount: z.coerce.number().int().nonnegative().optional(),
@@ -186,8 +189,12 @@ shiftClosingsRouter.post('/locations/:locationId/shift-closings', authMiddleware
       .filter((line) => line.method === 'EFECTIVO')
       .reduce((sum, line) => sum + line.gross, 0);
 
+    const cashExpenseWhere = { locationId, paidFromCash: true, shiftId: null, date: shiftDate };
+    const cashExpenses = parsed.data.includeCashExpenses
+      ? Number((await prisma.expense.aggregate({ where: cashExpenseWhere, _sum: { amount: true } }))._sum.amount || 0)
+      : 0;
     const expectedCash = Number(
-      (parsed.data.openingCash + efectivoVentas - parsed.data.cashWithdrawn).toFixed(2),
+      (parsed.data.openingCash + efectivoVentas - parsed.data.cashWithdrawn - cashExpenses).toFixed(2),
     );
     const difference = Number((parsed.data.countedCash - expectedCash).toFixed(2));
     const cashBreakdown = parsed.data.cashBreakdown || null;
@@ -226,6 +233,7 @@ shiftClosingsRouter.post('/locations/:locationId/shift-closings', authMiddleware
           cashBreakdown,
           difference: toMoney(difference),
           cashWithdrawn: toMoney(parsed.data.cashWithdrawn),
+          cashExpenses: toMoney(cashExpenses),
           ticketCount: parsed.data.ticketCount,
           notes: parsed.data.notes,
           evidenceUrls: [],
@@ -254,6 +262,11 @@ shiftClosingsRouter.post('/locations/:locationId/shift-closings', authMiddleware
         where: { locationId, status: 'PAGADA', shiftId: null, openedAt: { gte: dayStart, lt: dayEnd } },
         data: { shiftId: shift.id },
       });
+
+      // Lo mismo con los gastos de caja que este corte ya descontó.
+      if (parsed.data.includeCashExpenses) {
+        await tx.expense.updateMany({ where: cashExpenseWhere, data: { shiftId: shift.id } });
+      }
 
       return { shift, closing };
     });
@@ -403,6 +416,7 @@ shiftClosingsRouter.post('/shifts/:id/void', authMiddleware, async (req, res, ne
 
     // Al anular el cierre, sus cuentas del punto de venta vuelven a quedar sin corte.
     await prisma.posOrder.updateMany({ where: { shiftId: id }, data: { shiftId: null } });
+    await prisma.expense.updateMany({ where: { shiftId: id }, data: { shiftId: null } });
 
     const voidedShift = await prisma.shift.update({
       where: { id },

@@ -629,6 +629,61 @@ posRouter.post(
   }),
 );
 
+// Guarda el orden en que salen las categorías o los productos de una categoría.
+posRouter.put(
+  '/businesses/:businessId/menu/order',
+  posAuth,
+  handler(async (req, res) => {
+    const { businessId } = req.params;
+    await requireBusinessAccess(req.userId, businessId, managerRoles);
+    const data = z
+      .object({ categoryIds: z.array(id).max(200).optional(), categoryId: id.optional(), productIds: z.array(id).max(500).optional() })
+      .refine((value) => Boolean(value.categoryIds) !== Boolean(value.productIds), { message: 'Manda el orden de las categorías o el de los productos' })
+      .parse(req.body);
+    if (data.categoryIds) {
+      const owned = await prisma.menuCategory.count({ where: { id: { in: data.categoryIds }, businessId } });
+      if (owned !== new Set(data.categoryIds).size) throw new HttpError(400, 'Alguna categoría no es de este negocio');
+      await prisma.$transaction(data.categoryIds.map((categoryId, sortOrder) => prisma.menuCategory.update({ where: { id: categoryId }, data: { sortOrder } })));
+    } else {
+      const owned = await prisma.menuProduct.count({ where: { id: { in: data.productIds }, businessId, ...(data.categoryId ? { categoryId: data.categoryId } : {}) } });
+      if (owned !== new Set(data.productIds).size) throw new HttpError(400, 'Algún producto no es de esta categoría');
+      await prisma.$transaction(data.productIds.map((productId, sortOrder) => prisma.menuProduct.update({ where: { id: productId }, data: { sortOrder } })));
+    }
+    res.json({ ok: true });
+  }),
+);
+
+// Elimina un producto del menú. Las cuentas ya hechas conservan su nombre y precio.
+posRouter.delete(
+  '/businesses/:businessId/menu/products/:productId',
+  posAuth,
+  handler(async (req, res) => {
+    const { businessId, productId } = req.params;
+    await requireBusinessAccess(req.userId, businessId, managerRoles);
+    const current = await prisma.menuProduct.findFirst({ where: { id: productId, businessId } });
+    if (!current) throw new HttpError(404, 'Producto no encontrado');
+    const open = await prisma.posOrderItem.count({ where: { productId, status: 'CAPTURADO', order: { status: { in: openOrderStatuses } } } });
+    if (open > 0) throw new HttpError(409, 'Hay una mesa con este producto sin enviar a cocina; envíalo o cancélalo primero');
+    await prisma.menuProduct.delete({ where: { id: productId } });
+    res.json({ ok: true });
+  }),
+);
+
+posRouter.delete(
+  '/businesses/:businessId/menu/categories/:categoryId',
+  posAuth,
+  handler(async (req, res) => {
+    const { businessId, categoryId } = req.params;
+    await requireBusinessAccess(req.userId, businessId, managerRoles);
+    const current = await prisma.menuCategory.findFirst({ where: { id: categoryId, businessId } });
+    if (!current) throw new HttpError(404, 'Categoría no encontrada');
+    const products = await prisma.menuProduct.count({ where: { categoryId } });
+    if (products > 0) throw new HttpError(409, `Esta categoría tiene ${products === 1 ? '1 producto' : `${products} productos`}; muévelos o elimínalos primero`);
+    await prisma.menuCategory.delete({ where: { id: categoryId } });
+    res.json({ ok: true });
+  }),
+);
+
 // Edita un grupo de opciones completo: nombre, cuántas se eligen y sus opciones.
 // Las opciones que ya no vienen se eliminan; las ventas pasadas guardan su copia.
 posRouter.put(
@@ -1843,6 +1898,117 @@ posRouter.post(
   }),
 );
 
+// ---------- Gastos de caja ----------
+
+// Lo que se paga con efectivo de la caja durante el turno (hielo, gas, una
+// compra de emergencia). Se guarda como gasto normal de Quadre, marcado como
+// pagado de la caja, y el corte lo resta del efectivo esperado.
+const cashExpenseSchema = z.object({
+  concept: z.string().trim().min(2).max(120),
+  amount: z.coerce.number().positive().max(1000000),
+  categoryId: id.optional(),
+});
+const mexicoToday = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' });
+
+async function cashExpensesOf(location, date) {
+  const [expenses, categories] = await Promise.all([
+    prisma.expense.findMany({
+      where: { locationId: location.id, paidFromCash: true, date: new Date(`${date}T00:00:00.000Z`) },
+      orderBy: { createdAt: 'desc' },
+      include: { category: { select: { name: true } } },
+    }),
+    prisma.expenseCategory.findMany({ where: { businessId: location.businessId }, orderBy: { name: 'asc' }, select: { id: true, name: true } }),
+  ]);
+  const staffIds = [...new Set(expenses.map((expense) => expense.posStaffId).filter(Boolean))];
+  const userIds = [...new Set(expenses.map((expense) => expense.createdById).filter(Boolean))];
+  const [staff, users] = await Promise.all([
+    staffIds.length ? prisma.employee.findMany({ where: { id: { in: staffIds } }, select: { id: true, name: true } }) : [],
+    userIds.length ? prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true } }) : [],
+  ]);
+  const nameOf = (expense) =>
+    (staff.find((person) => person.id === expense.posStaffId) || users.find((person) => person.id === expense.createdById) || {}).name || null;
+  return {
+    date,
+    total: fromCents(expenses.reduce((sum, expense) => sum + toCents(expense.amount), 0)),
+    pending: fromCents(expenses.filter((expense) => !expense.shiftId).reduce((sum, expense) => sum + toCents(expense.amount), 0)),
+    categories,
+    expenses: expenses.map((expense) => ({
+      id: expense.id,
+      concept: expense.concept,
+      amount: fromCents(toCents(expense.amount)),
+      category: expense.category.name,
+      by: nameOf(expense),
+      at: expense.createdAt,
+      closed: Boolean(expense.shiftId),
+    })),
+  };
+}
+
+// Solo gerentes de piso (con su PIN) o la cuenta de gerente o superior.
+async function requireCashAccess(req) {
+  const { location, membership } = await requireLocationAccess(req.userId, req.params.locationId);
+  await requireAuthorizer(req, location, membership);
+  return location;
+}
+
+posRouter.get(
+  '/locations/:locationId/pos/cash-expenses',
+  posAuth,
+  handler(async (req, res) => {
+    const location = await requireCashAccess(req);
+    res.json({ ok: true, ...(await cashExpensesOf(location, mexicoToday())) });
+  }),
+);
+
+posRouter.post(
+  '/locations/:locationId/pos/cash-expenses',
+  posAuth,
+  handler(async (req, res) => {
+    const location = await requireCashAccess(req);
+    const data = cashExpenseSchema.parse(req.body);
+    // Sin categoría elegida va a una general, que se crea sola la primera vez.
+    const category = data.categoryId
+      ? await prisma.expenseCategory.findFirst({ where: { id: data.categoryId, businessId: location.businessId } })
+      : await prisma.expenseCategory.upsert({
+          where: { businessId_name: { businessId: location.businessId, name: 'Gastos de caja' } },
+          update: {},
+          create: { businessId: location.businessId, name: 'Gastos de caja' },
+        });
+    if (!category) throw new HttpError(400, 'Esa categoría no es de este negocio');
+    const staff = await staffFrom(req, location.businessId);
+    const date = mexicoToday();
+    await prisma.expense.create({
+      data: {
+        locationId: location.id,
+        categoryId: category.id,
+        date: new Date(`${date}T00:00:00.000Z`),
+        concept: data.concept,
+        amount: fromCents(toCents(data.amount)),
+        method: 'EFECTIVO',
+        paidFromCash: true,
+        source: 'MANUAL',
+        createdById: accountId(req),
+        posStaffId: staff ? staff.id : null,
+      },
+    });
+    res.status(201).json({ ok: true, ...(await cashExpensesOf(location, date)) });
+  }),
+);
+
+// Se puede quitar un gasto mal capturado mientras no haya entrado a un corte.
+posRouter.delete(
+  '/locations/:locationId/pos/cash-expenses/:expenseId',
+  posAuth,
+  handler(async (req, res) => {
+    const location = await requireCashAccess(req);
+    const expense = await prisma.expense.findFirst({ where: { id: req.params.expenseId, locationId: location.id, paidFromCash: true, source: 'MANUAL' } });
+    if (!expense) throw new HttpError(404, 'Gasto no encontrado');
+    if (expense.shiftId) throw new HttpError(409, 'Ese gasto ya entró a un corte de caja; anula el corte para poder quitarlo');
+    await prisma.expense.delete({ where: { id: expense.id } });
+    res.json({ ok: true, ...(await cashExpensesOf(location, mexicoToday())) });
+  }),
+);
+
 // ---------- Estadísticas por producto ----------
 
 // Qué se vende, cuánto y cuándo, en un rango de fechas. Cuenta las cuentas
@@ -2005,6 +2171,10 @@ posRouter.get(
       stillOpen,
       alreadyClosed,
       lines: [...lines.values()].map((line) => ({ channel: line.channel, method: line.method, gross: Number(fromCents(line.gross)) })),
+      // Gastos pagados con efectivo de la caja ese día que aún no entran a un corte.
+      cashExpenses: Number(
+        (await prisma.expense.aggregate({ where: { locationId: location.id, paidFromCash: true, shiftId: null, date: new Date(`${date}T00:00:00.000Z`) }, _sum: { amount: true } }))._sum.amount || 0,
+      ),
     });
   }),
 );

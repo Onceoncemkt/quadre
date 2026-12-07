@@ -103,7 +103,8 @@ export function VentasPage() {
   }
 
   const cashSales = draft ? draft.lines.filter((line) => line.method === 'EFECTIVO').reduce((sum, line) => sum + line.gross, 0) : 0
-  const expectedCash = Number(openingCash || 0) + cashSales - Number(cashWithdrawn || 0)
+  const cashExpenses = draft ? draft.cashExpenses || 0 : 0
+  const expectedCash = Number(openingCash || 0) + cashSales - Number(cashWithdrawn || 0) - cashExpenses
   const difference = countedCash === '' ? null : Math.round((Number(countedCash) - expectedCash) * 100) / 100
 
   async function saveClosing() {
@@ -116,6 +117,7 @@ export function VentasPage() {
         type: shiftType,
         openingCash: Number(openingCash || 0),
         cashWithdrawn: Number(cashWithdrawn || 0),
+        includeCashExpenses: true,
         countedCash: Number(countedCash),
         ticketCount: draft.ticketCount,
         ...(closingNotes.trim() ? { notes: closingNotes.trim() } : {}),
@@ -262,6 +264,11 @@ export function VentasPage() {
                 Retiros de efectivo en el turno
                 <input type="number" min={0} step="0.01" inputMode="decimal" value={cashWithdrawn} onChange={(event) => setCashWithdrawn(event.target.value)} />
               </label>
+              <div className="pos-closing-line">
+                <span>Gastos pagados de la caja</span>
+                <strong className="q-mono">{cashExpenses > 0 ? `−${fmt(cashExpenses)}` : fmt(0)}</strong>
+              </div>
+              <p className="pos-hint">Se registran en Sala, botón «Gasto de caja». No los repitas en retiros.</p>
               <div className="pos-closing-line">
                 <span>Efectivo que debe haber</span>
                 <strong className="q-mono">{fmt(expectedCash)}</strong>

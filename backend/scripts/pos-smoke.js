@@ -123,6 +123,26 @@ async function main() {
       why(linked),
     );
 
+    const catTemp = await call('POST', `/businesses/${business.id}/menu/categories`, { name: 'Temporal' });
+    const prodTemp = await call('POST', `/businesses/${business.id}/menu/products`, { categoryId: catTemp.json.category?.id, name: 'De paso', price: 10 });
+    const menuUrl = `/businesses/${business.id}/menu`;
+    const reordered = await call('PUT', `${menuUrl}/order`, { categoryIds: [catTemp.json.category?.id, catBebidas.json.category?.id, catAlitas.json.category?.id] });
+    const orderedMenu = await call('GET', `/locations/${location.id}/pos/config?all=true`);
+    const renamedCat = await call('PATCH', `${menuUrl}/categories/${catTemp.json.category?.id}`, { name: 'Temporal 2' });
+    const movedProd = await call('PATCH', `${menuUrl}/products/${prodTemp.json.product?.id}`, { categoryId: catBebidas.json.category?.id });
+    const sortedProd = await call('PUT', `${menuUrl}/order`, { categoryId: catBebidas.json.category?.id, productIds: [prodTemp.json.product?.id, cerveza.json.product?.id] });
+    const bebidasNow = (await call('GET', `/locations/${location.id}/pos/config?all=true`)).json.categories?.find((c) => c.name === 'Bebidas');
+    const busyCat = await call('DELETE', `${menuUrl}/categories/${catBebidas.json.category?.id}`);
+    const goneProd = await call('DELETE', `${menuUrl}/products/${prodTemp.json.product?.id}`);
+    const goneCat = await call('DELETE', `${menuUrl}/categories/${catTemp.json.category?.id}`);
+    await call('PUT', `${menuUrl}/order`, { categoryIds: [catAlitas.json.category?.id, catBebidas.json.category?.id] });
+    check(
+      'administrar el menú: reordenar, renombrar, mover y eliminar',
+      reordered.status === 200 && orderedMenu.json.categories?.[0]?.name === 'Temporal' && renamedCat.status === 200 && movedProd.status === 200 &&
+        sortedProd.status === 200 && bebidasNow?.products?.[0]?.name === 'De paso' && busyCat.status === 409 && goneProd.status === 200 && goneCat.status === 200,
+      why(sortedProd),
+    );
+
     const area = await call('POST', `/locations/${location.id}/pos/areas`, { name: 'Salón' });
     check('crear área', area.status === 201, why(area));
     const table = await call('POST', `/pos/areas/${area.json.area?.id}/tables`, { name: 'Mesa 1', seats: 4 });
@@ -471,6 +491,21 @@ async function main() {
 
     console.log('\nCorte de caja');
     const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' });
+    const cashUrl = `/locations/${location.id}/pos/cash-expenses`;
+    staffToken = waiterToken;
+    const waiterCash = await call('POST', cashUrl, { concept: 'Hielo', amount: 60 });
+    staffToken = bossToken;
+    const ice = await call('POST', cashUrl, { concept: 'Hielo', amount: 60 });
+    const gas = await call('POST', cashUrl, { concept: 'Gas', amount: 250 });
+    const wrongCash = await call('DELETE', `${cashUrl}/${gas.json.expenses?.[0]?.id}`);
+    staffToken = '';
+    const cashList = await call('GET', cashUrl);
+    check(
+      'un gerente registra gastos pagados de la caja y un mesero no',
+      waiterCash.status === 403 && ice.status === 201 && gas.status === 201 && wrongCash.status === 200 && cashList.json.expenses?.length === 1 &&
+        cashList.json.total === '60.00' && cashList.json.expenses?.[0]?.by === 'Gerente de prueba' && cashList.json.expenses?.[0]?.category === 'Gastos de caja',
+      why(cashList),
+    );
     const stats = await call('GET', `/locations/${location.id}/pos/product-sales?from=${today}&to=${today}`);
     const wingsStat = stats.json.products?.find((row) => row.name === 'Alitas BBQ');
     const badRange = await call('GET', `/locations/${location.id}/pos/product-sales?from=${today}&to=2020-01-01`);
@@ -486,7 +521,7 @@ async function main() {
     const draftCard = draft.json.lines?.find((line) => line.method === 'TARJETA');
     check(
       'el borrador del corte trae lo cobrado por forma de pago',
-      draft.status === 200 && draft.json.ticketCount === 1 && draftCash?.gross === 63 && draftCard?.gross === 400 && draft.json.tips === '40.00',
+      draft.status === 200 && draft.json.ticketCount === 1 && draftCash?.gross === 63 && draftCard?.gross === 400 && draft.json.tips === '40.00' && draft.json.cashExpenses === 60,
       why(draft),
     );
     const closing = await call('POST', `/locations/${location.id}/shift-closings`, {
@@ -494,20 +529,27 @@ async function main() {
       type: 'UNICO',
       openingCash: 0,
       cashWithdrawn: 0,
-      countedCash: 63,
+      includeCashExpenses: true,
+      // 63 de ventas en efectivo menos 60 del hielo que se pagó de la caja.
+      countedCash: 3,
       ticketCount: draft.json.ticketCount,
       lines: draft.json.lines,
     });
-    check('crear el cierre con esas ventas y que cuadre', closing.status === 201 && closing.json.cashStatus === 'CUADRO', why(closing));
+    const lockedCash = await call('DELETE', `${cashUrl}/${cashList.json.expenses?.[0]?.id}`);
+    check(
+      'crear el cierre con esas ventas, descontando el gasto de caja, y que cuadre',
+      closing.status === 201 && closing.json.cashStatus === 'CUADRO' && Number(closing.json.closing?.cashExpenses) === 60 && lockedCash.status === 409,
+      why(closing),
+    );
     const emptied = await call('GET', `/locations/${location.id}/pos/closing-draft?date=${today}`);
     check(
       'lo ya cerrado no vuelve a entrar a otro corte',
-      emptied.json.lines?.length === 0 && emptied.json.alreadyClosed === 1,
+      emptied.json.lines?.length === 0 && emptied.json.alreadyClosed === 1 && emptied.json.cashExpenses === 0,
       why(emptied),
     );
     const voided = await call('POST', `/shifts/${closing.json.closing?.shiftId}/void`, { reason: 'Prueba' });
     const restored = await call('GET', `/locations/${location.id}/pos/closing-draft?date=${today}`);
-    check('anular el cierre libera sus ventas', voided.status === 200 && restored.json.ticketCount === 1, why(restored));
+    check('anular el cierre libera sus ventas y sus gastos', voided.status === 200 && restored.json.ticketCount === 1 && restored.json.cashExpenses === 60, why(restored));
 
     console.log('\nCobro por producto');
     const splitTable = await call('POST', `/pos/areas/${area.json.area?.id}/tables`, { name: 'Mesa 9', seats: 4 });

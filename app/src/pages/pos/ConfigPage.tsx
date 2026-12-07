@@ -13,12 +13,17 @@ const managerRoles = ['OWNER', 'ADMIN', 'MANAGER']
 
 type Save = (action: () => Promise<unknown>, done?: string) => Promise<void>
 
-function ProductRow({ product, groups, busy, onSave }: {
+function ProductRow({ product, groups, busy, onSave, categories, onMove, onRemove }: {
   product: AdminProduct
   groups: ModifierGroup[]
   busy: boolean
-  onSave: (payload: { name?: string; price?: number; active?: boolean; modifierGroupIds?: string[]; days?: number[] }) => void
+  onSave: (payload: { name?: string; price?: number; active?: boolean; categoryId?: string; modifierGroupIds?: string[]; days?: number[] }) => void
+  categories: AdminCategory[]
+  onMove: (step: -1 | 1) => void
+  onRemove: () => void
 }) {
+  const [more, setMore] = useState(false)
+  const [removing, setRemoving] = useState(false)
   const [dayPicking, setDayPicking] = useState(false)
   const days = product.days || []
   const [choosing, setChoosing] = useState(false)
@@ -100,7 +105,69 @@ function ProductRow({ product, groups, busy, onSave }: {
           </div>
         </div>
       )}
+      <button type="button" className="pos-btn" aria-expanded={more} onClick={() => { setMore(!more); setRemoving(false) }}>Más</button>
+      {more && (
+        <div className="pos-mod-choose">
+          <div className="pos-inline-form">
+            <button type="button" className="pos-btn" disabled={busy} onClick={() => onMove(-1)}>Subir</button>
+            <button type="button" className="pos-btn" disabled={busy} onClick={() => onMove(1)}>Bajar</button>
+            <select aria-label={`Mover ${product.name} a otra categoría`} disabled={busy} value="" onChange={(event) => event.target.value && onSave({ categoryId: event.target.value })}>
+              <option value="">Mover a otra categoría</option>
+              {categories.filter((item) => item.id !== product.categoryId).map((item) => (
+                <option key={item.id} value={item.id}>{item.name}</option>
+              ))}
+            </select>
+            {!removing && <button type="button" className="pos-link" onClick={() => setRemoving(true)}>Eliminar producto</button>}
+            {removing && (
+              <>
+                <span className="pos-hint is-warn">Sale del menú para siempre. Las ventas pasadas se conservan.</span>
+                <button type="button" className="pos-btn pos-btn-danger" disabled={busy} onClick={onRemove}>Sí, eliminar</button>
+                <button type="button" className="pos-btn" onClick={() => setRemoving(false)}>No</button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
     </li>
+  )
+}
+
+// Mueve un id un lugar hacia arriba o hacia abajo dentro de la lista.
+function shifted(ids: string[], id: string, step: -1 | 1) {
+  const from = ids.indexOf(id)
+  const to = from + step
+  if (from < 0 || to < 0 || to >= ids.length) return ids
+  const next = [...ids]
+  next.splice(to, 0, next.splice(from, 1)[0])
+  return next
+}
+
+function CategoryTools({ name, index, count, empty, busy, onRename, onMove, onRemove }: {
+  name: string
+  index: number
+  count: number
+  empty: boolean
+  busy: boolean
+  onRename: (name: string) => void
+  onMove: (step: -1 | 1) => void
+  onRemove: () => void
+}) {
+  const [value, setValue] = useState(name)
+  const [removing, setRemoving] = useState(false)
+  return (
+    <div className="pos-inline-form">
+      <input aria-label="Nombre de la categoría" maxLength={60} value={value} onChange={(event) => setValue(event.target.value)} />
+      <button type="button" className="pos-btn" disabled={busy || !value.trim() || value.trim() === name} onClick={() => onRename(value.trim())}>Renombrar</button>
+      <button type="button" className="pos-btn" disabled={busy || index <= 0} onClick={() => onMove(-1)}>Subir categoría</button>
+      <button type="button" className="pos-btn" disabled={busy || index >= count - 1} onClick={() => onMove(1)}>Bajar categoría</button>
+      {empty && !removing && <button type="button" className="pos-link" onClick={() => setRemoving(true)}>Eliminar categoría</button>}
+      {empty && removing && (
+        <>
+          <button type="button" className="pos-btn pos-btn-danger" disabled={busy} onClick={onRemove}>Sí, eliminar</button>
+          <button type="button" className="pos-btn" onClick={() => setRemoving(false)}>No</button>
+        </>
+      )}
+    </div>
   )
 }
 
@@ -399,6 +466,17 @@ export function ConfigPage() {
                     {category.active ? 'Ocultar categoría' : 'Mostrar categoría'}
                   </button>
                 </div>
+                <CategoryTools
+                  key={`${category.id}-${category.name}`}
+                  name={category.name}
+                  index={categories.findIndex((item) => item.id === category.id)}
+                  count={categories.length}
+                  empty={category.products.length === 0}
+                  busy={busy}
+                  onRename={(name) => save(() => posApi.patchCategory(token, businessId, category.id, { name }), 'Categoría renombrada')}
+                  onMove={(step) => save(() => posApi.menuOrder(token, businessId, { categoryIds: shifted(categories.map((item) => item.id), category.id, step) }))}
+                  onRemove={() => save(() => posApi.removeCategory(token, businessId, category.id), 'Categoría eliminada')}
+                />
                 <ul className="pos-cfg-rows">
                   {!category.products.length && <li className="pos-hint">Esta categoría aún no tiene productos.</li>}
                   {category.products.map((product) => (
@@ -408,6 +486,9 @@ export function ConfigPage() {
                       groups={config?.modifierGroups || []}
                       busy={busy}
                       onSave={(payload) => save(() => posApi.patchProduct(token, businessId, product.id, payload))}
+                      categories={categories}
+                      onMove={(step) => save(() => posApi.menuOrder(token, businessId, { categoryId: category.id, productIds: shifted(category.products.map((item) => item.id), product.id, step) }))}
+                      onRemove={() => save(() => posApi.removeProduct(token, businessId, product.id), 'Producto eliminado')}
                     />
                   ))}
                 </ul>
