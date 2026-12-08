@@ -2277,3 +2277,9 @@ a.pos-link {
 .pos-tab-side {
   border: 2px solid var(--ink);
 }
+
+.pos-item-date {
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}

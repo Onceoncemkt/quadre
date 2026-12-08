@@ -169,6 +169,7 @@ model Location {
   webOrderKey      String?   @unique
   posWebOrders     PosWebOrder[]
   posTurns         PosTurn[]
+  posAccounts      PosAccount[]
   posPrinters      PosPrinter[]
   posPrintJobs     PosPrintJob[]
 
@@ -865,6 +866,21 @@ model PosCustomer {
   @@index([businessId, name])
 }
 
+// Cuenta común: un grupo que consume a crédito durante la semana (por ejemplo
+// el negocio de enfrente). Todo se suma en una sola cuenta abierta.
+model PosAccount {
+  id         String   @id @default(cuid())
+  locationId String
+  name       String
+  active     Boolean  @default(true)
+  createdAt  DateTime @default(now())
+
+  location   Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  orders     PosOrder[]
+
+  @@index([locationId, active])
+}
+
 // Turno del punto de venta: se abre con el fondo de caja y se cierra contando
 // el efectivo. Sin turno abierto no se abren cuentas ni se cobra.
 model PosTurn {
@@ -991,6 +1007,7 @@ model PosOrder {
   staffId     String?  // empleado que atiende, identificado con su PIN
   employeeId  String?  // en cuentas de empleado: quién consume
   houseAccount Boolean @default(false) // cuenta de la casa: se cierra sin cobro
+  accountId   String?  // en cuentas comunes: de cuál
   openedAt    DateTime @default(now())
   closedAt    DateTime?
   cancelledAt DateTime?
@@ -1003,6 +1020,7 @@ model PosOrder {
   openedBy    User?     @relation("PosOrderOpenedBy", fields: [openedById], references: [id], onDelete: SetNull)
   staff       Employee? @relation("PosOrderStaff", fields: [staffId], references: [id], onDelete: SetNull)
   employee    Employee? @relation("PosOrderEmployee", fields: [employeeId], references: [id], onDelete: SetNull)
+  account     PosAccount? @relation(fields: [accountId], references: [id], onDelete: SetNull)
   customer    PosCustomer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
   items       PosOrderItem[]
   payments    PosPayment[]
@@ -1020,6 +1038,7 @@ enum PosOrderType {
   PARA_LLEVAR
   ENTREGA
   EMPLEADO // consumo de alguien del equipo, con su descuento de la semana
+  CUENTA   // cuenta común de un grupo (un negocio vecino, por ejemplo), con la misma regla semanal
 }
 
 enum PosOrderStatus {

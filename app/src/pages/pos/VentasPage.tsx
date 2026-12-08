@@ -37,7 +37,7 @@ const alertLabels: Record<DayAlert['kind'], string> = {
   PEDIDO_WEB_RECHAZADO: 'Pedido web rechazado',
   FALTANTE_CAJA: 'Faltante en caja',
   SOBRANTE_CAJA: 'Sobrante en caja',
-  EMPLEADO_VENCIDO: 'Cuenta de empleado vencida',
+  EMPLEADO_VENCIDO: 'Cuenta de la semana vencida',
   CUENTA_DE_LA_CASA: 'Cuenta de la casa, sin cobro',
 }
 

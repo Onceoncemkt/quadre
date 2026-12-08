@@ -51,6 +51,7 @@ export type OrderSummary = {
   pendingInKitchen: number
   unsent: number
   employeeId?: string | null
+  accountId?: string | null
 }
 
 export type FloorTable = {
@@ -78,6 +79,7 @@ export type OrderItem = {
   quantity: number
   notes: string | null
   status: ItemStatus
+  createdAt?: string
   paidAt?: string | null
   // Comensal al que se anotó; vacío = para compartir.
   seat?: number | null
@@ -484,9 +486,13 @@ export const posApi = {
     payload:
       | { tableId: string; guests: number; separate?: boolean }
       | { type: 'PARA_LLEVAR' | 'ENTREGA'; customerName: string; customerPhone?: string; customerAddress?: string }
-      | { type: 'EMPLEADO'; employeeId: string },
+      | { type: 'EMPLEADO'; employeeId: string }
+      | { type: 'CUENTA'; accountId: string },
   ) =>
     request<{ order: Order }>(token, 'POST', `/locations/${locationId}/pos/orders`, payload),
+  accounts: (token: string, locationId: string) => request<{ accounts: Array<{ id: string; name: string }> }>(token, 'GET', `/locations/${locationId}/pos/accounts`),
+  createAccount: (token: string, locationId: string, name: string) => request<{ account: { id: string; name: string } }>(token, 'POST', `/locations/${locationId}/pos/accounts`, { name }),
+  removeAccount: (token: string, locationId: string, accountId: string) => request<{ ok: true }>(token, 'DELETE', `/locations/${locationId}/pos/accounts/${accountId}`),
   employees: (token: string, locationId: string) => request<{ employees: Array<{ id: string; name: string }> }>(token, 'GET', `/locations/${locationId}/pos/employees`),
   closeHouse: (token: string, orderId: string) => request<{ order: Order }>(token, 'POST', `/pos/orders/${orderId}/close-house`),
   deleteOrder: (token: string, orderId: string) => request<{ ok: true }>(token, 'DELETE', `/pos/orders/${orderId}`),
