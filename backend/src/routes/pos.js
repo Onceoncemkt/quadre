@@ -24,8 +24,8 @@ const areaSchema = z.object({ name: z.string().trim().min(1), sortOrder: z.coerc
 const tableSchema = z.object({
   name: z.string().trim().min(1),
   shape: z.enum(['CUADRADA', 'REDONDA', 'RECTANGULAR', 'RECTANGULAR_VERTICAL']).optional(),
-  posX: z.coerce.number().int().min(0).max(1000).optional(),
-  posY: z.coerce.number().int().min(0).max(600).optional(),
+  posX: z.coerce.number().int().min(0).max(3000).optional(),
+  posY: z.coerce.number().int().min(0).max(1800).optional(),
   seats: z.coerce.number().int().min(1).max(99).optional(),
   sortOrder: z.coerce.number().int().optional(),
 });
@@ -43,8 +43,8 @@ const layoutSchema = z.object({
     .array(
       z.object({
         id,
-        posX: z.coerce.number().int().min(0).max(1000),
-        posY: z.coerce.number().int().min(0).max(600),
+        posX: z.coerce.number().int().min(0).max(3000),
+        posY: z.coerce.number().int().min(0).max(1800),
       }),
     )
     .min(1),
