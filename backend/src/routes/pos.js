@@ -11,6 +11,7 @@ const jwt = require('jsonwebtoken');
 const rateLimit = require('express-rate-limit');
 const { z } = require('zod');
 const { prisma } = require('../lib/prisma');
+const { matchWebProduct } = require('../lib/webMatch');
 const { verifyAuthToken } = require('../lib/auth');
 const { kitchenTicket, billTicket, testTicket, webOrderTicket } = require('../lib/escpos');
 
@@ -2079,20 +2080,7 @@ posRouter.post(
       if (!stationByCategory.has(categoryId)) stationByCategory.set(categoryId, station.id);
     }));
     const categoryByName = new Map(products.map((product) => [plainText(product.category.name), product.category.id]));
-    // El sitio y Quadre no siempre nombran igual: se busca el producto por su
-    // nombre con y sin la sección; si no aparece, al menos se manda a la
-    // estación de la categoría que se llama como la sección.
-    const findProduct = (line) => {
-      const base = plainText(line.name.split(',')[0]);
-      const section = plainText(line.section);
-      const singular = section.replace(/s$/, '');
-      const wanted = [plainText(line.name), base, `${singular} ${base}`, `${section} ${base}`];
-      return (
-        products.find((product) => wanted.includes(plainText(product.name))) ||
-        products.find((product) => plainText(product.category.name) === section && plainText(product.name).startsWith(base)) ||
-        null
-      );
-    };
+    const findProduct = (line) => matchWebProduct(products, line);
 
     const sentAt = new Date();
     const notes = [
