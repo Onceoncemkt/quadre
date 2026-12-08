@@ -76,6 +76,27 @@ function tableSize(shape: TableShape) {
   return { w: 105, h: 105 }
 }
 
+// Nombre y lugares de la mesa elegida, en el modo de edición del mapa.
+function TableNameForm({ table, busy, onSave }: { table: FloorTable; busy: boolean; onSave: (name: string, seats: number) => void }) {
+  const [name, setName] = useState(table.name)
+  const [seats, setSeats] = useState(String(table.seats))
+  const changed = name.trim() !== table.name || Number(seats) !== table.seats
+  const valid = name.trim().length > 0 && Number(seats) >= 1 && Number(seats) <= 99
+  return (
+    <form className="pos-inline-form" onSubmit={(event) => { event.preventDefault(); if (changed && valid) onSave(name.trim(), Number(seats)) }}>
+      <label className="pos-field">
+        Mesa elegida
+        <input aria-label="Nombre de la mesa elegida" maxLength={20} value={name} onChange={(event) => setName(event.target.value)} />
+      </label>
+      <label className="pos-field">
+        Lugares
+        <input aria-label="Lugares de la mesa elegida" type="number" min={1} max={99} inputMode="numeric" style={{ width: 72 }} value={seats} onChange={(event) => setSeats(event.target.value)} />
+      </label>
+      <button type="submit" className="pos-btn pos-btn-primary" disabled={busy || !changed || !valid}>Guardar mesa</button>
+    </form>
+  )
+}
+
 function minutesSince(iso: string) {
   return Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 60000))
 }
@@ -513,6 +534,15 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
       })
       setNewTable((previous) => ({ ...previous, name: '' }))
       await loadFloor()
+    })
+  }
+
+  function renameTable(name: string, seats: number) {
+    if (!token || !selectedTable) return
+    run(async () => {
+      await posApi.patchTable(token, selectedTable.id, { name, seats })
+      await loadFloor()
+      setNotice(`Mesa guardada como ${name}, ${seats} lugares`)
     })
   }
 
@@ -1262,7 +1292,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                 </div>
                 {selectedTable && (
                   <div className="pos-inline-form">
-                    <strong>{selectedTable.name}</strong>
+                    <TableNameForm key={selectedTable.id} table={selectedTable} busy={busy} onSave={renameTable} />
                     {(Object.keys(shapeLabels) as TableShape[]).map((shape) => (
                       <button
                         key={shape}

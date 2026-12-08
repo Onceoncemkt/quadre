@@ -617,6 +617,9 @@ posRouter.post(
     if (!area) throw new HttpError(404, 'Área no encontrada');
     await requireLocationAccess(req.userId, area.locationId, managerRoles);
     const data = tableSchema.parse(req.body);
+    // Si una mesa quitada tenía ese nombre, se le cede a la nueva.
+    const retired = await prisma.posTable.findFirst({ where: { areaId: area.id, name: data.name, active: false } });
+    if (retired) await prisma.posTable.update({ where: { id: retired.id }, data: { name: `${retired.name} (quitada ${retired.id.slice(-4)})` } });
     const table = await prisma.posTable.create({ data: { ...data, areaId: area.id } });
     res.status(201).json({ ok: true, table });
   }),
@@ -636,6 +639,12 @@ posRouter.patch(
         select: { id: true },
       });
       if (busy) throw new HttpError(409, 'La mesa tiene una orden abierta');
+    }
+    if (data.name && data.name !== current.name) {
+      const other = await prisma.posTable.findFirst({ where: { areaId: current.areaId, name: data.name, id: { not: current.id } } });
+      if (other && other.active) throw new HttpError(409, `Ya hay una mesa "${data.name}" en esta sala`);
+      // Una mesa quitada conserva su nombre en el historial: se le cede el nombre a la nueva.
+      if (other) await prisma.posTable.update({ where: { id: other.id }, data: { name: `${other.name} (quitada ${other.id.slice(-4)})` } });
     }
     const table = await prisma.posTable.update({ where: { id: current.id }, data });
     res.json({ ok: true, table });
