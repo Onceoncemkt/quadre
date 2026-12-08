@@ -2676,6 +2676,8 @@ posRouter.get(
   posAuth,
   handler(async (req, res) => {
     const { location } = await requireLocationAccess(req.userId, req.params.locationId, managerRoles);
+    // Con un PIN puesto no se ve, aunque la tableta tenga abierta la cuenta del dueño.
+    if (await staffFrom(req, location.businessId)) throw new HttpError(403, 'El histórico de gastos se ve desde la cuenta de administración, sin PIN');
     const isDay = (value) => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value);
     const to = isDay(req.query.to) ? req.query.to : mexicoToday();
     const from = isDay(req.query.from) ? req.query.from : `${to.slice(0, 8)}01`;
