@@ -80,6 +80,9 @@ export type OrderItem = {
   paidAt?: string | null
   // Comensal al que se anotó; vacío = para compartir.
   seat?: number | null
+  cancelReason?: string | null
+  cancelledAt?: string | null
+  sentAt?: string | null
   modifiers: Array<{ id: string; name: string; priceDelta: string }>
 }
 
@@ -150,7 +153,21 @@ export type Printing = {
 }
 export type AdminConfig = { businessId: string; stations: AdminStation[]; categories: AdminCategory[]; modifierGroups: ModifierGroup[]; print: PrintSettings }
 
+export type DayAlert = {
+  kind: 'CUENTA_CANCELADA' | 'TODO_CANCELADO' | 'PRODUCTO_CANCELADO' | 'DESCUENTO' | 'PEDIDO_WEB_RECHAZADO'
+  orderId: string | null
+  folio: number | null
+  place: string
+  waiter: string | null
+  at: string
+  by: string | null
+  reason: string | null
+  amount: string
+  detail: string
+}
+
 export type SalesDay = {
+  alerts?: DayAlert[]
   date: string
   summary: {
     sales: number

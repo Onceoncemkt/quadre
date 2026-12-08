@@ -2708,10 +2708,51 @@ posRouter.get(
         table: { select: { name: true } },
         openedBy: { select: { name: true } },
         staff: { select: { name: true } },
-        items: { include: { modifiers: true } },
+        items: {
+          include: { modifiers: true, cancelledBy: { select: { name: true } }, cancelledByStaff: { select: { name: true } } },
+          orderBy: { createdAt: 'asc' },
+        },
         payments: true,
       },
     });
+    const rejectedWeb = await prisma.posWebOrder.findMany({
+      where: { locationId: location.id, status: 'RECHAZADO', createdAt: { gte: range.start, lt: range.end } },
+    });
+
+    // Alertas del día: lo que conviene revisar para tener control.
+    const alerts = [];
+    const whoCancelled = (item) => (item.cancelledByStaff ? item.cancelledByStaff.name : item.cancelledBy ? item.cancelledBy.name : null);
+    orders.forEach((order) => {
+      const base = {
+        orderId: order.id,
+        folio: order.folio,
+        place: placeName(order) || `Cuenta ${order.folio}`,
+        waiter: order.staff ? order.staff.name : order.openedBy ? order.openedBy.name : null,
+      };
+      const cancelled = order.items.filter((item) => item.status === 'CANCELADO');
+      const cents = (items) => items.reduce((sum, item) => sum + lineCents(item), 0);
+      const list = (items) => items.map((item) => `${item.quantity} ${item.name}`).join(', ');
+      if (order.status === 'CANCELADA') {
+        alerts.push({ ...base, kind: 'CUENTA_CANCELADA', at: order.cancelledAt || order.openedAt, by: cancelled.map(whoCancelled).find(Boolean) || null, reason: order.cancelReason, amount: fromCents(cents(order.items)), detail: list(order.items) });
+        return;
+      }
+      if (order.items.length > 0 && cancelled.length === order.items.length) {
+        const last = cancelled.reduce((latest, item) => (item.cancelledAt > latest ? item.cancelledAt : latest), cancelled[0].cancelledAt);
+        alerts.push({ ...base, kind: 'TODO_CANCELADO', at: last || order.openedAt, by: [...new Set(cancelled.map(whoCancelled).filter(Boolean))].join(', ') || null, reason: [...new Set(cancelled.map((item) => item.cancelReason).filter(Boolean))].join('; ') || null, amount: fromCents(cents(cancelled)), detail: list(cancelled) });
+      } else {
+        // Lo que se quita antes de mandarlo a cocina es una corrección, no una alerta.
+        cancelled.filter((item) => item.sentAt).forEach((item) => {
+          alerts.push({ ...base, kind: 'PRODUCTO_CANCELADO', at: item.cancelledAt || order.openedAt, by: whoCancelled(item), reason: item.cancelReason, amount: fromCents(lineCents(item)), detail: `${item.quantity} ${item.name}` });
+        });
+      }
+      if (toCents(order.discount) > 0) {
+        alerts.push({ ...base, kind: 'DESCUENTO', at: order.closedAt || order.openedAt, by: null, reason: null, amount: fromCents(toCents(order.discount)), detail: `Sobre un consumo de $${fromCents(orderSubtotalCents(order.items))}` });
+      }
+    });
+    rejectedWeb.forEach((web) => {
+      alerts.push({ orderId: null, folio: null, place: `Pedido web ${web.code}`, waiter: null, kind: 'PEDIDO_WEB_RECHAZADO', at: web.decidedAt || web.createdAt, by: null, reason: null, amount: fromCents(toCents(web.total)), detail: `A nombre de ${web.customerName}` });
+    });
+    alerts.sort((a, b) => new Date(b.at) - new Date(a.at));
 
     const methods = new Map();
     const waiters = new Map();
@@ -2778,6 +2819,7 @@ posRouter.get(
         .sort((a, b) => b.total - a.total)
         .map((entry) => ({ name: entry.name, sales: entry.sales, total: fromCents(entry.total), tips: fromCents(entry.tips) })),
       orders: rows,
+      alerts,
     });
   }),
 );
@@ -2788,7 +2830,7 @@ posRouter.post(
   handler(async (req, res) => {
     const { reason } = cancelSchema.parse(req.body);
     const { order, location, membership } = await requireOrderAccess(req.userId, req.params.orderId);
-    await requireAuthorizer(req, location, membership);
+    const authorizer = await requireAuthorizer(req, location, membership);
     if (!openOrderStatuses.includes(order.status)) throw new HttpError(409, 'La orden ya está cerrada');
     if ((await prisma.posPayment.count({ where: { orderId: order.id } })) > 0) {
       throw new HttpError(409, 'Esta cuenta ya tiene pagos; no se puede cancelar completa');
@@ -2799,7 +2841,7 @@ posRouter.post(
     const [, updated] = await prisma.$transaction([
       prisma.posOrderItem.updateMany({
         where: { orderId: order.id, status: { in: ['CAPTURADO', 'ENVIADO', 'LISTO'] } },
-        data: { status: 'CANCELADO', cancelledAt, cancelledById: accountId(req), cancelReason: reason },
+        data: { status: 'CANCELADO', cancelledAt, cancelledById: accountId(req), cancelledByStaffId: authorizer ? authorizer.id : null, cancelReason: reason },
       }),
       prisma.posOrder.update({
         where: { id: order.id },

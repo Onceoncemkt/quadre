@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { posApi } from '../../lib/posApi'
-import type { ClosingDraft, Order, OrderStatus, PayMethod, SalesDay } from '../../lib/posApi'
+import type { ClosingDraft, DayAlert, Order, OrderStatus, PayMethod, SalesDay } from '../../lib/posApi'
 import { getPosStaff } from '../../lib/posStaff'
 import { useAuth } from '../../state/auth'
 import { ProductStats } from './ProductStats'
@@ -27,6 +27,14 @@ const methodLabels: Record<PayMethod, string> = {
   OTRO: 'Otro',
 }
 
+const alertLabels: Record<DayAlert['kind'], string> = {
+  CUENTA_CANCELADA: 'Cuenta cancelada',
+  TODO_CANCELADO: 'Se canceló todo lo de la cuenta',
+  PRODUCTO_CANCELADO: 'Producto cancelado ya enviado',
+  DESCUENTO: 'Descuento',
+  PEDIDO_WEB_RECHAZADO: 'Pedido web rechazado',
+}
+
 export function VentasPage() {
   const { token, memberships } = useAuth()
   const locations = useMemo(
@@ -44,7 +52,7 @@ export function VentasPage() {
   const staff = getPosStaff()
   // Administrar (ventas, corte, configuración, mapa) es solo de la cuenta; quien entra con PIN no.
   const canManage = !staff && Boolean(location && managerRoles.includes(location.role))
-  const [view, setView] = useState<'day' | 'products'>('day')
+  const [view, setView] = useState<'day' | 'alerts' | 'products'>('day')
   const [date, setDate] = useState(todayInMexico)
   const [day, setDay] = useState<SalesDay | null>(null)
   const [error, setError] = useState('')
@@ -175,6 +183,7 @@ export function VentasPage() {
   }
 
   const summary = day?.summary
+  const alerts = day?.alerts || []
   const paidTotal = Number(summary?.total || 0)
 
   return (
@@ -202,8 +211,11 @@ export function VentasPage() {
             </label>
           )}
           <button type="button" className={`pos-tab${view === 'day' ? ' is-active' : ''}`} aria-pressed={view === 'day'} onClick={() => setView('day')}>Ventas del día</button>
+          <button type="button" className={`pos-tab${view === 'alerts' ? ' is-active' : ''}`} aria-pressed={view === 'alerts'} onClick={() => { setView('alerts'); setDraft(null) }}>
+            Alertas{alerts.length > 0 && <span className="pos-alert-count">{alerts.length}</span>}
+          </button>
           <button type="button" className={`pos-tab${view === 'products' ? ' is-active' : ''}`} aria-pressed={view === 'products'} onClick={() => { setView('products'); setDraft(null) }}>Por producto</button>
-          <label className="pos-field" hidden={view !== 'day'}>
+          <label className="pos-field" hidden={view === 'products'}>
             Día
             <input
               type="date"
@@ -224,6 +236,29 @@ export function VentasPage() {
       {notice && <p className="pos-alert" role="status">{notice}</p>}
       {view === 'day' && !day && !error && <p className="pos-hint">Cargando las ventas…</p>}
       {view === 'products' && token && <ProductStats token={token} locationId={location.id} />}
+
+      {view === 'alerts' && day && (
+        <section aria-label="Alertas del día">
+          <h3>Alertas del día</h3>
+          {!alerts.length && <p className="pos-hint">Nada que revisar este día: sin cancelaciones, descuentos ni pedidos rechazados.</p>}
+          <ul className="pos-alerts">
+            {alerts.map((alert, index) => (
+              <li key={index} className={alert.kind === 'CUENTA_CANCELADA' || alert.kind === 'TODO_CANCELADO' ? 'is-serious' : ''}>
+                <span className="q-mono">{hour.format(new Date(alert.at))}</span>
+                <div>
+                  <h4>{alertLabels[alert.kind]}: {alert.place}{alert.folio ? `, folio ${alert.folio}` : ''}</h4>
+                  <p>{alert.detail}</p>
+                  <p>
+                    {[alert.waiter ? `Atendía ${alert.waiter}` : '', alert.by ? `lo hizo ${alert.by}` : '', alert.reason ? `motivo: ${alert.reason}` : ''].filter(Boolean).join(', ')}
+                  </p>
+                  {alert.orderId && <button type="button" className="pos-link" onClick={() => { setView('day'); if (openOrderId !== alert.orderId) toggleOrder(alert.orderId as string) }}>Ver la cuenta</button>}
+                </div>
+                <strong className="q-mono">{fmt(alert.amount)}</strong>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {view === 'day' && draft && (
         <section className="pos-closing" aria-label="Corte de caja">
@@ -468,7 +503,7 @@ function OrderDetail({ order }: { order: Order }) {
           ))}
           {cancelled.map((item) => (
             <li key={item.id} className="is-off">
-              <span><span className="q-mono">{item.quantity}</span> {item.name}<small>Cancelado</small></span>
+              <span><span className="q-mono">{item.quantity}</span> {item.name}<small>Cancelado{item.sentAt ? ', ya estaba en cocina' : ', antes de enviar'}{item.cancelReason ? `. Motivo: ${item.cancelReason}` : ''}</small></span>
               <span className="q-mono">{fmt(0)}</span>
             </li>
           ))}
