@@ -2296,3 +2296,39 @@ a.pos-link {
 .pos-detail-list form.pos-inline-form input {
   min-width: min(420px, 60vw);
 }
+
+/* Dibujo del estado en la esquina de cada mesa y en la leyenda. */
+.pos-table-icon {
+  position: absolute;
+  top: 7%;
+  right: 7%;
+  width: clamp(14px, 22%, 26px);
+  height: auto;
+  aspect-ratio: 1;
+  pointer-events: none;
+}
+
+.pos-legend .pos-dot {
+  position: relative;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  color: var(--ink);
+}
+
+.pos-legend .pos-dot.is-bill,
+.pos-legend .pos-dot.is-unsent {
+  color: #fff;
+}
+
+.pos-legend .pos-table-icon {
+  position: static;
+  width: 15px;
+}
+
+.pos-table.is-round .pos-table-icon {
+  top: 15%;
+  right: 15%;
+}
