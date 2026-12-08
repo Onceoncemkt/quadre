@@ -170,6 +170,8 @@ model Location {
   posWebOrders     PosWebOrder[]
   posTurns         PosTurn[]
   posAccounts      PosAccount[]
+  posCashMoves     PosCashMove[]
+  posLogs          PosLog[]
   posPrinters      PosPrinter[]
   posPrintJobs     PosPrintJob[]
 
@@ -873,6 +875,7 @@ model PosAccount {
   id         String   @id @default(cuid())
   locationId String
   name       String
+  discountPct Int     @default(10) // descuento si se paga dentro de la semana
   active     Boolean  @default(true)
   createdAt  DateTime @default(now())
 
@@ -880,6 +883,38 @@ model PosAccount {
   orders     PosOrder[]
 
   @@index([locationId, active])
+}
+
+// Retiro de efectivo de la caja a media jornada (a resguardo, al banco). No es
+// un gasto: solo baja el efectivo que debe haber al cerrar el turno.
+model PosCashMove {
+  id         String   @id @default(cuid())
+  locationId String
+  amount     Decimal  @db.Decimal(12, 2)
+  reason     String
+  byName     String
+  createdAt  DateTime @default(now())
+
+  location   Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
+
+  @@index([locationId, createdAt])
+}
+
+// Bitácora: quién hizo qué y cuándo, para tener control.
+model PosLog {
+  id         String   @id @default(cuid())
+  locationId String
+  at         DateTime @default(now())
+  byName     String
+  action     String   // REIMPRESION, CAMBIO_PRECIO, CAMBIO_MESA, RETIRO...
+  detail     String
+  amount     Decimal? @db.Decimal(12, 2)
+  orderId    String?
+
+  location   Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
+
+  @@index([locationId, at])
+  @@index([orderId, action])
 }
 
 // Turno del punto de venta: se abre con el fondo de caja y se cierra contando
@@ -1009,11 +1044,15 @@ model PosOrder {
   employeeId  String?  // en cuentas de empleado: quién consume
   houseAccount Boolean @default(false) // cuenta de la casa: se cierra sin cobro
   accountId   String?  // en cuentas comunes: de cuál
+  tabPct      Int?     // descuento de la semana de esta cuenta; vacío = el normal de su tipo
   openedAt    DateTime @default(now())
   closedAt    DateTime?
   cancelledAt DateTime?
   cancelReason String?
   cancelledByName String? // quién autorizó cancelar la cuenta completa
+  discountByName String?  // quién autorizó el descuento o la cortesía
+  discountReason String?
+  discountKind   String?  // CORTESIA cuando la cuenta se regaló completa
 
   location    Location  @relation(fields: [locationId], references: [id], onDelete: Cascade)
   shift       Shift?    @relation(fields: [shiftId], references: [id], onDelete: SetNull)

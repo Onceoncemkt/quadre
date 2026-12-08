@@ -150,6 +150,9 @@ const moveSchema = z.object({ tableId: id });
 const itemNoteSchema = z.object({ notes: z.string().trim().max(200) });
 const paySchema = z.object({
   discount: z.coerce.number().min(0).optional(),
+  // Todo descuento lleva su motivo. Cortesía = la cuenta completa sin cobro.
+  discountReason: z.string().trim().max(200).optional(),
+  courtesy: z.boolean().optional(),
   payments: z
     .array(
       z.object({
@@ -160,7 +163,8 @@ const paySchema = z.object({
         reference: z.string().trim().min(1).optional(),
       }),
     )
-    .min(1),
+    // Sin pagos solo cuando no queda nada por cobrar (una cortesía).
+    .max(12),
 });
 
 const pin = z.string().regex(/^\d{4}$/, 'El PIN son 4 dígitos');
@@ -344,17 +348,28 @@ async function actorName(req, staff) {
   return user ? user.name : 'Administración';
 }
 
+// Bitácora. Nunca debe tumbar la operación: si falla, solo se avisa en el registro.
+async function audit(req, location, action, detail, extra = {}) {
+  try {
+    const staff = await staffFrom(req, location.businessId);
+    await prisma.posLog.create({ data: { locationId: location.id, byName: await actorName(req, staff), action, detail: String(detail).slice(0, 400), ...extra } });
+  } catch (error) {
+    console.error('No se pudo escribir en la bitácora', error);
+  }
+}
+
 // Lo cobrado desde que abrió el turno y el efectivo que debe haber en caja.
 // Las propinas se cuentan aparte: no forman parte del efectivo esperado.
 async function turnSummary(turn, until = new Date()) {
   const during = { gte: turn.openedAt, lt: until };
-  const [payments, paidOrders, cancelled, expenses, openOrders] = await Promise.all([
+  const [payments, paidOrders, cancelled, expenses, openOrders, withdrawals] = await Promise.all([
     prisma.posPayment.findMany({ where: { createdAt: during, order: { locationId: turn.locationId } }, select: { method: true, amount: true, tip: true } }),
     prisma.posOrder.findMany({ where: { locationId: turn.locationId, status: 'PAGADA', closedAt: during }, select: { discount: true } }),
     prisma.posOrder.count({ where: { locationId: turn.locationId, status: 'CANCELADA', cancelledAt: during } }),
     prisma.expense.aggregate({ where: { locationId: turn.locationId, paidFromCash: true, createdAt: during }, _sum: { amount: true } }),
     // Las cuentas de empleado duran toda la semana: no impiden cerrar el turno.
     prisma.posOrder.count({ where: { locationId: turn.locationId, status: { in: openOrderStatuses }, type: { notIn: tabTypes } } }),
+    prisma.posCashMove.aggregate({ where: { locationId: turn.locationId, createdAt: during }, _sum: { amount: true } }),
   ]);
   const methods = new Map();
   let tips = 0;
@@ -365,6 +380,7 @@ async function turnSummary(turn, until = new Date()) {
   const sales = [...methods.values()].reduce((sum, cents) => sum + cents, 0);
   const cash = methods.get('EFECTIVO') || 0;
   const cashExpenses = toCents(expenses._sum.amount || 0);
+  const cashWithdrawn = toCents(withdrawals._sum.amount || 0);
   return {
     orders: paidOrders.length,
     cancelled,
@@ -375,7 +391,8 @@ async function turnSummary(turn, until = new Date()) {
     discounts: fromCents(paidOrders.reduce((sum, order) => sum + toCents(order.discount), 0)),
     cash: fromCents(cash),
     cashExpenses: fromCents(cashExpenses),
-    expectedCash: fromCents(toCents(turn.openingCash) + cash - cashExpenses),
+    cashWithdrawn: fromCents(cashWithdrawn),
+    expectedCash: fromCents(toCents(turn.openingCash) + cash - cashExpenses - cashWithdrawn),
   };
 }
 
@@ -462,7 +479,11 @@ function mexicoWeekStart(now = new Date()) {
 
 // El descuento de empleado lo calcula el sistema y nadie lo puede cambiar:
 // 50% de lo que se comandó esta semana; lo de semanas anteriores y las promociones van a precio completo.
-function employeeDeal(items, now = new Date(), house = false) {
+// Descuento de la semana: 50% en cuentas de empleado; en las comunes, el que
+// tenga configurado la cuenta (10% si no se ha tocado).
+const tabPctOf = (order) => (Number.isInteger(order.tabPct) ? order.tabPct : order.type === 'CUENTA' ? 10 : 50);
+
+function employeeDeal(items, now = new Date(), house = false, pct = 50) {
   const weekStart = mexicoWeekStart(now);
   const live = items.filter((item) => item.status !== 'CANCELADO');
   const cents = (rows) => rows.reduce((sum, item) => sum + lineCents(item), 0);
@@ -472,7 +493,7 @@ function employeeDeal(items, now = new Date(), house = false) {
   const promo = cents(live.filter((item) => item.promo));
   const thisWeek = cents(live.filter((item) => !item.promo && item.createdAt >= weekStart));
   const late = cents(live.filter((item) => !item.promo && item.createdAt < weekStart));
-  return { discountCents: Math.floor(thisWeek / 2), thisWeekCents: thisWeek, lateCents: late, promoCents: promo, until: new Date(weekStart.getTime() + 7 * 24 * 60 * 60 * 1000) };
+  return { discountCents: Math.floor((thisWeek * pct) / 100), percent: pct, thisWeekCents: thisWeek, lateCents: late, promoCents: promo, until: new Date(weekStart.getTime() + 7 * 24 * 60 * 60 * 1000) };
 }
 
 const isTab = (order) => tabTypes.includes(order.type);
@@ -480,7 +501,7 @@ const isOpenEmployeeOrder = (order) => isTab(order) && openOrderStatuses.include
 
 function presentOrder(order) {
   const subtotal = orderSubtotalCents(order.items);
-  const deal = isOpenEmployeeOrder(order) ? employeeDeal(order.items, new Date(), order.houseAccount) : null;
+  const deal = isOpenEmployeeOrder(order) ? employeeDeal(order.items, new Date(), order.houseAccount, tabPctOf(order)) : null;
   const discount = deal ? deal.discountCents : toCents(order.discount);
   return {
     ...order,
@@ -494,7 +515,7 @@ function presentOrder(order) {
     ...(deal
       ? {
           discount: fromCents(deal.discountCents),
-          employeeDeal: { discount: fromCents(deal.discountCents), thisWeek: fromCents(deal.thisWeekCents), fullPrice: fromCents(deal.lateCents), promo: fromCents(deal.promoCents), house: Boolean(deal.house), until: deal.until },
+          employeeDeal: { discount: fromCents(deal.discountCents), thisWeek: fromCents(deal.thisWeekCents), fullPrice: fromCents(deal.lateCents), promo: fromCents(deal.promoCents), house: Boolean(deal.house), percent: deal.house ? 100 : deal.percent, until: deal.until },
         }
       : {}),
   };
@@ -957,6 +978,13 @@ posRouter.patch(
       where: { id: productId },
       data: { ...data, ...(price === undefined ? {} : { price: fromCents(toCents(price)) }) },
     });
+    if (price !== undefined && toCents(price) !== toCents(current.price)) {
+      // El menú es del negocio: el cambio de precio se anota en cada sucursal.
+      const places = await prisma.location.findMany({ where: { businessId } });
+      for (const place of places) {
+        await audit(req, place, 'CAMBIO_PRECIO', `${product.name}: de $${fromCents(toCents(current.price))} a $${fromCents(toCents(price))}`, { amount: fromCents(toCents(price)) });
+      }
+    }
     res.json({ ok: true, product });
   }),
 );
@@ -1163,6 +1191,9 @@ posRouter.patch(
       update.posHouseAccount = data.houseAccount;
       // Si ya tiene una cuenta abierta, toma la regla nueva desde ahora.
       await prisma.posOrder.updateMany({ where: { employeeId, type: 'EMPLEADO', status: { in: openOrderStatuses } }, data: { houseAccount: data.houseAccount } });
+      for (const place of await prisma.location.findMany({ where: { businessId } })) {
+        await audit(req, place, 'CUENTA_DE_LA_CASA', `${current.name}: ${data.houseAccount ? 'activada, todo va al 100%' : 'desactivada, vuelve a la regla normal'}`);
+      }
     }
     if (data.pin === null) update.posPinHash = null;
     if (typeof data.pin === 'string') {
@@ -1417,6 +1448,8 @@ posRouter.post(
         total: fromCents(total),
       }),
     );
+    const printedBefore = await prisma.posLog.count({ where: { orderId: full.id, action: { in: ['IMPRESION_CUENTA', 'REIMPRESION'] } } });
+    await audit(req, location, printedBefore ? 'REIMPRESION' : 'IMPRESION_CUENTA', `${table || `Cuenta ${full.folio}`}${printedBefore ? `, impresión número ${printedBefore + 1}` : ''}`, { amount: fromCents(total), orderId: full.id });
     res.status(201).json({ ok: true, printer: printer.name });
   }),
 );
@@ -1507,7 +1540,7 @@ posRouter.get(
       // La mesa es de otro mesero: se ve ocupada pero no se puede abrir.
       locked: Boolean(viewer && !viewer.posManager && order.staffId && order.staffId !== viewer.id),
       openedAt: order.openedAt,
-      total: fromCents(Math.max(0, orderSubtotalCents(order.items) - (isTab(order) ? employeeDeal(order.items, new Date(), order.houseAccount).discountCents : toCents(order.discount)))),
+      total: fromCents(Math.max(0, orderSubtotalCents(order.items) - (isTab(order) ? employeeDeal(order.items, new Date(), order.houseAccount, tabPctOf(order)).discountCents : toCents(order.discount)))),
       employeeId: order.employeeId,
       accountId: order.accountId,
       pendingInKitchen: order.items.filter((item) => item.status === 'ENVIADO').length,
@@ -1568,6 +1601,7 @@ posRouter.post(
         return;
       }
       data.customerName = account.name;
+      data.tabPct = account.discountPct;
       data.tableId = undefined;
       sharedAccount = true;
     } else {
@@ -1815,6 +1849,8 @@ posRouter.post(
       data: { tableId, type: 'MESA' },
       include: orderInclude,
     });
+    const origin = order.tableId ? await prisma.posTable.findUnique({ where: { id: order.tableId }, select: { name: true } }) : null;
+    await audit(req, location, 'CAMBIO_MESA', `Cuenta ${order.folio}: de ${origin ? origin.name : 'sin mesa'} a ${table.name}`, { orderId: order.id });
     res.json({ ok: true, order: presentOrder(updated) });
   }),
 );
@@ -1977,7 +2013,7 @@ posRouter.post(
   handler(async (req, res) => {
     const { order, location, membership } = await requireOrderAccess(req.userId, req.params.orderId);
     if (!openOrderStatuses.includes(order.status)) throw new HttpError(409, 'La orden ya está cerrada');
-    const { payments, discount } = paySchema.parse(req.body);
+    const { payments, discount, discountReason, courtesy } = paySchema.parse(req.body);
     const cashier = await requireOwnOrder(req, order, location.businessId);
     await requireOpenTurn(location.id);
 
@@ -1992,11 +2028,17 @@ posRouter.post(
     // En cuentas de empleado el descuento lo pone el sistema; lo que mande la pantalla se ignora.
     const isEmployee = isTab(order);
     if (isEmployee && order.houseAccount) throw new HttpError(409, 'Esta es una cuenta de la casa: se cierra sin cobro');
-    const discountCents = isEmployee ? employeeDeal(items, new Date(), order.houseAccount).discountCents : toCents(discount);
     // Si ya se cobraron productos por separado, aquí solo se cobra lo que falta.
     const before = paidCents(await prisma.posPayment.findMany({ where: { orderId: order.id }, select: { amount: true } }));
+    // Cortesía: se regala todo lo que falta por cobrar.
+    const discountCents = isEmployee ? employeeDeal(items, new Date(), order.houseAccount, tabPctOf(order)).discountCents : courtesy ? subtotal - before : toCents(discount);
     if (discountCents > subtotal - before) throw new HttpError(400, 'El descuento no puede ser mayor que lo que falta por cobrar');
-    if (discountCents > 0 && !isEmployee) await requireAuthorizer(req, location, membership);
+    let discountByName = null;
+    if (discountCents > 0 && !isEmployee) {
+      const authorizer = await requireAuthorizer(req, location, membership);
+      if (!discountReason || discountReason.length < 2) throw new HttpError(400, courtesy ? 'Escribe el motivo de la cortesía' : 'Escribe el motivo del descuento');
+      discountByName = await actorName(req, authorizer);
+    }
     const total = subtotal - discountCents;
     const due = total - before;
     const paid = payments.reduce((sum, payment) => sum + toCents(payment.amount), 0);
@@ -2036,10 +2078,14 @@ posRouter.post(
           discount: fromCents(discountCents),
           total: fromCents(total),
           closedAt,
+          ...(discountByName ? { discountByName, discountReason, discountKind: courtesy ? 'CORTESIA' : null } : {}),
         },
         include: orderInclude,
       }),
     ]);
+    if (discountByName) {
+      await audit(req, location, courtesy ? 'CORTESIA' : 'DESCUENTO', `${placeName(updated) || `Cuenta ${updated.folio}`}: ${discountReason}`, { amount: fromCents(discountCents), orderId: order.id });
+    }
     res.json({ ok: true, order: updated });
   }),
 );
@@ -2288,6 +2334,7 @@ posRouter.post(
       if (open) throw new HttpError(409, `Ya hay un turno abierto por ${open.openedByName}`);
       return tx.posTurn.create({ data: { locationId: location.id, openedByName, openingCash: fromCents(toCents(openingCash)) } });
     });
+    await audit(req, location, 'TURNO_ABIERTO', `Fondo de caja $${fromCents(toCents(openingCash))}`, { amount: fromCents(toCents(openingCash)) });
     res.status(201).json({ ok: true, turn: presentTurn(turn) });
   }),
 );
@@ -2331,7 +2378,67 @@ posRouter.post(
     } catch (error) {
       console.error('No se pudo imprimir el cierre de turno', error);
     }
+    await audit(req, location, 'TURNO_CERRADO', `Debía haber $${fromCents(expected)} y se contaron $${fromCents(counted)}${counted === expected ? '' : counted > expected ? `, sobran $${fromCents(counted - expected)}` : `, faltan $${fromCents(expected - counted)}`}`, { amount: fromCents(counted) });
     res.json({ ok: true, turn: presentTurn(closed) });
+  }),
+);
+
+// ---------- Retiros de caja ----------
+
+// Efectivo que se saca de la caja durante el turno para resguardarlo. Baja lo
+// que debe haber al cerrar; no es un gasto.
+async function cashMovesOf(location) {
+  const turn = await openTurnOf(location.id);
+  const moves = turn ? await prisma.posCashMove.findMany({ where: { locationId: location.id, createdAt: { gte: turn.openedAt } }, orderBy: { createdAt: 'desc' } }) : [];
+  return {
+    turnOpen: Boolean(turn),
+    total: fromCents(moves.reduce((sum, move) => sum + toCents(move.amount), 0)),
+    moves: moves.map((move) => ({ id: move.id, amount: money2(move.amount), reason: move.reason, by: move.byName, at: move.createdAt })),
+  };
+}
+
+posRouter.get(
+  '/locations/:locationId/pos/cash-moves',
+  posAuth,
+  handler(async (req, res) => {
+    const location = await requireCashAccess(req);
+    res.json({ ok: true, ...(await cashMovesOf(location)) });
+  }),
+);
+
+posRouter.post(
+  '/locations/:locationId/pos/cash-moves',
+  posAuth,
+  handler(async (req, res) => {
+    const location = await requireCashAccess(req);
+    const { amount, reason } = z.object({ amount: z.coerce.number().positive().max(1000000), reason: z.string().trim().min(2).max(200) }).parse(req.body);
+    const turn = await requireOpenTurn(location.id);
+    const summary = await turnSummary(turn);
+    if (toCents(amount) > toCents(summary.expectedCash)) throw new HttpError(400, `En caja debe haber $${summary.expectedCash}; no se puede retirar más que eso`);
+    const staff = await staffFrom(req, location.businessId);
+    await prisma.posCashMove.create({ data: { locationId: location.id, amount: fromCents(toCents(amount)), reason, byName: await actorName(req, staff) } });
+    await audit(req, location, 'RETIRO', reason, { amount: fromCents(toCents(amount)) });
+    res.status(201).json({ ok: true, ...(await cashMovesOf(location)) });
+  }),
+);
+
+// ---------- Bitácora ----------
+
+posRouter.get(
+  '/locations/:locationId/pos/log',
+  posAuth,
+  handler(async (req, res) => {
+    const { location } = await requireLocationAccess(req.userId, req.params.locationId, managerRoles);
+    if (await staffFrom(req, location.businessId)) throw new HttpError(403, 'La bitácora se ve desde la cuenta de administración, sin PIN');
+    const date = typeof req.query.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.date) ? req.query.date : mexicoToday();
+    const range = mexicoDayRange(date);
+    if (!range) throw new HttpError(400, 'Fecha inválida');
+    const rows = await prisma.posLog.findMany({ where: { locationId: location.id, at: { gte: range.start, lt: range.end } }, orderBy: { at: 'desc' }, take: 500 });
+    res.json({
+      ok: true,
+      date,
+      entries: rows.map((row) => ({ id: row.id, at: row.at, by: row.byName, action: row.action, detail: row.detail, amount: row.amount === null ? null : money2(row.amount) })),
+    });
   }),
 );
 
@@ -2342,7 +2449,7 @@ posRouter.get(
   posAuth,
   handler(async (req, res) => {
     const { location } = await requireLocationAccess(req.userId, req.params.locationId);
-    const accounts = await prisma.posAccount.findMany({ where: { locationId: location.id, active: true }, orderBy: { createdAt: 'asc' }, select: { id: true, name: true } });
+    const accounts = await prisma.posAccount.findMany({ where: { locationId: location.id, active: true }, orderBy: { createdAt: 'asc' }, select: { id: true, name: true, discountPct: true } });
     res.json({ ok: true, accounts });
   }),
 );
@@ -2359,11 +2466,30 @@ posRouter.post(
   posAuth,
   handler(async (req, res) => {
     const location = await requireAccountAdmin(req);
-    const { name } = z.object({ name: z.string().trim().min(2).max(40) }).parse(req.body);
+    const { name, discountPct } = z.object({ name: z.string().trim().min(2).max(40), discountPct: z.coerce.number().int().min(0).max(100).optional() }).parse(req.body);
     const same = await prisma.posAccount.findFirst({ where: { locationId: location.id, active: true, name: { equals: name, mode: 'insensitive' } } });
     if (same) throw new HttpError(409, 'Ya hay una cuenta con ese nombre');
-    const account = await prisma.posAccount.create({ data: { locationId: location.id, name }, select: { id: true, name: true } });
+    const account = await prisma.posAccount.create({ data: { locationId: location.id, name, ...(discountPct === undefined ? {} : { discountPct }) }, select: { id: true, name: true, discountPct: true } });
     res.status(201).json({ ok: true, account });
+  }),
+);
+
+// Cambiar el descuento de la semana de una cuenta común. Aplica desde ya,
+// también a lo que tenga abierto.
+posRouter.patch(
+  '/locations/:locationId/pos/accounts/:accountId',
+  posAuth,
+  handler(async (req, res) => {
+    const location = await requireAccountAdmin(req);
+    const { discountPct } = z.object({ discountPct: z.coerce.number().int().min(0).max(100) }).parse(req.body);
+    const account = await prisma.posAccount.findFirst({ where: { id: req.params.accountId, locationId: location.id, active: true } });
+    if (!account) throw new HttpError(404, 'Esa cuenta no existe');
+    const [updated] = await prisma.$transaction([
+      prisma.posAccount.update({ where: { id: account.id }, data: { discountPct }, select: { id: true, name: true, discountPct: true } }),
+      prisma.posOrder.updateMany({ where: { accountId: account.id, status: { in: openOrderStatuses } }, data: { tabPct: discountPct } }),
+    ]);
+    await audit(req, location, 'DESCUENTO_DE_CUENTA', `${account.name}: de ${account.discountPct}% a ${discountPct}% si paga en la semana`);
+    res.json({ ok: true, account: updated });
   }),
 );
 
@@ -2448,7 +2574,9 @@ posRouter.delete(
     if (items.some((item) => item.status !== 'CANCELADO' || item.sentAt)) {
       throw new HttpError(409, 'Esta cuenta tiene consumo. Para cerrarla hay que cancelarla con su motivo.');
     }
+    const where = order.tableId ? await prisma.posTable.findUnique({ where: { id: order.tableId }, select: { name: true } }) : null;
     await prisma.posOrder.delete({ where: { id: order.id } });
+    await audit(req, location, 'CUENTA_ELIMINADA', `Cuenta ${order.folio} sin consumo${where ? `, ${where.name}` : order.customerName ? `, ${order.customerName}` : ''}`);
     res.json({ ok: true });
   }),
 );
@@ -3345,7 +3473,7 @@ posRouter.get(
         alerts.push({ ...base, kind: 'CUENTA_DE_LA_CASA', at: order.closedAt || order.openedAt, by: null, reason: null, amount: fromCents(toCents(order.discount)), detail: `Consumo sin cobro: ${order.items.filter((item) => item.status !== 'CANCELADO').map((item) => `${item.quantity} ${item.name}`).join(', ')}` });
       }
       if (toCents(order.discount) > 0 && !isTab(order)) {
-        alerts.push({ ...base, kind: 'DESCUENTO', at: order.closedAt || order.openedAt, by: null, reason: null, amount: fromCents(toCents(order.discount)), detail: `Sobre un consumo de $${fromCents(orderSubtotalCents(order.items))}` });
+        alerts.push({ ...base, kind: order.discountKind === 'CORTESIA' ? 'CORTESIA' : 'DESCUENTO', at: order.closedAt || order.openedAt, by: order.discountByName || null, reason: order.discountReason || null, amount: fromCents(toCents(order.discount)), detail: `Sobre un consumo de $${fromCents(orderSubtotalCents(order.items))}` });
       }
     });
     rejectedWeb.forEach((web) => {
@@ -3358,7 +3486,7 @@ posRouter.get(
         include: { items: { include: { modifiers: true } }, staff: { select: { name: true } } },
       });
       staffTabs.forEach((order) => {
-        const deal = employeeDeal(order.items, new Date(), order.houseAccount);
+        const deal = employeeDeal(order.items, new Date(), order.houseAccount, tabPctOf(order));
         if (deal.lateCents > 0) {
           alerts.push({ orderId: null, folio: order.folio, place: placeName(order), waiter: null, kind: 'EMPLEADO_VENCIDO', at: mexicoWeekStart(), by: null, reason: null, amount: fromCents(deal.lateCents), detail: 'Consumo de semanas anteriores sin pagar; ya se cobra a precio completo' });
         }

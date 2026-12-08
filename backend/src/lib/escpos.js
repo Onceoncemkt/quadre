@@ -233,6 +233,7 @@ function turnTicket(printer, { place, turn, summary, methodLabels }) {
   ticket.row('Fondo de caja', money(turn.openingCash));
   ticket.row('Efectivo cobrado', money(summary.cash));
   ticket.row('Gastos de caja', `-${money(summary.cashExpenses)}`);
+  if (Number(summary.cashWithdrawn) > 0) ticket.row('Retiros de caja', `-${money(summary.cashWithdrawn)}`);
   ticket.bold(true).row('Efectivo esperado', money(turn.expectedCash));
   ticket.row('Efectivo contado', money(turn.countedCash));
   const difference = Number(turn.difference);

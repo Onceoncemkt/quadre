@@ -871,15 +871,18 @@ async function main() {
     const nailsNow = await call('GET', `/pos/orders/${nailsTabId}`);
     staffToken = '';
     const removeBusy = await call('DELETE', `/locations/${location.id}/pos/accounts/${nails.json.account?.id}`);
-    const nailsPaid = await call('POST', `/pos/orders/${nailsTabId}/pay`, { payments: [{ method: 'EFECTIVO', amount: Number(nailsNow.json.order?.total) }] });
+    const nailsTo25 = await call('PATCH', `/locations/${location.id}/pos/accounts/${nails.json.account?.id}`, { discountPct: 25 });
+    const nailsAt25 = await call('GET', `/pos/orders/${nailsTabId}`);
+    const nailsPaid = await call('POST', `/pos/orders/${nailsTabId}/pay`, { payments: [{ method: 'EFECTIVO', amount: Number(nailsAt25.json.order?.total) }] });
     const removeFree = await call('DELETE', `/locations/${location.id}/pos/accounts/${nails.json.account?.id}`);
     await agent('/pos/agent/poll', {}, agentKey).then((poll) => Promise.all((poll.json.jobs || []).map((job) => agent(`/pos/agent/jobs/${job.id}`, { ok: true }, agentKey))));
     check(
-      'una cuenta común suma lo de todos con su nota y su fecha, paga la mitad en la semana y solo la administración la crea',
+      'una cuenta común suma lo de todos con su nota y su fecha, lleva su propio descuento de la semana (10% si no se cambia) y solo la administración la crea',
       waiterMakesAccount.status === 403 && nails.status === 201 && nailsTwice.status === 409 && (nailsList.json.accounts || []).some((item) => item.name === 'Las Uñas') &&
         nailsTab.status === 201 && nailsTab.json.order?.type === 'CUENTA' && nailsTab.json.order?.customerName === 'Las Uñas' && nailsAgain.json.order?.id === nailsTabId && nailsSecond.status === 201 &&
         nailsNow.json.order?.items?.length === 2 && nailsNow.json.order?.items?.some((item) => item.notes === 'Empleada') && Boolean(nailsNow.json.order?.items?.[0]?.createdAt) &&
-        Number(nailsNow.json.order?.total) === Number(nailsNow.json.order?.subtotal) / 2 && removeBusy.status === 409 && nailsPaid.json.order?.status === 'PAGADA' && removeFree.status === 200,
+        nails.json.account?.discountPct === 10 && Math.round(Number(nailsNow.json.order?.total) * 100) === Math.round(Number(nailsNow.json.order?.subtotal) * 90) &&
+        nailsTo25.json.account?.discountPct === 25 && Math.round(Number(nailsAt25.json.order?.total) * 100) === Math.round(Number(nailsAt25.json.order?.subtotal) * 75) && removeBusy.status === 409 && nailsPaid.json.order?.status === 'PAGADA' && removeFree.status === 200,
       JSON.stringify({ waiter: waiterMakesAccount.status, made: nails.status, twice: nailsTwice.status, tab: nailsTab.status, again: nailsAgain.json.order?.id === nailsTabId, second: nailsSecond.status, items: nailsNow.json.order?.items?.length, total: nailsNow.json.order?.total, subtotal: nailsNow.json.order?.subtotal, busy: removeBusy.status, paid: nailsPaid.status, free: removeFree.status }),
     );
     const emptyTable = await call('POST', tabUrl, { tableId: tableId0 });
@@ -993,6 +996,50 @@ async function main() {
       JSON.stringify(alertDay.json.alerts || alertDay.json).slice(0, 400),
     );
 
+    console.log('\nControl del dinero');
+    const tokenForControl = staffToken;
+    staffToken = '';
+    const openFor = async () => {
+      const made = await call('POST', `/locations/${location.id}/pos/orders`, { tableId: tableId0 });
+      await call('POST', `/pos/orders/${made.json.order?.id}/items`, { items: [{ productId: alitas.json.product?.id, quantity: 1 }] });
+      await call('POST', `/pos/orders/${made.json.order?.id}/send`);
+      return (await call('GET', `/pos/orders/${made.json.order?.id}`)).json.order;
+    };
+    const discounted = await openFor();
+    const noReason = await call('POST', `/pos/orders/${discounted?.id}/pay`, { discount: 10, payments: [{ method: 'EFECTIVO', amount: Number(discounted?.subtotal) - 10 }] });
+    const withReason = await call('POST', `/pos/orders/${discounted?.id}/pay`, { discount: 10, discountReason: 'Platillo tardado', payments: [{ method: 'EFECTIVO', amount: Number(discounted?.subtotal) - 10 }] });
+    const gifted = await openFor();
+    const giftNoReason = await call('POST', `/pos/orders/${gifted?.id}/pay`, { courtesy: true, payments: [] });
+    const gift = await call('POST', `/pos/orders/${gifted?.id}/pay`, { courtesy: true, discountReason: 'Cumpleaños de clienta frecuente', payments: [] });
+    const controlAlerts = await call('GET', `/locations/${location.id}/pos/sales`);
+    const giftAlert = (controlAlerts.json.alerts || []).find((alert) => alert.kind === 'CORTESIA');
+    check(
+      'todo descuento pide motivo y guarda quién lo autorizó; una cortesía cierra la cuenta sin cobro y sale en alertas',
+      noReason.status === 400 && withReason.status === 200 && Boolean(withReason.json.order?.discountByName) && withReason.json.order?.discountReason === 'Platillo tardado' &&
+        giftNoReason.status === 400 && gift.status === 200 && gift.json.order?.status === 'PAGADA' && Number(gift.json.order?.total) === 0 && gift.json.order?.discountKind === 'CORTESIA' &&
+        Boolean(giftAlert?.by) && giftAlert?.reason === 'Cumpleaños de clienta frecuente' && (controlAlerts.json.alerts || []).some((alert) => alert.kind === 'DESCUENTO' && alert.reason === 'Platillo tardado'),
+      JSON.stringify({ noReason: noReason.status, withReason: withReason.status, by: withReason.json.order?.discountByName, giftNoReason: giftNoReason.status, gift: gift.status, total: gift.json.order?.total, kind: gift.json.order?.discountKind, alert: giftAlert }),
+    );
+    staffToken = waiterToken;
+    const waiterWithdraws = await call('POST', `/locations/${location.id}/pos/cash-moves`, { amount: 50, reason: 'A resguardo' });
+    staffToken = bossToken;
+    const tooMuch = await call('POST', `/locations/${location.id}/pos/cash-moves`, { amount: 999999, reason: 'Todo' });
+    const withdrawn = await call('POST', `/locations/${location.id}/pos/cash-moves`, { amount: 50, reason: 'A resguardo en la oficina' });
+    const turnAfterMove = await call('GET', `/locations/${location.id}/pos/turn`);
+    const logForBoss = await call('GET', `/locations/${location.id}/pos/log`);
+    staffToken = '';
+    const dayLog = await call('GET', `/locations/${location.id}/pos/log`);
+    const actions = (dayLog.json.entries || []).map((entry) => entry.action);
+    staffToken = tokenForControl;
+    check(
+      'un gerente retira efectivo con motivo y baja lo que debe haber en caja; la bitácora guarda quién hizo cada cosa',
+      waiterWithdraws.status === 403 && tooMuch.status === 400 && withdrawn.status === 201 && withdrawn.json.total === '50.00' && withdrawn.json.moves?.[0]?.by === 'Gerente de prueba' &&
+        turnAfterMove.json.summary?.cashWithdrawn === '50.00' && logForBoss.status === 403 &&
+        ['TURNO_ABIERTO', 'TURNO_CERRADO', 'DESCUENTO', 'CORTESIA', 'RETIRO', 'CAMBIO_PRECIO', 'IMPRESION_CUENTA', 'CAMBIO_MESA', 'CUENTA_ELIMINADA', 'CUENTA_DE_LA_CASA'].every((action) => actions.includes(action)) &&
+        (dayLog.json.entries || []).every((entry) => Boolean(entry.by)),
+      JSON.stringify({ waiter: waiterWithdraws.status, tooMuch: tooMuch.status, withdrawn: withdrawn.status, total: withdrawn.json.total, summary: turnAfterMove.json.summary?.cashWithdrawn, boss: logForBoss.status, actions: [...new Set(actions)] }),
+    );
+
     console.log('\nTurno con ventas');
     const tokenAtEnd = staffToken;
     staffToken = '';
@@ -1003,9 +1050,9 @@ async function main() {
     const closeBusy = stillOpen ? await call('POST', `/locations/${location.id}/pos/turn/close`, { countedCash: 0 }) : null;
     staffToken = tokenAtEnd;
     check(
-      'el turno suma lo cobrado y calcula el efectivo esperado: fondo más efectivo menos gastos de caja',
+      'el turno suma lo cobrado y calcula el efectivo esperado: fondo más efectivo menos gastos y retiros de caja',
       Number(sum.sales) > 0 && Number(sum.cash) > 0 &&
-        Math.round(Number(sum.expectedCash) * 100) === Math.round((500 + Number(sum.cash) - Number(sum.cashExpenses)) * 100) &&
+        Math.round(Number(sum.expectedCash) * 100) === Math.round((500 + Number(sum.cash) - Number(sum.cashExpenses) - Number(sum.cashWithdrawn)) * 100) &&
         sum.openOrders === stillOpen && (!closeBusy || closeBusy.status === 409),
       JSON.stringify(sum).slice(0, 300),
     );

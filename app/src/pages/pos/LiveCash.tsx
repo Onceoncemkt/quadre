@@ -64,6 +64,7 @@ export function LiveCash({ token, locationId, refreshKey = 0 }: { token: string;
           <div><dt>Fondo de caja</dt><dd className="q-mono">{fmt(state.turn.openingCash || 0)}</dd></div>
           <div><dt>Cobrado en efectivo</dt><dd className="q-mono">{fmt(summary.cash)}</dd></div>
           <div><dt>Gastos de caja</dt><dd className="q-mono">{fmt(-Number(summary.cashExpenses))}</dd></div>
+          {Number(summary.cashWithdrawn || 0) > 0 && <div><dt>Retiros de caja</dt><dd className="q-mono">{fmt(-Number(summary.cashWithdrawn))}</dd></div>}
           <div className="is-total"><dt>Efectivo que debe haber en caja</dt><dd className="q-mono">{fmt(summary.expectedCash)}</dd></div>
         </dl>
       </div>
