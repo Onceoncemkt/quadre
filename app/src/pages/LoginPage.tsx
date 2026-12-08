@@ -27,7 +27,7 @@ export function LoginPage() {
       setToken(response.token)
       const meResponse = await me(response.token)
       setSessionData(meResponse.user, meResponse.memberships as MeMembership[])
-      navigate('/app')
+      navigate('/pos')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo iniciar sesión')
     } finally {
