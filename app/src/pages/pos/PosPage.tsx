@@ -198,6 +198,8 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
   // Pedidos del menú web que esperan a que alguien los acepte.
   const [webOrders, setWebOrders] = useState<WebOrder[]>([])
   const [webOpenId, setWebOpenId] = useState('')
+  // Pestaña de pedidos para llevar y a domicilio, junto a las salas.
+  const [takeoutView, setTakeoutView] = useState(false)
   // Modo para marcar productos agotados (solo quien puede autorizar).
   const [soldOutMode, setSoldOutMode] = useState(false)
 
@@ -940,6 +942,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
     const count = group.options.filter((option) => pickOptions.includes(option.id)).length
     return count >= group.minSelect && count <= group.maxSelect
   })
+  const showTakeout = takeoutView && !editMode
   const ordering = Boolean(!editMode && selectedTable && order)
   const inKitchen = order ? order.items.filter((item) => item.status === 'ENVIADO').length : 0
   const freeTables = areas.flatMap((item) => item.tables.filter((table) => !table.order).map((table) => ({ id: table.id, label: `${item.name}: ${table.name}` })))
@@ -1058,7 +1061,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
       {!turnOpen && !ordering && !editMode && turn !== undefined && (
         <div className={`pos-turn${turn ? '' : ' is-closed'}`} role="status">
           {turn ? (
-            <span>Turno abierto por {turn.openedByName} desde las {clockTime.format(new Date(turn.openedAt))}.</span>
+            <span>Turno abierto por {turn.openedByName} desde las {clockTime.format(new Date(turn.openedAt))}</span>
           ) : (
             <span><strong>No hay turno abierto.</strong> {canAuthorize ? 'Ábrelo para poder abrir mesas y cobrar.' : 'Pídele a un gerente que lo abra para poder abrir mesas y cobrar.'}</span>
           )}
@@ -1111,6 +1114,52 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
       <div className="pos-body">
         {!ordering && (
           <section className="pos-main" aria-label="Mapa de mesas">
+            {!editMode && webOrders.length > 0 && (
+              <div className="pos-web">
+                <h3>Pedidos web por aceptar ({webOrders.length})</h3>
+                {webOrders.map((web) => (
+                  <div key={web.id} className="pos-web-card">
+                    <div className="pos-web-head">
+                      <strong>{web.customerName}</strong>
+                      <span className="pos-chip is-enviado">{web.mode === 'DOMICILIO' ? 'A domicilio' : 'Para recoger'}</span>
+                      <span className="pos-hint">Clave {web.code}, {clockTime.format(new Date(web.createdAt))}</span>
+                      <strong className="q-mono">{fmt(web.total)}</strong>
+                    </div>
+                    {webOpenId === web.id && (
+                      <div className="pos-web-detail">
+                        <ul>
+                          {web.lines.map((line, index) => (
+                            <li key={index}>
+                              <span><span className="q-mono">{line.quantity}</span> {line.name}{(line.details || []).map((detail, i) => <small key={i}>{detail}</small>)}</span>
+                              <span className="q-mono">{fmt(line.unitPrice * line.quantity)}</span>
+                            </li>
+                          ))}
+                          {web.containers && web.containers.total > 0 && <li><span>Contenedores ({web.containers.count})</span><span className="q-mono">{fmt(web.containers.total)}</span></li>}
+                          {web.mode === 'DOMICILIO' && <li><span>Envío</span><span className="q-mono">{web.deliveryFee ? fmt(web.deliveryFee) : 'por confirmar'}</span></li>}
+                        </ul>
+                        {web.payment && <p>Paga con {web.payment}{web.cashWith ? ` (trae $${web.cashWith})` : ''}</p>}
+                        {web.mode === 'DOMICILIO' && web.address && <p>Dirección: {web.address}{web.reference ? `. Referencias: ${web.reference}` : ''}</p>}
+                        {web.mode === 'DOMICILIO' && web.location && (
+                          <p><a href={`https://maps.google.com/?q=${web.location.lat.toFixed(6)},${web.location.lng.toFixed(6)}`} target="_blank" rel="noreferrer">Ver ubicación en el mapa</a></p>
+                        )}
+                        {web.notes && <p>Notas: {web.notes}</p>}
+                      </div>
+                    )}
+                    <div className="pos-inline-form">
+                      <button type="button" className="pos-btn" onClick={() => setWebOpenId(webOpenId === web.id ? '' : web.id)}>{webOpenId === web.id ? 'Ocultar' : 'Ver pedido'}</button>
+                      {canAuthorize ? (
+                        <>
+                          <button type="button" className="pos-btn pos-btn-primary" disabled={busy} onClick={() => acceptWeb(web)}>Aceptar y enviar a cocina</button>
+                          <button type="button" className="pos-btn pos-btn-danger" disabled={busy} onClick={() => rejectWeb(web)}>Rechazar</button>
+                        </>
+                      ) : (
+                        <span className="pos-hint">Lo acepta un gerente.</span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
             <div className="pos-tabs">
               {areas.map((item) => {
                 const open = item.tables.filter((table) => table.order).length
@@ -1118,14 +1167,20 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                   <button
                     key={item.id}
                     type="button"
-                    className={`pos-tab${item.id === area?.id ? ' is-active' : ''}`}
-                    onClick={() => { setAreaId(item.id); selectTable(''); setAreaName(''); setConfirmDeleteArea(false) }}
+                    className={`pos-tab${item.id === area?.id && !showTakeout ? ' is-active' : ''}`}
+                    onClick={() => { setTakeoutView(false); setAreaId(item.id); selectTable(''); setAreaName(''); setConfirmDeleteArea(false) }}
                   >
                     {item.name}
                     {open > 0 && <span className="pos-count" aria-label={`${open} mesas ocupadas`}>{open}</span>}
                   </button>
                 )
               })}
+              {!editMode && (
+                <button type="button" className={`pos-tab pos-tab-takeout${showTakeout ? ' is-active' : ''}`} onClick={() => { setTakeoutView(true); selectTable('') }}>
+                  Para llevar y domicilio
+                  {takeoutTables.length > 0 && <span className="pos-count" aria-label={`${takeoutTables.length} pedidos abiertos`}>{takeoutTables.length}</span>}
+                </button>
+              )}
               {editMode && (
                 <span className="pos-inline-form">
                   <input
@@ -1141,7 +1196,30 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
               )}
             </div>
 
-            {loaded && !areas.length && (
+            {showTakeout && (
+              <div className="pos-takeout">
+                {takeoutTables.length > 0 && (
+                  <div className="pos-takeout-list">
+                    {takeoutTables.map((table) => (
+                      <button
+                        key={table.id}
+                        type="button"
+                        className={`pos-takeout-card${table.id === selectedTableId ? ' is-selected' : ''}${table.order?.unsent ? ' is-unsent' : ''}`}
+                        disabled={Boolean(table.order?.locked)}
+                        onClick={() => selectTable(table.id)}
+                      >
+                        <strong>{table.order?.customerName || `Cuenta ${table.order?.folio}`}</strong>
+                        <span className="q-mono">{fmtShort(table.order?.total || 0)}</span>
+                        <span>{table.order?.locked ? table.order.waiter : table.order?.unsent ? 'Falta enviar' : table.order?.pendingInKitchen ? 'En cocina' : 'Listo para cobrar'}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {token && location && <TakeoutForm token={token} locationId={location.id} busy={busy} onOpen={openTakeout} />}
+              </div>
+            )}
+
+            {loaded && !areas.length && !showTakeout && (
               <p className="pos-empty">
                 {canManage
                   ? 'Aún no hay áreas. Entra a "Editar mapa" para crear la primera, por ejemplo Salón.'
@@ -1149,7 +1227,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
               </p>
             )}
 
-            {area && (
+            {area && !showTakeout && (
               <div className={`pos-map${editMode ? ' is-editing' : ''}`} ref={mapRef}>
                 {!tables.length && <p className="pos-map-hint">Esta área no tiene mesas todavía.</p>}
                 {tables.map((table, index) => {
@@ -1209,7 +1287,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
               </div>
             )}
 
-            {area && !editMode && (
+            {area && !editMode && !showTakeout && (
               <ul className="pos-legend">
                 <li><span className="pos-dot is-unsent" /> Falta enviar a cocina</li>
                 <li><span className="pos-dot is-free" /> Libre</li>
@@ -1310,75 +1388,6 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                   </div>
                 )}
                 <p className="pos-hint">Arrastra las mesas para acomodarlas como están en el restaurante y guarda el mapa.</p>
-              </div>
-            )}
-            {!editMode && webOrders.length > 0 && (
-              <div className="pos-web">
-                <h3>Pedidos web por aceptar ({webOrders.length})</h3>
-                {webOrders.map((web) => (
-                  <div key={web.id} className="pos-web-card">
-                    <div className="pos-web-head">
-                      <strong>{web.customerName}</strong>
-                      <span className="pos-chip is-enviado">{web.mode === 'DOMICILIO' ? 'A domicilio' : 'Para recoger'}</span>
-                      <span className="pos-hint">Clave {web.code}, {clockTime.format(new Date(web.createdAt))}</span>
-                      <strong className="q-mono">{fmt(web.total)}</strong>
-                    </div>
-                    {webOpenId === web.id && (
-                      <div className="pos-web-detail">
-                        <ul>
-                          {web.lines.map((line, index) => (
-                            <li key={index}>
-                              <span><span className="q-mono">{line.quantity}</span> {line.name}{(line.details || []).map((detail, i) => <small key={i}>{detail}</small>)}</span>
-                              <span className="q-mono">{fmt(line.unitPrice * line.quantity)}</span>
-                            </li>
-                          ))}
-                          {web.containers && web.containers.total > 0 && <li><span>Contenedores ({web.containers.count})</span><span className="q-mono">{fmt(web.containers.total)}</span></li>}
-                          {web.mode === 'DOMICILIO' && <li><span>Envío</span><span className="q-mono">{web.deliveryFee ? fmt(web.deliveryFee) : 'por confirmar'}</span></li>}
-                        </ul>
-                        {web.payment && <p>Paga con {web.payment}{web.cashWith ? ` (trae $${web.cashWith})` : ''}</p>}
-                        {web.mode === 'DOMICILIO' && web.address && <p>Dirección: {web.address}{web.reference ? `. Referencias: ${web.reference}` : ''}</p>}
-                        {web.mode === 'DOMICILIO' && web.location && (
-                          <p><a href={`https://maps.google.com/?q=${web.location.lat.toFixed(6)},${web.location.lng.toFixed(6)}`} target="_blank" rel="noreferrer">Ver ubicación en el mapa</a></p>
-                        )}
-                        {web.notes && <p>Notas: {web.notes}</p>}
-                      </div>
-                    )}
-                    <div className="pos-inline-form">
-                      <button type="button" className="pos-btn" onClick={() => setWebOpenId(webOpenId === web.id ? '' : web.id)}>{webOpenId === web.id ? 'Ocultar' : 'Ver pedido'}</button>
-                      {canAuthorize ? (
-                        <>
-                          <button type="button" className="pos-btn pos-btn-primary" disabled={busy} onClick={() => acceptWeb(web)}>Aceptar y enviar a cocina</button>
-                          <button type="button" className="pos-btn pos-btn-danger" disabled={busy} onClick={() => rejectWeb(web)}>Rechazar</button>
-                        </>
-                      ) : (
-                        <span className="pos-hint">Lo acepta un gerente.</span>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-            {!editMode && (
-              <div className="pos-takeout">
-                <h3>Para llevar y a domicilio</h3>
-                {takeoutTables.length > 0 && (
-                  <div className="pos-takeout-list">
-                    {takeoutTables.map((table) => (
-                      <button
-                        key={table.id}
-                        type="button"
-                        className={`pos-takeout-card${table.id === selectedTableId ? ' is-selected' : ''}${table.order?.unsent ? ' is-unsent' : ''}`}
-                        disabled={Boolean(table.order?.locked)}
-                        onClick={() => selectTable(table.id)}
-                      >
-                        <strong>{table.order?.customerName || `Cuenta ${table.order?.folio}`}</strong>
-                        <span className="q-mono">{fmtShort(table.order?.total || 0)}</span>
-                        <span>{table.order?.locked ? table.order.waiter : table.order?.unsent ? 'Falta enviar' : table.order?.pendingInKitchen ? 'En cocina' : 'Listo para cobrar'}</span>
-                      </button>
-                    ))}
-                  </div>
-                )}
-                {token && location && <TakeoutForm token={token} locationId={location.id} busy={busy} onOpen={openTakeout} />}
               </div>
             )}
           </section>
