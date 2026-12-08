@@ -252,6 +252,14 @@ async function main() {
     const waiter = await call('POST', `/businesses/${business.id}/pos/staff`, { name: 'Mesero de prueba', pin: '1234' });
     const boss = await call('POST', `/businesses/${business.id}/pos/staff`, { name: 'Gerente de prueba', pin: '9999', posManager: true });
     check('dar de alta mesero y gerente con PIN', waiter.status === 201 && boss.status === 201 && waiter.json.staff?.hasPin === true, why(waiter));
+    const cook = await call('POST', `/businesses/${business.id}/pos/staff`, { name: 'Cocinero sin PIN' });
+    const cookList = await call('GET', `/locations/${location.id}/pos/employees`);
+    await call('DELETE', `/businesses/${business.id}/pos/staff/${cook.json.staff?.id}`);
+    check(
+      'dar de alta a alguien sin PIN, para que tenga su cuenta de empleado',
+      cook.status === 201 && cook.json.staff?.hasPin === false && (cookList.json.employees || []).some((person) => person.name === 'Cocinero sin PIN'),
+      why(cook),
+    );
     const samePin = await call('POST', `/businesses/${business.id}/pos/staff`, { name: 'Otro', pin: '1234' });
     check('no dejar repetir un PIN', samePin.status === 409, why(samePin));
     const temp = await call('POST', `/businesses/${business.id}/pos/staff`, { name: 'De paso', pin: '5555' });

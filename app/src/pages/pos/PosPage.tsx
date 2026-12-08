@@ -200,6 +200,8 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
   const [webOpenId, setWebOpenId] = useState('')
   // Pestaña de pedidos para llevar y a domicilio, junto a las salas.
   const [sideView, setSideView] = useState<'' | 'takeout' | 'staff'>('')
+  // Motivo al cancelar toda la cuenta; null = no se está cancelando.
+  const [cancelAll, setCancelAll] = useState<string | null>(null)
   // Equipo al que se le puede abrir cuenta de empleado.
   const [employees, setEmployees] = useState<Array<{ id: string; name: string }>>([])
   const [employeePick, setEmployeePick] = useState('')
@@ -614,6 +616,19 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
       await loadFloor()
       setOrder(data.order)
       setSelectedTableId(`llevar:${data.order.id}`)
+    })
+  }
+
+  // Cancela la cuenta completa, con su motivo; queda en el historial y en Alertas.
+  function cancelWholeOrder(reason: string) {
+    if (!token || !order) return
+    run(async () => {
+      await posApi.cancelOrder(token, order.id, reason)
+      setCancelAll(null)
+      setOrder(null)
+      setSelectedTableId('')
+      await loadFloor()
+      setNotice('Cuenta cancelada')
     })
   }
 
@@ -1975,10 +1990,32 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                         Cambiar de mesa
                       </button>
                     )}
-                    {canAuthorize && !liveItems.length && !cancelledItems.some((item) => item.sentAt) && Number(order.paid || 0) === 0 && (
-                      <button type="button" className="pos-btn pos-btn-danger pos-btn-block" disabled={busy} onClick={deleteEmptyOrder}>
-                        Eliminar esta cuenta sin consumo
-                      </button>
+                    {canAuthorize && !liveItems.length && Number(order.paid || 0) === 0 && (
+                      cancelledItems.some((item) => item.sentAt) ? (
+                        <>
+                          <button type="button" className="pos-btn pos-btn-danger pos-btn-block" disabled={busy} onClick={() => cancelWholeOrder('Se canceló todo lo que tenía la cuenta')}>
+                            Cerrar esta cuenta
+                          </button>
+                          <p className="pos-hint">Algo de esta cuenta ya había salido a cocina, así que no se borra: se cierra como cancelada y queda en el historial y en Alertas.</p>
+                        </>
+                      ) : (
+                        <button type="button" className="pos-btn pos-btn-danger pos-btn-block" disabled={busy} onClick={deleteEmptyOrder}>
+                          Eliminar esta cuenta sin consumo
+                        </button>
+                      )
+                    )}
+                    {canAuthorize && liveItems.length > 0 && Number(order.paid || 0) === 0 && (
+                      cancelAll === null ? (
+                        <button type="button" className="pos-link" onClick={() => setCancelAll('')}>Cancelar toda la cuenta</button>
+                      ) : (
+                        <form className="pos-form-stack" onSubmit={(event) => { event.preventDefault(); if (cancelAll.trim()) cancelWholeOrder(cancelAll.trim()) }}>
+                          <input aria-label="Motivo para cancelar la cuenta" placeholder="Motivo para cancelar toda la cuenta" maxLength={120} autoFocus value={cancelAll} onChange={(event) => setCancelAll(event.target.value)} />
+                          <div className="pos-inline-form">
+                            <button type="submit" className="pos-btn pos-btn-danger" disabled={busy || !cancelAll.trim()}>Sí, cancelar la cuenta</button>
+                            <button type="button" className="pos-btn" onClick={() => setCancelAll(null)}>No cancelar</button>
+                          </div>
+                        </form>
+                      )
                     )}
                     {order.employeeDeal && (
                       <p className="pos-hint">
