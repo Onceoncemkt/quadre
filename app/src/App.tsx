@@ -22,7 +22,8 @@ function App() {
   return (
     <>
       <Routes>
-        <Route path="/" element={<Navigate to="/app" replace />} />
+        {/* Por ahora Quadre abre directo en el punto de venta; el resto sigue en /app. */}
+        <Route path="/" element={<Navigate to="/pos" replace />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/registro" element={<RegisterPage />} />
         <Route
@@ -90,7 +91,7 @@ function App() {
             </ProtectedRoute>
           }
         />
-        <Route path="*" element={<Navigate to="/app" replace />} />
+        <Route path="*" element={<Navigate to="/pos" replace />} />
       </Routes>
       <PwaInstallBanner onVisibilityChange={setBannerVisible} />
     </>
