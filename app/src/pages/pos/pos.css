@@ -369,9 +369,9 @@ button.pos-nav-item {
 .pos-table {
   position: absolute;
   transform: translate(-50%, -50%);
-  width: 10.5%;
+  width: var(--w, 10.5%);
   aspect-ratio: 1;
-  min-width: 62px;
+  min-width: 56px;
   padding: 2px;
   border: 2px solid var(--ink);
   border-radius: 10px;
@@ -390,13 +390,14 @@ button.pos-nav-item {
 }
 
 .pos-table.is-rectangular {
-  width: 17.5%;
+  width: var(--w, 17.5%);
   aspect-ratio: 5 / 3;
-  min-width: 104px;
+  min-width: 94px;
 }
 
 .pos-table.is-rectangular-vertical {
   aspect-ratio: 3 / 5;
+  min-width: 56px;
 }
 
 .pos-map.is-editing .pos-table {

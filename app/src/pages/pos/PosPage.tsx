@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { PointerEvent as ReactPointerEvent } from 'react'
+import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { posApi } from '../../lib/posApi'
 import type { MySales, OrderItem, PrintSettings } from '../../lib/posApi'
@@ -61,6 +61,13 @@ type PayRow = { method: PayMethod; amount: string; tip: string }
 function tablePoint(table: FloorTable, index: number): Point {
   if (table.posX !== null && table.posY !== null) return { x: table.posX, y: table.posY }
   return { x: 100 + (index % 6) * 160, y: 100 + Math.floor(index / 6) * 150 }
+}
+
+// Tamaño de cada forma de mesa, en unidades del mapa.
+function tableSize(shape: TableShape) {
+  if (shape === 'RECTANGULAR') return { w: 175, h: 105 }
+  if (shape === 'RECTANGULAR_VERTICAL') return { w: 105, h: 175 }
+  return { w: 105, h: 105 }
 }
 
 function minutesSince(iso: string) {
@@ -374,6 +381,26 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
     return drafts[table.id] || tablePoint(table, index)
   }
 
+  // Fuera del modo de acomodo, el mapa se encuadra solo: las mesas se centran
+  // y se agrandan o reducen para llenar el espacio sin salirse del borde.
+  const fit = (() => {
+    if (editMode || !tables.length) return { scale: 1, cx: MAP_W / 2, cy: MAP_H / 2 }
+    let minX = Infinity
+    let minY = Infinity
+    let maxX = -Infinity
+    let maxY = -Infinity
+    tables.forEach((table, index) => {
+      const point = pointFor(table, index)
+      const size = tableSize(table.shape)
+      minX = Math.min(minX, point.x - size.w / 2)
+      maxX = Math.max(maxX, point.x + size.w / 2)
+      minY = Math.min(minY, point.y - size.h / 2)
+      maxY = Math.max(maxY, point.y + size.h / 2)
+    })
+    const scale = clamp(Math.min((MAP_W - 50) / (maxX - minX), (MAP_H - 50) / (maxY - minY)), 0.5, 1.35)
+    return { scale, cx: (minX + maxX) / 2, cy: (minY + maxY) / 2 }
+  })()
+
   function onTablePointerDown(event: ReactPointerEvent<HTMLButtonElement>, tableId: string) {
     if (!editMode) return
     dragRef.current = tableId
@@ -386,8 +413,11 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
     const map = mapRef.current
     if (!editMode || !tableId || !map) return
     const rect = map.getBoundingClientRect()
-    const x = clamp(snap(((event.clientX - rect.left) / rect.width) * MAP_W), 60, MAP_W - 60)
-    const y = clamp(snap(((event.clientY - rect.top) / rect.height) * MAP_H), 50, MAP_H - 50)
+    // La mesa completa se queda dentro del mapa, según su forma.
+    const dragged = tables.find((table) => table.id === tableId)
+    const size = tableSize(dragged ? dragged.shape : 'CUADRADA')
+    const x = clamp(snap(((event.clientX - rect.left) / rect.width) * MAP_W), size.w / 2 + 5, MAP_W - size.w / 2 - 5)
+    const y = clamp(snap(((event.clientY - rect.top) / rect.height) * MAP_H), size.h / 2 + 5, MAP_H - size.h / 2 - 5)
     setDrafts((previous) => ({ ...previous, [tableId]: { x, y } }))
   }
 
@@ -1062,7 +1092,11 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                       key={table.id}
                       type="button"
                       className={`pos-table is-${state} is-${table.shape.toLowerCase().replace('_', '-')}${table.id === selectedTableId ? ' is-selected' : ''}`}
-                      style={{ left: `${(point.x / MAP_W) * 100}%`, top: `${(point.y / MAP_H) * 100}%` }}
+                      style={{
+                        left: `${((MAP_W / 2 + (point.x - fit.cx) * fit.scale) / MAP_W) * 100}%`,
+                        top: `${((MAP_H / 2 + (point.y - fit.cy) * fit.scale) / MAP_H) * 100}%`,
+                        '--w': `${((tableSize(table.shape).w * fit.scale) / MAP_W) * 100}%`,
+                      } as CSSProperties}
                       onClick={() => {
                         if (editMode) return
                         if (lockedBy) {
