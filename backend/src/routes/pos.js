@@ -2733,7 +2733,7 @@ posRouter.get(
       const cents = (items) => items.reduce((sum, item) => sum + lineCents(item), 0);
       const list = (items) => items.map((item) => `${item.quantity} ${item.name}`).join(', ');
       if (order.status === 'CANCELADA') {
-        alerts.push({ ...base, kind: 'CUENTA_CANCELADA', at: order.cancelledAt || order.openedAt, by: cancelled.map(whoCancelled).find(Boolean) || null, reason: order.cancelReason, amount: fromCents(cents(order.items)), detail: list(order.items) });
+        alerts.push({ ...base, kind: 'CUENTA_CANCELADA', at: order.cancelledAt || order.openedAt, by: order.cancelledByName || cancelled.map(whoCancelled).find(Boolean) || null, reason: order.cancelReason, amount: fromCents(cents(order.items)), detail: list(order.items) });
         return;
       }
       if (order.items.length > 0 && cancelled.length === order.items.length) {
@@ -2835,6 +2835,9 @@ posRouter.post(
     if ((await prisma.posPayment.count({ where: { orderId: order.id } })) > 0) {
       throw new HttpError(409, 'Esta cuenta ya tiene pagos; no se puede cancelar completa');
     }
+    // Queda el nombre de quien la canceló, aunque la cuenta no tuviera productos.
+    const account = authorizer || !accountId(req) ? null : await prisma.user.findUnique({ where: { id: accountId(req) }, select: { name: true } });
+    const cancelledByName = authorizer ? authorizer.name : account ? account.name : null;
     const cancelledAt = new Date();
     // Al cancelar la orden también se cancela lo que siga pendiente, para que
     // no se quede como comanda fantasma en los monitores.
@@ -2845,7 +2848,7 @@ posRouter.post(
       }),
       prisma.posOrder.update({
         where: { id: order.id },
-        data: { status: 'CANCELADA', cancelledAt, cancelReason: reason },
+        data: { status: 'CANCELADA', cancelledAt, cancelReason: reason, cancelledByName },
         include: orderInclude,
       }),
     ]);
