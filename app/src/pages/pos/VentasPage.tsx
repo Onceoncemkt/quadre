@@ -5,6 +5,7 @@ import type { ClosingDraft, DayAlert, Order, OrderStatus, PayMethod, SalesDay } 
 import { getPosStaff } from '../../lib/posStaff'
 import { useAuth } from '../../state/auth'
 import { ProductStats } from './ProductStats'
+import { LiveCash } from './LiveCash'
 import { PosNav } from './PosNav'
 import './pos.css'
 
@@ -353,6 +354,7 @@ export function VentasPage() {
 
       {view === 'day' && day && summary && (
         <>
+          {token && date === todayInMexico() && <LiveCash token={token} locationId={currentLocationId} refreshKey={reload} />}
           <section className="pos-sales-top" aria-label="Resumen del día">
             <div className="pos-sales-total">
               <span className="pos-hint">Vendido y cobrado</span>
