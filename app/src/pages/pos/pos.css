@@ -2296,3 +2296,30 @@ a.pos-link {
 .pos-detail-list form.pos-inline-form input {
   min-width: min(420px, 60vw);
 }
+
+/* Aviso de pedido web, visible aunque se esté comandando. */
+.pos-web-alert {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 12px 0 0;
+  padding: 10px 14px;
+  border: 2px solid var(--ink);
+  border-radius: 10px;
+  background: var(--lime);
+  color: var(--ink);
+  animation: pos-web-pulse 1.4s ease-in-out 3;
+}
+
+@keyframes pos-web-pulse {
+  50% {
+    background: var(--sheet);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pos-web-alert {
+    animation: none;
+  }
+}

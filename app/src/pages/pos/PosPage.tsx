@@ -382,6 +382,68 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
     }
   }, [token, location, fail])
 
+  // Aviso de pedido web: suena al entrar uno nuevo y repite mientras siga sin aceptar.
+  const knownWeb = useRef<Set<string> | null>(null)
+  const audio = useRef<AudioContext | null>(null)
+  const chime = useCallback(() => {
+    try {
+      const ctx = audio.current
+      if (!ctx || ctx.state !== 'running') return
+      ;[0, 0.22, 0.44].forEach((delay, index) => {
+        const osc = ctx.createOscillator()
+        const gain = ctx.createGain()
+        osc.frequency.value = index === 2 ? 1175 : 880
+        gain.gain.setValueAtTime(0.0001, ctx.currentTime + delay)
+        gain.gain.exponentialRampToValueAtTime(0.5, ctx.currentTime + delay + 0.02)
+        gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + delay + 0.2)
+        osc.connect(gain).connect(ctx.destination)
+        osc.start(ctx.currentTime + delay)
+        osc.stop(ctx.currentTime + delay + 0.22)
+      })
+    } catch {
+      // Sin sonido el aviso en pantalla sigue ahí.
+    }
+  }, [])
+  // El navegador solo deja sonar después de un toque en la pantalla.
+  useEffect(() => {
+    function unlock() {
+      try {
+        if (!audio.current) {
+          const Ctor = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+          if (Ctor) audio.current = new Ctor()
+        }
+        audio.current?.resume().catch(() => undefined)
+        // Una sola vez: permiso para avisar aunque la pantalla esté en otra pestaña.
+        if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission().catch(() => undefined)
+      } catch {
+        // Tableta sin audio.
+      }
+    }
+    window.addEventListener('pointerdown', unlock)
+    return () => window.removeEventListener('pointerdown', unlock)
+  }, [])
+  useEffect(() => {
+    const seen = knownWeb.current
+    const fresh = webOrders.filter((web) => !seen || !seen.has(web.id))
+    knownWeb.current = new Set(webOrders.map((web) => web.id))
+    if (!fresh.length) return
+    chime()
+    try {
+      if ('Notification' in window && Notification.permission === 'granted' && document.hidden) {
+        const first = fresh[0]
+        new Notification('Pedido web nuevo', { body: `${first.customerName}, ${first.mode === 'DOMICILIO' ? 'a domicilio' : 'para recoger'}, ${fmt(Number(first.total))}`, tag: `web-${first.id}` })
+      }
+    } catch {
+      // Hay tabletas que no permiten avisos del sistema.
+    }
+  }, [webOrders, chime])
+  const webPending = webOrders.length
+  useEffect(() => {
+    if (!webPending) return
+    const timer = window.setInterval(chime, 20000)
+    return () => window.clearInterval(timer)
+  }, [webPending, chime])
+
   // La sala se refresca sola para ver lo que hacen otros meseros y la cocina.
   useEffect(() => {
     if (editMode) return
@@ -1208,6 +1270,15 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
             </ul>
           )}
         </section>
+      )}
+
+      {!editMode && webOrders.length > 0 && (ordering || sideOpen) && (
+        <div className="pos-web-alert" role="alert">
+          <strong>
+            {webOrders.length === 1 ? `Pedido web nuevo de ${webOrders[0].customerName}` : `${webOrders.length} pedidos web por aceptar`}
+          </strong>
+          <button type="button" className="pos-btn" onClick={() => (ordering ? tryLeave('map') : (setSideView(''), selectTable('')))}>Ver en el mapa</button>
+        </div>
       )}
 
       <div className="pos-body">
