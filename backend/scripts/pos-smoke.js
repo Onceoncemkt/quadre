@@ -755,6 +755,16 @@ async function main() {
     const areaId = area.json.area?.id;
     const renamed = await call('PATCH', `/pos/areas/${areaId}`, { name: 'Salón principal' });
     check('renombrar un área', renamed.status === 200 && renamed.json.area?.name === 'Salón principal', why(renamed));
+    const second = await call('POST', `/locations/${location.id}/pos/areas`, { name: 'Azotea de prueba' });
+    const sorted = await call('PUT', `/locations/${location.id}/pos/areas/order`, { areaIds: [second.json.area?.id, areaId] });
+    const sortedFloor = await call('GET', `/locations/${location.id}/pos/floor`);
+    const strange = await call('PUT', `/locations/${location.id}/pos/areas/order`, { areaIds: ['no-existe'] });
+    await call('DELETE', `/pos/areas/${second.json.area?.id}`);
+    check(
+      'cambiar el orden de las salas',
+      sorted.status === 200 && sortedFloor.json.areas?.[0]?.id === second.json.area?.id && sortedFloor.json.areas?.[1]?.id === areaId && strange.status === 400,
+      why(sorted),
+    );
     const reopened = await call('POST', `/locations/${location.id}/pos/orders`, { tableId });
     const blocked = await call('DELETE', `/pos/areas/${areaId}`);
     check('no dejar eliminar un área con cuentas abiertas', blocked.status === 409, why(blocked));
