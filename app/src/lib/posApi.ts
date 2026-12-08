@@ -332,9 +332,9 @@ export const posApi = {
   staffLogin: (token: string, locationId: string, pin: string) =>
     request<{ token: string; staff: { id: string; name: string; manager: boolean } }>(token, 'POST', `/locations/${locationId}/pos/staff/login`, { pin }),
   staffList: (token: string, businessId: string) => request<{ staff: StaffMember[] }>(token, 'GET', `/businesses/${businessId}/pos/staff`),
-  staffCreate: (token: string, businessId: string, payload: { name: string; pin?: string; posManager: boolean }) =>
+  staffCreate: (token: string, businessId: string, payload: { name: string; pin?: string; position: string }) =>
     request<{ staff: StaffMember }>(token, 'POST', `/businesses/${businessId}/pos/staff`, payload),
-  staffPatch: (token: string, businessId: string, employeeId: string, payload: { pin?: string | null; posManager?: boolean }) =>
+  staffPatch: (token: string, businessId: string, employeeId: string, payload: { pin?: string | null; posManager?: boolean; position?: string }) =>
     request<{ staff: StaffMember }>(token, 'PATCH', `/businesses/${businessId}/pos/staff/${employeeId}`, payload),
   staffRemove: (token: string, businessId: string, employeeId: string) =>
     request<{ ok: true }>(token, 'DELETE', `/businesses/${businessId}/pos/staff/${employeeId}`),

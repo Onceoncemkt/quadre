@@ -163,10 +163,14 @@ const paySchema = z.object({
 });
 
 const pin = z.string().regex(/^\d{4}$/, 'El PIN son 4 dígitos');
+// Área de cada persona del equipo. Gerente y Administración autorizan
+// descuentos y cancelaciones con su PIN; las demás no.
+const staffAreas = ['Mesas', 'Cocina', 'Barra', 'Gerente', 'Administración'];
+const managerAreas = ['Gerente', 'Administración'];
 // El PIN es opcional: quien no usa la tablet (cocina, barra) se da de alta sin él.
 const staffCreateSchema = z.object({ name: z.string().trim().min(1), pin: pin.optional(), posManager: z.boolean().optional(), position: z.string().trim().min(1).optional() });
 const staffPatchSchema = z
-  .object({ pin: z.union([pin, z.null()]).optional(), posManager: z.boolean().optional() })
+  .object({ pin: z.union([pin, z.null()]).optional(), posManager: z.boolean().optional(), position: z.enum(staffAreas).optional() })
   .refine((data) => Object.keys(data).length > 0, { message: 'Debes enviar al menos un campo' });
 const staffLoginSchema = z.object({ pin });
 
@@ -1115,7 +1119,9 @@ posRouter.post(
     await requireBusinessAccess(req.userId, businessId, managerRoles);
     const data = staffCreateSchema.parse(req.body);
     if (data.pin && (await pinTaken(businessId, data.pin))) throw new HttpError(409, 'Ese PIN ya lo usa otra persona; elige otro');
-    if (!data.pin && data.posManager) throw new HttpError(400, 'Un gerente necesita PIN');
+    // El área elegida manda sobre el permiso: gerencia y administración autorizan.
+    if (staffAreas.includes(data.position)) data.posManager = managerAreas.includes(data.position);
+    if (!data.pin && data.posManager) throw new HttpError(400, 'Gerencia y administración necesitan PIN para poder autorizar');
     const employee = await prisma.employee.create({
       data: {
         businessId,
@@ -1140,6 +1146,10 @@ posRouter.patch(
     if (!current) throw new HttpError(404, 'Empleado no encontrado');
     const update = {};
     if (data.posManager !== undefined) update.posManager = data.posManager;
+    if (data.position) {
+      update.position = data.position;
+      update.posManager = managerAreas.includes(data.position);
+    }
     if (data.pin === null) update.posPinHash = null;
     if (typeof data.pin === 'string') {
       if (await pinTaken(businessId, data.pin, employeeId)) throw new HttpError(409, 'Ese PIN ya lo usa otra persona; elige otro');
