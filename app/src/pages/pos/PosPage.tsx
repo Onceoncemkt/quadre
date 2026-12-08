@@ -748,6 +748,8 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
   const pickedCents = unpaidItems.reduce((sum, item) => sum + unitCents(item) * ((picked && picked[item.id]) || 0), 0)
 
   const liveItems = order ? order.items.filter((item) => item.status !== 'CANCELADO') : []
+  // Lo cancelado no se borra: quien autoriza lo sigue viendo tachado, para tener control.
+  const cancelledItems = order ? order.items.filter((item) => item.status === 'CANCELADO') : []
   // Con cuentas separadas la lista va agrupada por comensal; lo de compartir, al final.
   const billItems = order?.separate ? [...liveItems].sort((a, b) => (a.seat || 999) - (b.seat || 999)) : liveItems
   const seatItems = (number: number | null) => liveItems.filter((item) => (item.seat || null) === number)
@@ -1541,6 +1543,22 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                     </li>
                   ))}
                 </ul>
+                {canAuthorize && cancelledItems.length > 0 && (
+                  <div className="pos-cancelled">
+                    <h4>Cancelados ({cancelledItems.length})</h4>
+                    <ul>
+                      {cancelledItems.map((item) => (
+                        <li key={item.id}>
+                          <span>
+                            <s><span className="q-mono">{item.quantity}</span> {item.name}</s>
+                            <small>{item.sentAt ? 'Ya estaba en cocina' : 'Antes de enviar'}{item.cancelReason ? `. Motivo: ${item.cancelReason}` : ''}</small>
+                          </span>
+                          <s className="q-mono">{fmt((Number(item.unitPrice) + item.modifiers.reduce((sum, modifier) => sum + Number(modifier.priceDelta), 0)) * item.quantity)}</s>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
 
                 {payRows && picked && (
                   <div className="pos-sheet">

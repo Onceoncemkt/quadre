@@ -945,6 +945,7 @@ model PosOrder {
   closedAt    DateTime?
   cancelledAt DateTime?
   cancelReason String?
+  cancelledByName String? // quién autorizó cancelar la cuenta completa
 
   location    Location  @relation(fields: [locationId], references: [id], onDelete: Cascade)
   shift       Shift?    @relation(fields: [shiftId], references: [id], onDelete: SetNull)

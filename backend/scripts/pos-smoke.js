@@ -738,6 +738,19 @@ async function main() {
     await call('POST', `/pos/orders/${webOrder?.id}/pay`, { payments: [{ method: 'EFECTIVO', amount: 533 }] });
     check('rechazar un pedido web lo quita de la lista', webSecond?.total === '488.00' && webRejected.status === 200 && webEmpty.json.orders?.length === 0, why(webRejected));
 
+    console.log('\nAlertas');
+    const heldToken = staffToken;
+    staffToken = '';
+    const alertDay = await call('GET', `/locations/${location.id}/pos/sales`);
+    staffToken = heldToken;
+    const alertKinds = (alertDay.json.alerts || []).map((alert) => alert.kind);
+    const cancelAlert = (alertDay.json.alerts || []).find((alert) => alert.kind === 'CUENTA_CANCELADA');
+    check(
+      'las alertas del día traen la cuenta cancelada, con quién y por qué, y el pedido web rechazado',
+      alertKinds.includes('CUENTA_CANCELADA') && alertKinds.includes('PEDIDO_WEB_RECHAZADO') && Boolean(cancelAlert?.by) && Boolean(cancelAlert?.reason) && Boolean(cancelAlert?.place),
+      JSON.stringify(alertDay.json.alerts || alertDay.json).slice(0, 400),
+    );
+
     console.log('\nÁreas');
     const areaId = area.json.area?.id;
     const renamed = await call('PATCH', `/pos/areas/${areaId}`, { name: 'Salón principal' });
