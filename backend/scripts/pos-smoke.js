@@ -725,6 +725,39 @@ async function main() {
       why(takeoutPoll),
     );
 
+    console.log('\nClientes');
+    const tokenForCustomers = staffToken;
+    staffToken = '';
+    const custDelivery = await call('POST', `/locations/${location.id}/pos/orders`, { type: 'ENTREGA', customerName: 'Rosa Pérez', customerPhone: '+52 775 123 4567', customerAddress: 'Av. Juárez 12, Centro' });
+    const custNoAddress = await call('POST', `/locations/${location.id}/pos/orders`, { type: 'ENTREGA', customerName: 'Sin dirección', customerPhone: '7750000000' });
+    const custBadPhone = await call('POST', `/locations/${location.id}/pos/orders`, { type: 'PARA_LLEVAR', customerName: 'Tel corto', customerPhone: '12345' });
+    const custByPhone = await call('GET', `/locations/${location.id}/pos/customers?q=1234567`);
+    const custByName = await call('GET', `/locations/${location.id}/pos/customers?q=rosa`);
+    check(
+      'un pedido a domicilio guarda al cliente con su teléfono y dirección, y se le encuentra por teléfono o nombre',
+      custDelivery.status === 201 && custDelivery.json.order?.type === 'ENTREGA' && custDelivery.json.order?.notes?.includes('Av. Juárez 12') && custNoAddress.status === 400 && custBadPhone.status === 400 &&
+        custByPhone.json.customers?.length === 1 && custByPhone.json.customers[0].phone === '7751234567' && custByPhone.json.customers[0].address === 'Av. Juárez 12, Centro' && custByName.json.customers?.[0]?.name === 'Rosa Pérez',
+      why(custDelivery),
+    );
+    await call('POST', `/pos/orders/${custDelivery.json.order?.id}/cancel`, { reason: 'Prueba' });
+    const custAgain = await call('POST', `/locations/${location.id}/pos/orders`, { type: 'PARA_LLEVAR', customerName: 'Rosa P. de López', customerPhone: '7751234567' });
+    await call('POST', `/pos/orders/${custAgain.json.order?.id}/cancel`, { reason: 'Prueba' });
+    const custFullList = await call('GET', `/locations/${location.id}/pos/customers?all=1`);
+    const custOne = custFullList.json.customers?.[0];
+    const custEdited = await call('PATCH', `/pos/customers/${custOne?.id}`, { notes: 'Tocar el timbre' });
+    staffToken = waiterToken;
+    const custWaiterEdits = await call('PATCH', `/pos/customers/${custOne?.id}`, { name: 'Otro' });
+    const custWaiterList = await call('GET', `/locations/${location.id}/pos/customers?all=1`);
+    staffToken = '';
+    const custRemoved = await call('DELETE', `/pos/customers/${custOne?.id}`);
+    staffToken = tokenForCustomers;
+    check(
+      'el mismo teléfono no duplica al cliente; la administración ve la lista, lo edita y lo borra, un mesero no',
+      custFullList.json.total === 1 && custOne?.name === 'Rosa P. de López' && custOne?.address === 'Av. Juárez 12, Centro' && custOne?.orders === 2 && custEdited.json.customer?.notes === 'Tocar el timbre' &&
+        custWaiterEdits.status === 403 && (custWaiterList.json.customers || []).length === 0 && custRemoved.status === 200,
+      why(custFullList),
+    );
+
     console.log('\nPedidos del menú web');
     const webKey = (await call('POST', `/locations/${location.id}/pos/web-key`)).json.key;
     const webBody = {

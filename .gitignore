@@ -28,3 +28,6 @@ pnpm-debug.log*
 Thumbs.db
 .idea/
 .vscode/
+
+# datos privados de clientes para importar (nunca al repositorio)
+backend/privado/
