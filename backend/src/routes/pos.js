@@ -2050,6 +2050,13 @@ function phoneDigits(value) {
   return digits.length >= 10 ? digits.slice(-10) : null;
 }
 
+// Editar y borrar clientes es de la administración: con un PIN puesto no se
+// puede, aunque la tableta tenga abierta la cuenta del dueño.
+async function requireCustomerAdmin(req, businessId) {
+  await requireBusinessAccess(req.userId, businessId, managerRoles);
+  if (await staffFrom(req, businessId)) throw new HttpError(403, 'Esto se hace desde la cuenta de administración, sin PIN');
+}
+
 const presentCustomer = (customer) => ({
   id: customer.id,
   name: customer.name,
@@ -2106,7 +2113,7 @@ posRouter.patch(
   handler(async (req, res) => {
     const current = await prisma.posCustomer.findUnique({ where: { id: req.params.customerId } });
     if (!current) throw new HttpError(404, 'Cliente no encontrado');
-    await requireBusinessAccess(req.userId, current.businessId, managerRoles);
+    await requireCustomerAdmin(req, current.businessId);
     const data = customerSchema.partial().parse(req.body);
     if (data.phone !== undefined && data.phone !== null && data.phone !== '') {
       data.phone = phoneDigits(data.phone);
@@ -2127,7 +2134,7 @@ posRouter.delete(
   handler(async (req, res) => {
     const current = await prisma.posCustomer.findUnique({ where: { id: req.params.customerId } });
     if (!current) throw new HttpError(404, 'Cliente no encontrado');
-    await requireBusinessAccess(req.userId, current.businessId, managerRoles);
+    await requireCustomerAdmin(req, current.businessId);
     await prisma.posCustomer.delete({ where: { id: current.id } });
     res.json({ ok: true });
   }),
