@@ -632,6 +632,18 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
     })
   }
 
+  // Cierra una cuenta de la casa: queda registrada con su consumo y $0 por cobrar.
+  function closeHouseOrder() {
+    if (!token || !order) return
+    run(async () => {
+      await posApi.closeHouse(token, order.id)
+      setOrder(null)
+      setSelectedTableId('')
+      await loadFloor()
+      setNotice('Cuenta de la casa cerrada sin cobro')
+    })
+  }
+
   // Borra una cuenta abierta por error, sin consumo.
   function deleteEmptyOrder() {
     if (!token || !order) return
@@ -1971,7 +1983,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                       <button
                         type="button"
                         className="pos-btn pos-btn-primary"
-                        disabled={busy || !visibleItems.length || pendingToSend > 0}
+                        disabled={busy || !visibleItems.length || pendingToSend > 0 || Boolean(order.employeeDeal?.house)}
                         onClick={startPay}
                       >
                         Cobrar
@@ -2017,9 +2029,14 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                         </form>
                       )
                     )}
+                    {order.employeeDeal?.house && canAuthorize && liveItems.length > 0 && (
+                      <button type="button" className="pos-btn pos-btn-primary pos-btn-block" disabled={busy || pendingToSend > 0} onClick={closeHouseOrder}>
+                        Cerrar sin cobro
+                      </button>
+                    )}
                     {order.employeeDeal && (
                       <p className="pos-hint">
-                        Cuenta de empleado. {Number(order.employeeDeal.thisWeek) > 0 ? `Lo de esta semana va a mitad de precio: se descuentan ${fmt(order.employeeDeal.discount)} si se paga a más tardar el domingo.` : ''}
+                        {order.employeeDeal.house ? `Cuenta de la casa: todo va al 100% de descuento. Lleva ${fmt(order.employeeDeal.discount)} de consumo, que se cierra sin cobro.` : 'Cuenta de empleado.'} {Number(order.employeeDeal.thisWeek) > 0 ? `Lo de esta semana va a mitad de precio: se descuentan ${fmt(order.employeeDeal.discount)} si se paga a más tardar el domingo.` : ''}
                         {Number(order.employeeDeal.fullPrice) > 0 ? ` ${fmt(order.employeeDeal.fullPrice)} son de semanas anteriores y ya se cobran completos.` : ''}
                         {Number(order.employeeDeal.promo || 0) > 0 ? ` ${fmt(order.employeeDeal.promo || 0)} son de promociones, que se pagan completas.` : ''}
                       </p>

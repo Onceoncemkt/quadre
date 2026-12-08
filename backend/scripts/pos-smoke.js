@@ -252,12 +252,16 @@ async function main() {
     const waiter = await call('POST', `/businesses/${business.id}/pos/staff`, { name: 'Mesero de prueba', pin: '1234' });
     const boss = await call('POST', `/businesses/${business.id}/pos/staff`, { name: 'Gerente de prueba', pin: '9999', posManager: true });
     check('dar de alta mesero y gerente con PIN', waiter.status === 201 && boss.status === 201 && waiter.json.staff?.hasPin === true, why(waiter));
-    const cook = await call('POST', `/businesses/${business.id}/pos/staff`, { name: 'Cocinero sin PIN' });
+    const cook = await call('POST', `/businesses/${business.id}/pos/staff`, { name: 'Cocinero sin PIN', position: 'Cocina' });
     const cookList = await call('GET', `/locations/${location.id}/pos/employees`);
+    const bossNoPin = await call('POST', `/businesses/${business.id}/pos/staff`, { name: 'Gerente sin PIN', position: 'Gerente' });
+    const cookToBar = await call('PATCH', `/businesses/${business.id}/pos/staff/${cook.json.staff?.id}`, { position: 'Barra' });
+    const cookToAdmin = await call('PATCH', `/businesses/${business.id}/pos/staff/${cook.json.staff?.id}`, { position: 'Administración' });
     await call('DELETE', `/businesses/${business.id}/pos/staff/${cook.json.staff?.id}`);
     check(
-      'dar de alta a alguien sin PIN, para que tenga su cuenta de empleado',
-      cook.status === 201 && cook.json.staff?.hasPin === false && (cookList.json.employees || []).some((person) => person.name === 'Cocinero sin PIN'),
+      'dar de alta a alguien sin PIN y con su área; gerencia y administración autorizan, y sin PIN no se crean',
+      cook.status === 201 && cook.json.staff?.hasPin === false && cook.json.staff?.position === 'Cocina' && (cookList.json.employees || []).some((person) => person.name === 'Cocinero sin PIN') &&
+        bossNoPin.status === 400 && cookToBar.json.staff?.position === 'Barra' && cookToBar.json.staff?.posManager === false && cookToAdmin.json.staff?.posManager === true,
       why(cook),
     );
     const samePin = await call('POST', `/businesses/${business.id}/pos/staff`, { name: 'Otro', pin: '1234' });
@@ -820,6 +824,33 @@ async function main() {
         (lateAlerts.json.alerts || []).some((alert) => alert.kind === 'EMPLEADO_VENCIDO' && alert.place === 'Empleado: Mesero de prueba') &&
         turnWithTab.json.summary?.openOrders === otherOpen && latePaid.status === 200 && Number(latePaid.json.order?.discount) === 0,
       why(latePaid),
+    );
+    staffToken = '';
+    const owner = await call('POST', `/businesses/${business.id}/pos/staff`, { name: 'Señora de la casa', position: 'Administración', pin: '7777' });
+    staffToken = bossToken;
+    const bossGivesHouse = await call('PATCH', `/businesses/${business.id}/pos/staff/${owner.json.staff?.id}`, { houseAccount: true });
+    staffToken = '';
+    const houseTab = await call('POST', tabUrl, { type: 'EMPLEADO', employeeId: owner.json.staff?.id });
+    const houseTabId = houseTab.json.order?.id;
+    await call('POST', `/pos/orders/${houseTabId}/items`, { items: [{ productId: alitas.json.product?.id, quantity: 1 }, { productId: tabPromo.json.product?.id, quantity: 1 }] });
+    await call('POST', `/pos/orders/${houseTabId}/send`);
+    const houseBefore = await call('GET', `/pos/orders/${houseTabId}`);
+    const adminGivesHouse = await call('PATCH', `/businesses/${business.id}/pos/staff/${owner.json.staff?.id}`, { houseAccount: true });
+    const houseNow = await call('GET', `/pos/orders/${houseTabId}`);
+    const housePay = await call('POST', `/pos/orders/${houseTabId}/pay`, { payments: [{ method: 'EFECTIVO', amount: 1 }] });
+    staffToken = waiterToken;
+    const waiterClosesHouse = await call('POST', `/pos/orders/${houseTabId}/close-house`);
+    staffToken = '';
+    const houseClosed = await call('POST', `/pos/orders/${houseTabId}/close-house`);
+    const houseAlerts = await call('GET', `/locations/${location.id}/pos/sales`);
+    await call('DELETE', `/businesses/${business.id}/pos/staff/${owner.json.staff?.id}`);
+    await agent('/pos/agent/poll', {}, agentKey).then((poll) => Promise.all((poll.json.jobs || []).map((job) => agent(`/pos/agent/jobs/${job.id}`, { ok: true }, agentKey))));
+    check(
+      'una cuenta de la casa va al 100% siempre, promos incluidas; solo la administración la activa y se cierra sin cobro',
+      bossGivesHouse.status === 403 && Number(houseBefore.json.order?.total) > 0 && adminGivesHouse.json.staff?.houseAccount === true && Number(houseNow.json.order?.total) === 0 &&
+        houseNow.json.order?.employeeDeal?.house === true && housePay.status === 409 && waiterClosesHouse.status === 403 && houseClosed.json.order?.status === 'PAGADA' &&
+        Number(houseClosed.json.order?.discount) === Number(houseClosed.json.order?.subtotal) && Number(houseClosed.json.order?.subtotal) > 0 && Number(houseClosed.json.order?.total) === 0 && (houseAlerts.json.alerts || []).some((alert) => alert.kind === 'CUENTA_DE_LA_CASA'),
+      JSON.stringify({ boss: bossGivesHouse.status, before: houseBefore.json.order?.total, admin: adminGivesHouse.json.staff?.houseAccount, now: houseNow.json.order?.total, deal: houseNow.json.order?.employeeDeal, pay: housePay.status, waiter: waiterClosesHouse.status, closed: [houseClosed.json.order?.status, houseClosed.json.order?.discount, houseClosed.json.order?.subtotal, houseClosed.json.order?.total], alerts: (houseAlerts.json.alerts || []).map((alert) => alert.kind) }),
     );
     const emptyTable = await call('POST', tabUrl, { tableId: tableId0 });
     staffToken = waiterToken;

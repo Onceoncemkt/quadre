@@ -93,7 +93,7 @@ export type Order = {
   tableId: string | null
   type?: string
   // Cuenta de empleado: descuento de la semana que pone el sistema.
-  employeeDeal?: { discount: string; thisWeek: string; fullPrice: string; promo?: string; until: string }
+  employeeDeal?: { discount: string; thisWeek: string; fullPrice: string; promo?: string; house?: boolean; until: string }
   status: OrderStatus
   guests: number
   separate?: boolean
@@ -182,7 +182,7 @@ export type TurnSummary = {
 export type TurnState = { turn: TurnInfo | null; summary: TurnSummary | null; last: TurnRecord | null }
 
 export type DayAlert = {
-  kind: 'CUENTA_CANCELADA' | 'TODO_CANCELADO' | 'PRODUCTO_CANCELADO' | 'DESCUENTO' | 'PEDIDO_WEB_RECHAZADO' | 'FALTANTE_CAJA' | 'SOBRANTE_CAJA' | 'EMPLEADO_VENCIDO'
+  kind: 'CUENTA_CANCELADA' | 'TODO_CANCELADO' | 'PRODUCTO_CANCELADO' | 'DESCUENTO' | 'PEDIDO_WEB_RECHAZADO' | 'FALTANTE_CAJA' | 'SOBRANTE_CAJA' | 'EMPLEADO_VENCIDO' | 'CUENTA_DE_LA_CASA'
   orderId: string | null
   folio: number | null
   place: string
@@ -241,7 +241,7 @@ export type ClosingDraft = {
   cashExpenses: number
 }
 
-export type StaffMember = { id: string; name: string; position: string; hasPin: boolean; posManager: boolean; active: boolean }
+export type StaffMember = { id: string; name: string; position: string; hasPin: boolean; posManager: boolean; houseAccount?: boolean; active: boolean }
 
 export type MySales = {
   name: string
@@ -332,9 +332,9 @@ export const posApi = {
   staffLogin: (token: string, locationId: string, pin: string) =>
     request<{ token: string; staff: { id: string; name: string; manager: boolean } }>(token, 'POST', `/locations/${locationId}/pos/staff/login`, { pin }),
   staffList: (token: string, businessId: string) => request<{ staff: StaffMember[] }>(token, 'GET', `/businesses/${businessId}/pos/staff`),
-  staffCreate: (token: string, businessId: string, payload: { name: string; pin?: string; posManager: boolean }) =>
+  staffCreate: (token: string, businessId: string, payload: { name: string; pin?: string; position: string }) =>
     request<{ staff: StaffMember }>(token, 'POST', `/businesses/${businessId}/pos/staff`, payload),
-  staffPatch: (token: string, businessId: string, employeeId: string, payload: { pin?: string | null; posManager?: boolean }) =>
+  staffPatch: (token: string, businessId: string, employeeId: string, payload: { pin?: string | null; posManager?: boolean; position?: string; houseAccount?: boolean }) =>
     request<{ staff: StaffMember }>(token, 'PATCH', `/businesses/${businessId}/pos/staff/${employeeId}`, payload),
   staffRemove: (token: string, businessId: string, employeeId: string) =>
     request<{ ok: true }>(token, 'DELETE', `/businesses/${businessId}/pos/staff/${employeeId}`),
@@ -488,6 +488,7 @@ export const posApi = {
   ) =>
     request<{ order: Order }>(token, 'POST', `/locations/${locationId}/pos/orders`, payload),
   employees: (token: string, locationId: string) => request<{ employees: Array<{ id: string; name: string }> }>(token, 'GET', `/locations/${locationId}/pos/employees`),
+  closeHouse: (token: string, orderId: string) => request<{ order: Order }>(token, 'POST', `/pos/orders/${orderId}/close-house`),
   deleteOrder: (token: string, orderId: string) => request<{ ok: true }>(token, 'DELETE', `/pos/orders/${orderId}`),
   order: (token: string, orderId: string) => request<{ order: Order }>(token, 'GET', `/pos/orders/${orderId}`),
   addItems: (
