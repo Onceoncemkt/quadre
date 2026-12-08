@@ -541,11 +541,12 @@ export function ConfigPage({ section = 'config' }: { section?: 'menu' | 'cliente
               />
             ))}
           </ul>
+          <p className="pos-hint">Con PIN puede usar el punto de venta. Sin PIN (cocina, barra) solo queda en el equipo para tener su cuenta de empleado.</p>
           <div className="pos-inline-form">
             <input aria-label="Nombre de la persona nueva" placeholder="Nombre" value={newMember.name} onChange={(event) => setNewMember((previous) => ({ ...previous, name: event.target.value }))} />
             <input
               aria-label="PIN de la persona nueva"
-              placeholder="PIN de 4 dígitos"
+              placeholder="PIN de 4 dígitos (opcional)"
               inputMode="numeric"
               maxLength={4}
               value={newMember.pin}
@@ -562,9 +563,9 @@ export function ConfigPage({ section = 'config' }: { section?: 'menu' | 'cliente
             <button
               type="button"
               className="pos-btn pos-btn-primary"
-              disabled={busy || !newMember.name.trim() || newMember.pin.length !== 4}
+              disabled={busy || !newMember.name.trim() || (newMember.pin.length !== 4 && (newMember.pin.length > 0 || newMember.posManager))}
               onClick={() => save(async () => {
-                await posApi.staffCreate(token, businessId, { name: newMember.name.trim(), pin: newMember.pin, posManager: newMember.posManager })
+                await posApi.staffCreate(token, businessId, { name: newMember.name.trim(), ...(newMember.pin ? { pin: newMember.pin } : {}), posManager: newMember.posManager })
                 setNewMember({ name: '', pin: '', posManager: false })
               }, 'Persona agregada')}
             >

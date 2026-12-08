@@ -163,7 +163,8 @@ const paySchema = z.object({
 });
 
 const pin = z.string().regex(/^\d{4}$/, 'El PIN son 4 dígitos');
-const staffCreateSchema = z.object({ name: z.string().trim().min(1), pin, posManager: z.boolean().optional(), position: z.string().trim().min(1).optional() });
+// El PIN es opcional: quien no usa la tablet (cocina, barra) se da de alta sin él.
+const staffCreateSchema = z.object({ name: z.string().trim().min(1), pin: pin.optional(), posManager: z.boolean().optional(), position: z.string().trim().min(1).optional() });
 const staffPatchSchema = z
   .object({ pin: z.union([pin, z.null()]).optional(), posManager: z.boolean().optional() })
   .refine((data) => Object.keys(data).length > 0, { message: 'Debes enviar al menos un campo' });
@@ -1113,14 +1114,15 @@ posRouter.post(
     const { businessId } = req.params;
     await requireBusinessAccess(req.userId, businessId, managerRoles);
     const data = staffCreateSchema.parse(req.body);
-    if (await pinTaken(businessId, data.pin)) throw new HttpError(409, 'Ese PIN ya lo usa otra persona; elige otro');
+    if (data.pin && (await pinTaken(businessId, data.pin))) throw new HttpError(409, 'Ese PIN ya lo usa otra persona; elige otro');
+    if (!data.pin && data.posManager) throw new HttpError(400, 'Un gerente necesita PIN');
     const employee = await prisma.employee.create({
       data: {
         businessId,
         name: data.name,
-        position: data.position || 'Mesero',
+        position: data.position || (data.pin ? 'Mesero' : 'Equipo'),
         posManager: Boolean(data.posManager),
-        posPinHash: await bcrypt.hash(data.pin, 8),
+        posPinHash: data.pin ? await bcrypt.hash(data.pin, 8) : null,
       },
     });
     res.status(201).json({ ok: true, staff: presentStaff(employee) });

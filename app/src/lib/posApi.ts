@@ -332,7 +332,7 @@ export const posApi = {
   staffLogin: (token: string, locationId: string, pin: string) =>
     request<{ token: string; staff: { id: string; name: string; manager: boolean } }>(token, 'POST', `/locations/${locationId}/pos/staff/login`, { pin }),
   staffList: (token: string, businessId: string) => request<{ staff: StaffMember[] }>(token, 'GET', `/businesses/${businessId}/pos/staff`),
-  staffCreate: (token: string, businessId: string, payload: { name: string; pin: string; posManager: boolean }) =>
+  staffCreate: (token: string, businessId: string, payload: { name: string; pin?: string; posManager: boolean }) =>
     request<{ staff: StaffMember }>(token, 'POST', `/businesses/${businessId}/pos/staff`, payload),
   staffPatch: (token: string, businessId: string, employeeId: string, payload: { pin?: string | null; posManager?: boolean }) =>
     request<{ staff: StaffMember }>(token, 'PATCH', `/businesses/${businessId}/pos/staff/${employeeId}`, payload),
@@ -501,6 +501,8 @@ export const posApi = {
     request<{ order: Order }>(token, 'POST', `/pos/orders/${orderId}/request-bill`),
   noteItem: (token: string, itemId: string, notes: string) =>
     request<{ item: OrderItem }>(token, 'PATCH', `/pos/order-items/${itemId}`, { notes }),
+  cancelOrder: (token: string, orderId: string, reason: string) =>
+    request<{ order: Order }>(token, 'POST', `/pos/orders/${orderId}/cancel`, { reason }),
   cancelItem: (token: string, itemId: string, reason: string) =>
     request<{ item: OrderItem }>(token, 'POST', `/pos/order-items/${itemId}/cancel`, { reason }),
   moveOrder: (token: string, orderId: string, tableId: string) =>
