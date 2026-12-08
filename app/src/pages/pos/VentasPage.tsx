@@ -5,6 +5,7 @@ import type { ClosingDraft, DayAlert, Order, OrderStatus, PayMethod, SalesDay } 
 import { getPosStaff } from '../../lib/posStaff'
 import { useAuth } from '../../state/auth'
 import { ProductStats } from './ProductStats'
+import { PosNav } from './PosNav'
 import './pos.css'
 
 const managerRoles = ['OWNER', 'ADMIN', 'MANAGER']
@@ -201,13 +202,7 @@ export function VentasPage() {
           <Link to="/app" className="pos-back">Quadre</Link>
           <span className="pos-place">{location.name}</span>
         </div>
-        <nav className="pos-nav" aria-label="Secciones del punto de venta">
-          <Link to="/pos" className="pos-nav-item">Sala</Link>
-          <Link to="/pos/monitor" className="pos-nav-item">Cocina</Link>
-          <span className="pos-nav-item is-current" aria-current="page">Ventas</span>
-          <Link to="/pos/gastos" className="pos-nav-item">Gastos</Link>
-          <Link to="/pos/config" className="pos-nav-item">Configuración</Link>
-        </nav>
+        <PosNav current="ventas" />
         <div className="pos-top-actions">
           {locations.length > 1 && (
             <label className="pos-field">

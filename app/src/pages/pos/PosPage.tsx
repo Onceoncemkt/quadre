@@ -929,15 +929,16 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
         <nav className="pos-nav" aria-label="Secciones del punto de venta">
           <span className="pos-nav-item is-current" aria-current="page">Sala</span>
           <Link to="/pos/monitor" className="pos-nav-item" onClick={(event) => { event.preventDefault(); tryLeave('/pos/monitor') }}>Cocina</Link>
-          {canManage && (
-            <>
-              <Link to="/pos/ventas" className="pos-nav-item" onClick={(event) => { event.preventDefault(); tryLeave('/pos/ventas') }}>Ventas</Link>
-              <Link to="/pos/gastos" className="pos-nav-item" onClick={(event) => { event.preventDefault(); tryLeave('/pos/gastos') }}>Gastos</Link>
-            </>
-          )}
-          {canManage && (
-            <Link to="/pos/config" className="pos-nav-item" onClick={(event) => { event.preventDefault(); tryLeave('/pos/config') }}>Configuración</Link>
-          )}
+          {canManage &&
+            [
+              ['/pos/ventas', 'Ventas'],
+              ['/pos/gastos', 'Gastos'],
+              ['/pos/menu', 'Menú'],
+              ['/pos/clientes', 'Clientes'],
+              ['/pos/config', 'Configuración'],
+            ].map(([to, label]) => (
+              <Link key={to} to={to} className="pos-nav-item" onClick={(event) => { event.preventDefault(); tryLeave(to) }}>{label}</Link>
+            ))}
         </nav>
         <div className="pos-top-actions">
           {canAuthorize && (
@@ -1370,7 +1371,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
               />
             </div>
             {soldOutMode && <p className="pos-alert" role="status">Toca un producto para marcarlo agotado por hoy, o para regresarlo. Mañana vuelven solos.</p>}
-            {!categories.length && <p className="pos-empty">Aún no hay menú cargado. Agrégalo en Configuración.</p>}
+            {!categories.length && <p className="pos-empty">Aún no hay menú cargado. Agrégalo en la sección Menú.</p>}
             <div className="pos-menu-body">
               {!query && (
                 <nav className="pos-cats" aria-label="Categorías">

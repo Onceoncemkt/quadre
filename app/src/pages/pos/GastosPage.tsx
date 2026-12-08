@@ -5,6 +5,7 @@ import { posApi } from '../../lib/posApi'
 import type { ExpenseHistory } from '../../lib/posApi'
 import { getPosStaff } from '../../lib/posStaff'
 import { CashExpenses } from './CashExpenses'
+import { PosNav } from './PosNav'
 import './pos.css'
 
 const money = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' })
@@ -93,13 +94,7 @@ export function GastosPage() {
           <Link to="/app" className="pos-back">Quadre</Link>
           <span className="pos-place">{location.name}</span>
         </div>
-        <nav className="pos-nav" aria-label="Secciones del punto de venta">
-          <Link to="/pos" className="pos-nav-item">Sala</Link>
-          <Link to="/pos/monitor" className="pos-nav-item">Cocina</Link>
-          <Link to="/pos/ventas" className="pos-nav-item">Ventas</Link>
-          <span className="pos-nav-item is-current" aria-current="page">Gastos</span>
-          <Link to="/pos/config" className="pos-nav-item">Configuración</Link>
-        </nav>
+        <PosNav current="gastos" />
         <div className="pos-top-actions">
           {locations.length > 1 && (
             <label className="pos-field">
