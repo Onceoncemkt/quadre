@@ -37,9 +37,9 @@ const SALSA = group('Salsa', 1, 1, salsas);
 const BOTANA = group('Con botana', 0, 1, [['Takis', 8], ['Doritos', 8], ['Cheetos', 8]]);
 const VERDURAS = group('Verduras', 0, 3, [['Sin cebolla', 0], ['Sin lechuga', 0], ['Sin jitomate', 0]]);
 const PAPAS = group('Papas', 0, 1, [['Cambiar a papas gajo', 15]]);
-const EXTRAS_BURGER = group('Extras', 0, 7, [
+const EXTRAS_BURGER = group('Extras', 0, 8, [
   ['Queso 15 g', 15], ['Carne de res 50 g', 35], ['Arrachera 50 g', 50], ['Piña 1 rebanada', 15],
-  ['Mermelada de tocino 10 g', 15], ['Aderezo 10 g', 12], ['Papas a la francesa 50 g', 25],
+  ['Mermelada de tocino 10 g', 15], ['Aderezo 10 g', 12], ['Papas a la francesa 50 g', 25], ['Boneless', 40],
 ]);
 const QUESO_EXTRA = group('Agrega queso', 0, 1, [['Queso', 15]]);
 const AGREGA_ARRACHERA = group('Agrega arrachera', 0, 1, [['Arrachera', 50]]);
@@ -386,6 +386,14 @@ async function main() {
     const existing = await prisma.menuCategory.count({ where: { businessId: business.id } });
     if (existing && !replace) {
       throw new Error(`"${business.name}" ya tiene menú. Para borrarlo y cargar este, agrega --reemplazar al comando.`);
+    }
+    // Recargar borra los productos y, con ellos, sus recetas. Si ya hay recetas, se pide confirmarlo.
+    const recipeLines = await prisma.recipeLine.count({ where: { product: { businessId: business.id } } });
+    if (replace && recipeLines > 0 && !args.includes('--borrar-recetas')) {
+      throw new Error(
+        `"${business.name}" ya tiene recetas cargadas y recargar el menú las borraría. Cambia el menú desde Configuración; ` +
+          'si de verdad quieres recargarlo, agrega --borrar-recetas y después vuelve a correr pos-recetas-donde-siempre.js.',
+      );
     }
     // Todo o nada: si algo falla a medias, el menú queda como estaba.
     await prisma.$transaction(

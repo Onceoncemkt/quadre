@@ -226,6 +226,7 @@ model ShiftClosing {
   cashBreakdown Json?
   difference    Decimal  @db.Decimal(12, 2) // sobrante(+) / faltante(-)
   cashWithdrawn Decimal  @default(0) @db.Decimal(12, 2) // retiros a bóveda/depósito
+  cashExpenses  Decimal  @default(0) @db.Decimal(12, 2) // gastos pagados con efectivo de la caja, ya restados del esperado
   ticketCount   Int?
   notes         String?
   evidenceUrls  String[] // fotos de tickets, corte del POS, vouchers
@@ -308,6 +309,10 @@ model Expense {
   purchaseId    String?  @unique
   payrollEntryId String? @unique
   payrollPeriodId String? // gasto de Sueldos generado al cerrar un periodo de nómina (para reabrir)
+  // Gasto de caja capturado en el punto de venta: quién lo registró con su PIN
+  // y en qué corte de caja ya se descontó (vacío = aún no entra a ningún corte).
+  posStaffId    String?
+  shiftId       String?
   createdById   String?
   createdAt     DateTime @default(now())
 
@@ -317,6 +322,7 @@ model Expense {
   moneyAccount  MoneyAccount? @relation(fields: [moneyAccountId], references: [id], onDelete: SetNull)
 
   @@index([payrollPeriodId])
+  @@index([locationId, date, paidFromCash])
 }
 
 enum ExpenseSource {
@@ -428,6 +434,7 @@ model Item {
   defaultCounterparty Counterparty? @relation("ItemDefaultSupplier", fields: [defaultCounterpartyId], references: [id], onDelete: SetNull)
   lines      RequisitionLine[]
   priceHistory ItemPriceHistory[]
+  recipeLines RecipeLine[]
 
   @@unique([businessId, name])
 }
@@ -822,9 +829,26 @@ model MenuProduct {
   category   MenuCategory @relation(fields: [categoryId], references: [id])
   modifierGroups MenuProductModifierGroup[]
   orderItems PosOrderItem[]
+  recipe     RecipeLine[]
 
   @@unique([businessId, name])
   @@index([categoryId])
+}
+
+// Receta de un producto del menú: cuánto lleva de cada insumo. Con optionId
+// es la receta completa de una variante (por ejemplo la pizza en tamaño
+// grande) y sustituye a la receta base cuando se elige esa opción.
+model RecipeLine {
+  id        String  @id @default(cuid())
+  productId String
+  optionId  String?
+  itemId    String
+  quantity  Decimal @db.Decimal(12, 4)
+
+  product   MenuProduct @relation(fields: [productId], references: [id], onDelete: Cascade)
+  item      Item        @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@index([productId])
 }
 
 model ModifierGroup {

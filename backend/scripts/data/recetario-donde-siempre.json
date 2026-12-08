@@ -1,0 +1,1275 @@
+{
+ "fuente": "Recetario Donde Siempre, g·OS, 3 de agosto de 2026",
+ "insumos": [
+  {
+   "name": "Aceite",
+   "unit": "LT",
+   "cost": 34.0,
+   "subreceta": false
+  },
+  {
+   "name": "Aceitunas Verdes",
+   "unit": "KG",
+   "cost": 89.0,
+   "subreceta": false
+  },
+  {
+   "name": "Aguacate",
+   "unit": "PZA",
+   "cost": 15.0,
+   "subreceta": false
+  },
+  {
+   "name": "Alas",
+   "unit": "KG",
+   "cost": 64.73,
+   "subreceta": false
+  },
+  {
+   "name": "Albahaca",
+   "unit": "KG",
+   "cost": 811.67,
+   "subreceta": false
+  },
+  {
+   "name": "Arrachera",
+   "unit": "KG",
+   "cost": 175.0,
+   "subreceta": false
+  },
+  {
+   "name": "Bollo Hamburguesa",
+   "unit": "PZA",
+   "cost": 9.0,
+   "subreceta": false
+  },
+  {
+   "name": "Boneless",
+   "unit": "KG",
+   "cost": 117.96,
+   "subreceta": false
+  },
+  {
+   "name": "Camarón",
+   "unit": "KG",
+   "cost": 316.0,
+   "subreceta": false
+  },
+  {
+   "name": "Carne Hamburguesa",
+   "unit": "PZA",
+   "cost": 21.99,
+   "subreceta": true
+  },
+  {
+   "name": "Carne Molida",
+   "unit": "KG",
+   "cost": 140.0,
+   "subreceta": false
+  },
+  {
+   "name": "Carne al Pastor",
+   "unit": "KG",
+   "cost": 110.0,
+   "subreceta": false
+  },
+  {
+   "name": "Cebolla Blanca",
+   "unit": "KG",
+   "cost": 15.0,
+   "subreceta": false
+  },
+  {
+   "name": "Chorizo",
+   "unit": "KG",
+   "cost": 160.0,
+   "subreceta": false
+  },
+  {
+   "name": "Frijoles Isadora",
+   "unit": "KG",
+   "cost": 31.0,
+   "subreceta": false
+  },
+  {
+   "name": "Jamón",
+   "unit": "KG",
+   "cost": 172.0,
+   "subreceta": false
+  },
+  {
+   "name": "Jamón Serrano",
+   "unit": "KG",
+   "cost": 1050.0,
+   "subreceta": false
+  },
+  {
+   "name": "Jitomate",
+   "unit": "KG",
+   "cost": 18.0,
+   "subreceta": false
+  },
+  {
+   "name": "Lechuga Hidropónica",
+   "unit": "PZA",
+   "cost": 17.0,
+   "subreceta": false
+  },
+  {
+   "name": "Manzana",
+   "unit": "PZA",
+   "cost": 5.0,
+   "subreceta": false
+  },
+  {
+   "name": "Masa Pizza Chica",
+   "unit": "PZA",
+   "cost": 7.19,
+   "subreceta": true
+  },
+  {
+   "name": "Masa Pizza Grande",
+   "unit": "PZA",
+   "cost": 14.06,
+   "subreceta": true
+  },
+  {
+   "name": "Mermelada de Tocino",
+   "unit": "KG",
+   "cost": 319.5,
+   "subreceta": true
+  },
+  {
+   "name": "Morrón",
+   "unit": "PZA",
+   "cost": 6.5,
+   "subreceta": false
+  },
+  {
+   "name": "Nuez",
+   "unit": "KG",
+   "cost": 260.0,
+   "subreceta": false
+  },
+  {
+   "name": "Papas a la Francesa",
+   "unit": "KG",
+   "cost": 46.3,
+   "subreceta": false
+  },
+  {
+   "name": "Papel DS",
+   "unit": "PZA",
+   "cost": 0.58,
+   "subreceta": false
+  },
+  {
+   "name": "Pechuga de pollo",
+   "unit": "KG",
+   "cost": 100.0,
+   "subreceta": false
+  },
+  {
+   "name": "Pepperoni",
+   "unit": "KG",
+   "cost": 132.76,
+   "subreceta": false
+  },
+  {
+   "name": "Piña en almibar",
+   "unit": "KG",
+   "cost": 70.92,
+   "subreceta": false
+  },
+  {
+   "name": "Puré de tomate",
+   "unit": "KG",
+   "cost": 26.6,
+   "subreceta": false
+  },
+  {
+   "name": "Queso Manchego Reb",
+   "unit": "KG",
+   "cost": 205.0,
+   "subreceta": false
+  },
+  {
+   "name": "Queso Pizzero",
+   "unit": "KG",
+   "cost": 179.86,
+   "subreceta": false
+  },
+  {
+   "name": "Salsa BBQ",
+   "unit": "KG",
+   "cost": 60.16,
+   "subreceta": false
+  },
+  {
+   "name": "Salsa Fuego",
+   "unit": "LT",
+   "cost": 76.0,
+   "subreceta": true
+  },
+  {
+   "name": "Salsa Mango",
+   "unit": "LT",
+   "cost": 88.67,
+   "subreceta": true
+  },
+  {
+   "name": "Salsa Verde",
+   "unit": "LT",
+   "cost": 16.94,
+   "subreceta": true
+  },
+  {
+   "name": "Takis Fuego",
+   "unit": "KG",
+   "cost": 182.88,
+   "subreceta": false
+  },
+  {
+   "name": "Telera",
+   "unit": "PZA",
+   "cost": 1.75,
+   "subreceta": false
+  },
+  {
+   "name": "Tocino",
+   "unit": "KG",
+   "cost": 277.33,
+   "subreceta": false
+  },
+  {
+   "name": "Tortilla",
+   "unit": "KG",
+   "cost": 20.0,
+   "subreceta": false
+  },
+  {
+   "name": "Tortillas de Harina",
+   "unit": "PZA",
+   "cost": 1.8,
+   "subreceta": false
+  }
+ ],
+ "recetas": [
+  {
+   "recetario": "Alitas Mango",
+   "producto": "Alitas 8 pz",
+   "variante": null,
+   "costoRecetario": 36.01,
+   "ingredientes": [
+    {
+     "insumo": "Alas",
+     "cantidad": 0.3
+    },
+    {
+     "insumo": "Salsa Mango",
+     "cantidad": 0.15
+    },
+    {
+     "insumo": "Papel DS",
+     "cantidad": 1.0
+    },
+    {
+     "insumo": "Aceite",
+     "cantidad": 0.08
+    }
+   ]
+  },
+  {
+   "recetario": "Arrachera 300g",
+   "producto": "Arrachera 300 g",
+   "variante": null,
+   "costoRecetario": 66.95,
+   "ingredientes": [
+    {
+     "insumo": "Arrachera",
+     "cantidad": 0.3
+    },
+    {
+     "insumo": "Tortilla",
+     "cantidad": 0.075
+    },
+    {
+     "insumo": "Papas a la Francesa",
+     "cantidad": 0.1
+    },
+    {
+     "insumo": "Piña en almibar",
+     "cantidad": 0.075
+    },
+    {
+     "insumo": "Cebolla Blanca",
+     "cantidad": 0.2
+    }
+   ]
+  },
+  {
+   "recetario": "Baconburger",
+   "producto": "Baconburger",
+   "variante": null,
+   "costoRecetario": 48.39,
+   "ingredientes": [
+    {
+     "insumo": "Aceite",
+     "cantidad": 0.015
+    },
+    {
+     "insumo": "Carne Hamburguesa",
+     "cantidad": 1.0
+    },
+    {
+     "insumo": "Tocino",
+     "cantidad": 0.015
+    },
+    {
+     "insumo": "Cebolla Blanca",
+     "cantidad": 0.1
+    },
+    {
+     "insumo": "Bollo Hamburguesa",
+     "cantidad": 1.0
+    },
+    {
+     "insumo": "Queso Manchego Reb",
+     "cantidad": 0.03
+    },
+    {
+     "insumo": "Papas a la Francesa",
+     "cantidad": 0.1
+    },
+    {
+     "insumo": "Lechuga Hidropónica",
+     "cantidad": 0.01
+    },
+    {
+     "insumo": "Jitomate",
+     "cantidad": 0.015
+    }
+   ]
+  },
+  {
+   "recetario": "Boneless",
+   "producto": "Boneless 250 g",
+   "variante": null,
+   "costoRecetario": 45.09,
+   "ingredientes": [
+    {
+     "insumo": "Boneless",
+     "cantidad": 0.25
+    },
+    {
+     "insumo": "Salsa BBQ",
+     "cantidad": 0.25
+    },
+    {
+     "insumo": "Papel DS",
+     "cantidad": 1.0
+    }
+   ]
+  },
+  {
+   "recetario": "Burger Hawaiana",
+   "producto": "Burger Hawaiana",
+   "variante": null,
+   "costoRecetario": 52.63,
+   "ingredientes": [
+    {
+     "insumo": "Carne Hamburguesa",
+     "cantidad": 1.0
+    },
+    {
+     "insumo": "Queso Manchego Reb",
+     "cantidad": 0.03
+    },
+    {
+     "insumo": "Bollo Hamburguesa",
+     "cantidad": 1.0
+    },
+    {
+     "insumo": "Piña en almibar",
+     "cantidad": 0.07
+    },
+    {
+     "insumo": "Jitomate",
+     "cantidad": 0.015
+    },
+    {
+     "insumo": "Lechuga Hidropónica",
+     "cantidad": 0.01
+    },
+    {
+     "insumo": "Cebolla Blanca",
+     "cantidad": 0.1
+    },
+    {
+     "insumo": "Papas a la Francesa",
+     "cantidad": 0.1
+    },
+    {
+     "insumo": "Aceite",
+     "cantidad": 0.015
+    },
+    {
+     "insumo": "Jamón",
+     "cantidad": 0.02
+    }
+   ]
+  },
+  {
+   "recetario": "Burger La de Siempre",
+   "producto": "Burger La de Siempre",
+   "variante": null,
+   "costoRecetario": 55.93,
+   "ingredientes": [
+    {
+     "insumo": "Arrachera",
+     "cantidad": 0.15
+    },
+    {
+     "insumo": "Mermelada de Tocino",
+     "cantidad": 0.02
+    },
+    {
+     "insumo": "Bollo Hamburguesa",
+     "cantidad": 1.0
+    },
+    {
+     "insumo": "Queso Manchego Reb",
+     "cantidad": 0.03
+    },
+    {
+     "insumo": "Cebolla Blanca",
+     "cantidad": 0.2
+    },
+    {
+     "insumo": "Papas a la Francesa",
+     "cantidad": 0.1
+    },
+    {
+     "insumo": "Aceite",
+     "cantidad": 0.015
+    }
+   ]
+  },
+  {
+   "recetario": "Crazyburger",
+   "producto": "Crazyburger",
+   "variante": null,
+   "costoRecetario": 50.96,
+   "ingredientes": [
+    {
+     "insumo": "Carne Hamburguesa",
+     "cantidad": 1.0
+    },
+    {
+     "insumo": "Boneless",
+     "cantidad": 0.05
+    },
+    {
+     "insumo": "Aceite",
+     "cantidad": 0.03
+    },
+    {
+     "insumo": "Papas a la Francesa",
+     "cantidad": 0.1
+    },
+    {
+     "insumo": "Queso Manchego Reb",
+     "cantidad": 0.03
+    },
+    {
+     "insumo": "Bollo Hamburguesa",
+     "cantidad": 1.0
+    },
+    {
+     "insumo": "Salsa Fuego",
+     "cantidad": 0.03
+    }
+   ]
+  },
+  {
+   "recetario": "Guacaburger",
+   "producto": "Guacaburger",
+   "variante": null,
+   "costoRecetario": 47.97,
+   "ingredientes": [
+    {
+     "insumo": "Carne Hamburguesa",
+     "cantidad": 1.0
+    },
+    {
+     "insumo": "Queso Manchego Reb",
+     "cantidad": 0.03
+    },
+    {
+     "insumo": "Aguacate",
+     "cantidad": 0.25
+    },
+    {
+     "insumo": "Bollo Hamburguesa",
+     "cantidad": 1.0
+    },
+    {
+     "insumo": "Cebolla Blanca",
+     "cantidad": 0.1
+    },
+    {
+     "insumo": "Jitomate",
+     "cantidad": 0.015
+    },
+    {
+     "insumo": "Lechuga Hidropónica",
+     "cantidad": 0.01
+    },
+    {
+     "insumo": "Papas a la Francesa",
+     "cantidad": 0.1
+    },
+    {
+     "insumo": "Aceite",
+     "cantidad": 0.015
+    }
+   ]
+  },
+  {
+   "recetario": "Guajolote Arrachera",
+   "producto": "Guajolote",
+   "variante": "Arrachera",
+   "costoRecetario": 22.88,
+   "ingredientes": [
+    {
+     "insumo": "Telera",
+     "cantidad": 2.0
+    },
+    {
+     "insumo": "Arrachera",
+     "cantidad": 0.05
+    },
+    {
+     "insumo": "Queso Pizzero",
+     "cantidad": 0.05
+    },
+    {
+     "insumo": "Tortillas de Harina",
+     "cantidad": 0.05
+    },
+    {
+     "insumo": "Frijoles Isadora",
+     "cantidad": 0.05
+    }
+   ]
+  },
+  {
+   "recetario": "Guajolote Pastor/Queso/Pollo/Chorizo",
+   "producto": "Guajolote",
+   "variante": null,
+   "costoRecetario": 20.55,
+   "ingredientes": [
+    {
+     "insumo": "Telera",
+     "cantidad": 2.0
+    },
+    {
+     "insumo": "Frijoles Isadora",
+     "cantidad": 0.05
+    },
+    {
+     "insumo": "Queso Pizzero",
+     "cantidad": 0.05
+    },
+    {
+     "insumo": "Carne al Pastor",
+     "cantidad": 0.05
+    },
+    {
+     "insumo": "Tortilla",
+     "cantidad": 0.05
+    }
+   ]
+  },
+  {
+   "recetario": "Pizza Chilaquiles Chica",
+   "producto": "Pizza Chilaquiles",
+   "variante": null,
+   "costoRecetario": 51.92,
+   "ingredientes": [
+    {
+     "insumo": "Queso Pizzero",
+     "cantidad": 0.14
+    },
+    {
+     "insumo": "Salsa Verde",
+     "cantidad": 0.15
+    },
+    {
+     "insumo": "Masa Pizza Chica",
+     "cantidad": 1.0
+    },
+    {
+     "insumo": "Pechuga de pollo",
+     "cantidad": 0.125
+    },
+    {
+     "insumo": "Cebolla Blanca",
+     "cantidad": 0.1
+    },
+    {
+     "insumo": "Tortilla",
+     "cantidad": 0.15
+    }
+   ]
+  },
+  {
+   "recetario": "Pizza Chilaquiles Grande",
+   "producto": "Pizza Chilaquiles",
+   "variante": "Grande, 12 rebanadas",
+   "costoRecetario": 116.69,
+   "ingredientes": [
+    {
+     "insumo": "Queso Pizzero",
+     "cantidad": 0.36
+    },
+    {
+     "insumo": "Masa Pizza Grande",
+     "cantidad": 1.0
+    },
+    {
+     "insumo": "Salsa Verde",
+     "cantidad": 0.2
+    },
+    {
+     "insumo": "Pechuga de pollo",
+     "cantidad": 0.25
+    },
+    {
+     "insumo": "Cebolla Blanca",
+     "cantidad": 0.3
+    },
+    {
+     "insumo": "Tortilla",
+     "cantidad": 0.249
+    }
+   ]
+  },
+  {
+   "recetario": "Pizza del mar chica",
+   "producto": "Pizza Del mar",
+   "variante": null,
+   "costoRecetario": 77.46,
+   "ingredientes": [
+    {
+     "insumo": "Masa Pizza Chica",
+     "cantidad": 1.0
+    },
+    {
+     "insumo": "Queso Pizzero",
+     "cantidad": 0.14
+    },
+    {
+     "insumo": "Puré de tomate",
+     "cantidad": 0.35
+    },
+    {
+     "insumo": "Camarón",
+     "cantidad": 0.1
+    },
+    {
+     "insumo": "Cebolla Blanca",
+     "cantidad": 0.1
+    },
+    {
+     "insumo": "Aceitunas Verdes",
+     "cantidad": 0.03
+    }
+   ]
+  },
+  {
+   "recetario": "Pizza del Mar grande",
+   "producto": "Pizza Del mar",
+   "variante": "Grande, 12 rebanadas",
+   "costoRecetario": 140.99,
+   "ingredientes": [
+    {
+     "insumo": "Masa Pizza Grande",
+     "cantidad": 1.0
+    },
+    {
+     "insumo": "Camarón",
+     "cantidad": 0.15
+    },
+    {
+     "insumo": "Piña en almibar",
+     "cantidad": 0.12
+    },
+    {
+     "insumo": "Aceitunas Verdes",
+     "cantidad": 0.04
+    },
+    {
+     "insumo": "Cebolla Blanca",
+     "cantidad": 0.1
+    },
+    {
+     "insumo": "Puré de tomate",
+     "cantidad": 0.045
+    },
+    {
+     "insumo": "Queso Pizzero",
+     "cantidad": 0.36
+    }
+   ]
+  },
+  {
+   "recetario": "Pizza Hawaiana Chica",
+   "producto": "Pizza Hawaiana",
+   "variante": null,
+   "costoRecetario": 42.68,
+   "ingredientes": [
+    {
+     "insumo": "Masa Pizza Chica",
+     "cantidad": 1.0
+    },
+    {
+     "insumo": "Queso Pizzero",
+     "cantidad": 0.14
+    },
+    {
+     "insumo": "Puré de tomate",
+     "cantidad": 0.035
+    },
+    {
+     "insumo": "Jamón",
+     "cantidad": 0.005
+    },
+    {
+     "insumo": "Piña en almibar",
+     "cantidad": 0.12
+    }
+   ]
+  },
+  {
+   "recetario": "Pizza Hawaiana Grande",
+   "producto": "Pizza Hawaiana",
+   "variante": "Grande, 12 rebanadas",
+   "costoRecetario": 106.99,
+   "ingredientes": [
+    {
+     "insumo": "Masa Pizza Grande",
+     "cantidad": 1.0
+    },
+    {
+     "insumo": "Queso Pizzero",
+     "cantidad": 0.36
+    },
+    {
+     "insumo": "Puré de tomate",
+     "cantidad": 0.45
+    },
+    {
+     "insumo": "Jamón",
+     "cantidad": 0.02
+    },
+    {
+     "insumo": "Piña en almibar",
+     "cantidad": 0.18
+    }
+   ]
+  },
+  {
+   "recetario": "Pizza La de Siempre Chica",
+   "producto": "Pizza La de Siempre",
+   "variante": null,
+   "costoRecetario": 54.71,
+   "ingredientes": [
+    {
+     "insumo": "Masa Pizza Chica",
+     "cantidad": 1.0
+    },
+    {
+     "insumo": "Queso Pizzero",
+     "cantidad": 0.14
+    },
+    {
+     "insumo": "Puré de tomate",
+     "cantidad": 0.035
+    },
+    {
+     "insumo": "Arrachera",
+     "cantidad": 0.1
+    },
+    {
+     "insumo": "Morrón",
+     "cantidad": 0.6
+    }
+   ]
+  },
+  {
+   "recetario": "Pizza La de Siempre Grande",
+   "producto": "Pizza La de Siempre",
+   "variante": "Grande, 12 rebanadas",
+   "costoRecetario": 123.54,
+   "ingredientes": [
+    {
+     "insumo": "Masa Pizza Grande",
+     "cantidad": 1.0
+    },
+    {
+     "insumo": "Queso Pizzero",
+     "cantidad": 0.36
+    },
+    {
+     "insumo": "Puré de tomate",
+     "cantidad": 0.45
+    },
+    {
+     "insumo": "Arrachera",
+     "cantidad": 0.15
+    },
+    {
+     "insumo": "Morrón",
+     "cantidad": 1.0
+    }
+   ]
+  },
+  {
+   "recetario": "Pizza Manzana Serrana Chica",
+   "producto": "Pizza Manzana serrana",
+   "variante": null,
+   "costoRecetario": 50.26,
+   "ingredientes": [
+    {
+     "insumo": "Masa Pizza Chica",
+     "cantidad": 1.0
+    },
+    {
+     "insumo": "Queso Pizzero",
+     "cantidad": 0.14
+    },
+    {
+     "insumo": "Puré de tomate",
+     "cantidad": 0.035
+    },
+    {
+     "insumo": "Jamón Serrano",
+     "cantidad": 0.01
+    },
+    {
+     "insumo": "Nuez",
+     "cantidad": 0.02
+    },
+    {
+     "insumo": "Manzana",
+     "cantidad": 0.25
+    }
+   ]
+  },
+  {
+   "recetario": "Pizza Manzana Serrana Grande",
+   "producto": "Pizza Manzana serrana",
+   "variante": "Grande, 12 rebanadas",
+   "costoRecetario": 129.99,
+   "ingredientes": [
+    {
+     "insumo": "Masa Pizza Grande",
+     "cantidad": 1.0
+    },
+    {
+     "insumo": "Queso Pizzero",
+     "cantidad": 0.36
+    },
+    {
+     "insumo": "Puré de tomate",
+     "cantidad": 0.45
+    },
+    {
+     "insumo": "Manzana",
+     "cantidad": 0.5
+    },
+    {
+     "insumo": "Nuez",
+     "cantidad": 0.02
+    },
+    {
+     "insumo": "Jamón Serrano",
+     "cantidad": 0.03
+    }
+   ]
+  },
+  {
+   "recetario": "Pizza Margarita Chica",
+   "producto": "Pizza Margarita",
+   "variante": null,
+   "costoRecetario": 35.92,
+   "ingredientes": [
+    {
+     "insumo": "Masa Pizza Chica",
+     "cantidad": 1.0
+    },
+    {
+     "insumo": "Queso Pizzero",
+     "cantidad": 0.14
+    },
+    {
+     "insumo": "Puré de tomate",
+     "cantidad": 0.035
+    },
+    {
+     "insumo": "Jitomate",
+     "cantidad": 0.1
+    },
+    {
+     "insumo": "Albahaca",
+     "cantidad": 0.001
+    }
+   ]
+  },
+  {
+   "recetario": "Pizza Margarita Grande",
+   "producto": "Pizza Margarita",
+   "variante": "Grande, 12 rebanadas",
+   "costoRecetario": 88.39,
+   "ingredientes": [
+    {
+     "insumo": "Masa Pizza Grande",
+     "cantidad": 1.0
+    },
+    {
+     "insumo": "Queso Pizzero",
+     "cantidad": 0.36
+    },
+    {
+     "insumo": "Puré de tomate",
+     "cantidad": 0.045
+    },
+    {
+     "insumo": "Jitomate",
+     "cantidad": 0.33
+    },
+    {
+     "insumo": "Albahaca",
+     "cantidad": 0.003
+    }
+   ]
+  },
+  {
+   "recetario": "Pizza Meatzza Chica",
+   "producto": "Pizza Meatzza",
+   "variante": null,
+   "costoRecetario": 58.53,
+   "ingredientes": [
+    {
+     "insumo": "Masa Pizza Chica",
+     "cantidad": 1.0
+    },
+    {
+     "insumo": "Queso Pizzero",
+     "cantidad": 0.14
+    },
+    {
+     "insumo": "Puré de tomate",
+     "cantidad": 0.035
+    },
+    {
+     "insumo": "Pepperoni",
+     "cantidad": 0.03
+    },
+    {
+     "insumo": "Jamón",
+     "cantidad": 0.02
+    },
+    {
+     "insumo": "Chorizo",
+     "cantidad": 0.05
+    },
+    {
+     "insumo": "Carne Molida",
+     "cantidad": 0.07
+    }
+   ]
+  },
+  {
+   "recetario": "Pizza Meatzza Grande",
+   "producto": "Pizza Meatzza",
+   "variante": "Grande, 12 rebanadas",
+   "costoRecetario": 118.6,
+   "ingredientes": [
+    {
+     "insumo": "Masa Pizza Grande",
+     "cantidad": 1.0
+    },
+    {
+     "insumo": "Queso Pizzero",
+     "cantidad": 0.36
+    },
+    {
+     "insumo": "Puré de tomate",
+     "cantidad": 0.045
+    },
+    {
+     "insumo": "Jamón",
+     "cantidad": 0.04
+    },
+    {
+     "insumo": "Chorizo",
+     "cantidad": 0.08
+    },
+    {
+     "insumo": "Carne Molida",
+     "cantidad": 0.135
+    }
+   ]
+  },
+  {
+   "recetario": "Pizza Pastor Chica",
+   "producto": "Pizza Al pastor",
+   "variante": null,
+   "costoRecetario": 42.91,
+   "ingredientes": [
+    {
+     "insumo": "Masa Pizza Chica",
+     "cantidad": 1.0
+    },
+    {
+     "insumo": "Queso Pizzero",
+     "cantidad": 0.14
+    },
+    {
+     "insumo": "Puré de tomate",
+     "cantidad": 0.035
+    },
+    {
+     "insumo": "Carne al Pastor",
+     "cantidad": 0.06
+    },
+    {
+     "insumo": "Cebolla Blanca",
+     "cantidad": 0.2
+    }
+   ]
+  },
+  {
+   "recetario": "Pizza Pastor Grande",
+   "producto": "Pizza Al pastor",
+   "variante": "Grande, 12 rebanadas",
+   "costoRecetario": 91.87,
+   "ingredientes": [
+    {
+     "insumo": "Masa Pizza Grande",
+     "cantidad": 1.0
+    },
+    {
+     "insumo": "Carne al Pastor",
+     "cantidad": 0.12
+    },
+    {
+     "insumo": "Queso Pizzero",
+     "cantidad": 0.34
+    },
+    {
+     "insumo": "Cebolla Blanca",
+     "cantidad": 0.15
+    },
+    {
+     "insumo": "Puré de tomate",
+     "cantidad": 0.045
+    }
+   ]
+  },
+  {
+   "recetario": "Pizza Pepperoni Chica",
+   "producto": "Pizza Pepperoni",
+   "variante": null,
+   "costoRecetario": 37.56,
+   "ingredientes": [
+    {
+     "insumo": "Masa Pizza Chica",
+     "cantidad": 1.0
+    },
+    {
+     "insumo": "Pepperoni",
+     "cantidad": 0.033
+    },
+    {
+     "insumo": "Queso Pizzero",
+     "cantidad": 0.14
+    },
+    {
+     "insumo": "Puré de tomate",
+     "cantidad": 0.03
+    }
+   ]
+  },
+  {
+   "recetario": "Pizza Pepperoni Grande",
+   "producto": "Pizza Pepperoni",
+   "variante": "Grande, 12 rebanadas",
+   "costoRecetario": 86.66,
+   "ingredientes": [
+    {
+     "insumo": "Pepperoni",
+     "cantidad": 0.05
+    },
+    {
+     "insumo": "Queso Pizzero",
+     "cantidad": 0.36
+    },
+    {
+     "insumo": "Puré de tomate",
+     "cantidad": 0.045
+    },
+    {
+     "insumo": "Masa Pizza Grande",
+     "cantidad": 1.0
+    }
+   ]
+  },
+  {
+   "recetario": "Pizza Takis/Doritos/Cheetos Chica",
+   "producto": "Pizza Takis Fuego, Doritos Nacho o Cheetos Flamin'",
+   "variante": null,
+   "costoRecetario": 51.59,
+   "ingredientes": [
+    {
+     "insumo": "Queso Pizzero",
+     "cantidad": 0.14
+    },
+    {
+     "insumo": "Puré de tomate",
+     "cantidad": 0.035
+    },
+    {
+     "insumo": "Masa Pizza Chica",
+     "cantidad": 1.0
+    },
+    {
+     "insumo": "Takis Fuego",
+     "cantidad": 0.1
+    }
+   ]
+  },
+  {
+   "recetario": "Pizza Takis/Doritos/Cheetos Grande",
+   "producto": "Pizza Takis Fuego, Doritos Nacho o Cheetos Flamin'",
+   "variante": "Grande, 12 rebanadas",
+   "costoRecetario": 116.59,
+   "ingredientes": [
+    {
+     "insumo": "Queso Pizzero",
+     "cantidad": 0.36
+    },
+    {
+     "insumo": "Takis Fuego",
+     "cantidad": 0.2
+    },
+    {
+     "insumo": "Puré de tomate",
+     "cantidad": 0.045
+    },
+    {
+     "insumo": "Masa Pizza Grande",
+     "cantidad": 1.0
+    }
+   ]
+  },
+  {
+   "recetario": "Pizzaburger",
+   "producto": "Pizzaburger",
+   "variante": null,
+   "costoRecetario": 36.95,
+   "ingredientes": [
+    {
+     "insumo": "Carne Hamburguesa",
+     "cantidad": 1.0
+    },
+    {
+     "insumo": "Queso Manchego Reb",
+     "cantidad": 0.03
+    },
+    {
+     "insumo": "Pepperoni",
+     "cantidad": 0.01
+    },
+    {
+     "insumo": "Puré de tomate",
+     "cantidad": 0.015
+    },
+    {
+     "insumo": "Jitomate",
+     "cantidad": 0.015
+    },
+    {
+     "insumo": "Cebolla Blanca",
+     "cantidad": 0.1
+    },
+    {
+     "insumo": "Lechuga Hidropónica",
+     "cantidad": 0.01
+    },
+    {
+     "insumo": "Papas a la Francesa",
+     "cantidad": 0.1
+    },
+    {
+     "insumo": "Aceite",
+     "cantidad": 0.015
+    }
+   ]
+  },
+  {
+   "recetario": "Smashburger",
+   "producto": "Smash Burger",
+   "variante": null,
+   "costoRecetario": 48.67,
+   "ingredientes": [
+    {
+     "insumo": "Carne Hamburguesa",
+     "cantidad": 1.0
+    },
+    {
+     "insumo": "Mermelada de Tocino",
+     "cantidad": 0.02
+    },
+    {
+     "insumo": "Bollo Hamburguesa",
+     "cantidad": 1.0
+    },
+    {
+     "insumo": "Queso Manchego Reb",
+     "cantidad": 0.03
+    },
+    {
+     "insumo": "Papas a la Francesa",
+     "cantidad": 0.1
+    },
+    {
+     "insumo": "Aceite",
+     "cantidad": 0.015
+    }
+   ]
+  },
+  {
+   "recetario": "Tacos al pastor",
+   "producto": "Tacos al pastor 3 pz",
+   "variante": null,
+   "costoRecetario": 14.65,
+   "ingredientes": [
+    {
+     "insumo": "Tortilla",
+     "cantidad": 0.07
+    },
+    {
+     "insumo": "Carne al Pastor",
+     "cantidad": 0.1
+    },
+    {
+     "insumo": "Cebolla Blanca",
+     "cantidad": 0.15
+    }
+   ]
+  }
+ ]
+}

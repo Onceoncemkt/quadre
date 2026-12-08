@@ -629,6 +629,61 @@ posRouter.post(
   }),
 );
 
+// Guarda el orden en que salen las categorías o los productos de una categoría.
+posRouter.put(
+  '/businesses/:businessId/menu/order',
+  posAuth,
+  handler(async (req, res) => {
+    const { businessId } = req.params;
+    await requireBusinessAccess(req.userId, businessId, managerRoles);
+    const data = z
+      .object({ categoryIds: z.array(id).max(200).optional(), categoryId: id.optional(), productIds: z.array(id).max(500).optional() })
+      .refine((value) => Boolean(value.categoryIds) !== Boolean(value.productIds), { message: 'Manda el orden de las categorías o el de los productos' })
+      .parse(req.body);
+    if (data.categoryIds) {
+      const owned = await prisma.menuCategory.count({ where: { id: { in: data.categoryIds }, businessId } });
+      if (owned !== new Set(data.categoryIds).size) throw new HttpError(400, 'Alguna categoría no es de este negocio');
+      await prisma.$transaction(data.categoryIds.map((categoryId, sortOrder) => prisma.menuCategory.update({ where: { id: categoryId }, data: { sortOrder } })));
+    } else {
+      const owned = await prisma.menuProduct.count({ where: { id: { in: data.productIds }, businessId, ...(data.categoryId ? { categoryId: data.categoryId } : {}) } });
+      if (owned !== new Set(data.productIds).size) throw new HttpError(400, 'Algún producto no es de esta categoría');
+      await prisma.$transaction(data.productIds.map((productId, sortOrder) => prisma.menuProduct.update({ where: { id: productId }, data: { sortOrder } })));
+    }
+    res.json({ ok: true });
+  }),
+);
+
+// Elimina un producto del menú. Las cuentas ya hechas conservan su nombre y precio.
+posRouter.delete(
+  '/businesses/:businessId/menu/products/:productId',
+  posAuth,
+  handler(async (req, res) => {
+    const { businessId, productId } = req.params;
+    await requireBusinessAccess(req.userId, businessId, managerRoles);
+    const current = await prisma.menuProduct.findFirst({ where: { id: productId, businessId } });
+    if (!current) throw new HttpError(404, 'Producto no encontrado');
+    const open = await prisma.posOrderItem.count({ where: { productId, status: 'CAPTURADO', order: { status: { in: openOrderStatuses } } } });
+    if (open > 0) throw new HttpError(409, 'Hay una mesa con este producto sin enviar a cocina; envíalo o cancélalo primero');
+    await prisma.menuProduct.delete({ where: { id: productId } });
+    res.json({ ok: true });
+  }),
+);
+
+posRouter.delete(
+  '/businesses/:businessId/menu/categories/:categoryId',
+  posAuth,
+  handler(async (req, res) => {
+    const { businessId, categoryId } = req.params;
+    await requireBusinessAccess(req.userId, businessId, managerRoles);
+    const current = await prisma.menuCategory.findFirst({ where: { id: categoryId, businessId } });
+    if (!current) throw new HttpError(404, 'Categoría no encontrada');
+    const products = await prisma.menuProduct.count({ where: { categoryId } });
+    if (products > 0) throw new HttpError(409, `Esta categoría tiene ${products === 1 ? '1 producto' : `${products} productos`}; muévelos o elimínalos primero`);
+    await prisma.menuCategory.delete({ where: { id: categoryId } });
+    res.json({ ok: true });
+  }),
+);
+
 // Edita un grupo de opciones completo: nombre, cuántas se eligen y sus opciones.
 // Las opciones que ya no vienen se eliminan; las ventas pasadas guardan su copia.
 posRouter.put(
@@ -1843,6 +1898,395 @@ posRouter.post(
   }),
 );
 
+// ---------- Recetas y costeo ----------
+
+const unitValues = ['PZA', 'KG', 'G', 'LT', 'ML', 'CAJA', 'PAQUETE', 'BOTELLA'];
+const supplySchema = z.object({
+  name: z.string().trim().min(1).max(80),
+  unit: z.enum(unitValues),
+  cost: z.coerce.number().min(0).max(1000000),
+});
+const recipeSchema = z.object({
+  optionId: id.nullable().optional(),
+  lines: z.array(z.object({ itemId: id, quantity: z.coerce.number().positive().max(100000) })).max(60),
+});
+const VAT = 1.16;
+
+// Costo de una receta en centavos, con el costo actual de cada insumo.
+function recipeCents(lines) {
+  return Math.round(lines.reduce((sum, line) => sum + Number(line.quantity) * Number(line.item.lastPrice || 0) * 100, 0));
+}
+
+// Recetas de un negocio agrupadas por producto: la base y las de cada variante.
+async function recipesByProduct(businessId) {
+  const lines = await prisma.recipeLine.findMany({
+    where: { product: { businessId } },
+    include: { item: { select: { id: true, name: true, unit: true, lastPrice: true } } },
+  });
+  const map = new Map();
+  for (const line of lines) {
+    const entry = map.get(line.productId) || { base: [], variants: new Map() };
+    if (line.optionId) entry.variants.set(line.optionId, [...(entry.variants.get(line.optionId) || []), line]);
+    else entry.base.push(line);
+    map.set(line.productId, entry);
+  }
+  return map;
+}
+
+// Todo lo que necesita la pantalla de costeo: insumos, productos y sus recetas.
+posRouter.get(
+  '/businesses/:businessId/pos/costing',
+  posAuth,
+  handler(async (req, res) => {
+    const { businessId } = req.params;
+    await requireBusinessAccess(req.userId, businessId, managerRoles);
+    const [items, categories, recipes] = await Promise.all([
+      prisma.item.findMany({ where: { businessId, active: true }, orderBy: { name: 'asc' }, select: { id: true, name: true, unit: true, lastPrice: true, category: true } }),
+      prisma.menuCategory.findMany({
+        where: { businessId },
+        orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
+        include: {
+          products: {
+            orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
+            include: { modifierGroups: { orderBy: { sortOrder: 'asc' }, include: { group: { include: { options: { where: { active: true }, orderBy: { sortOrder: 'asc' } } } } } } },
+          },
+        },
+      }),
+      recipesByProduct(businessId),
+    ]);
+    const present = (lines) => lines.map((line) => ({ itemId: line.itemId, quantity: Number(line.quantity) }));
+    res.json({
+      ok: true,
+      items: items.map((item) => ({ id: item.id, name: item.name, unit: item.unit, cost: Number(item.lastPrice || 0), category: item.category })),
+      products: categories.flatMap((category) =>
+        category.products.map((product) => {
+          const recipe = recipes.get(product.id) || { base: [], variants: new Map() };
+          // Solo las opciones de elección única pueden ser variante (tamaño, proteína).
+          const options = product.modifierGroups
+            .filter(({ group }) => group.active && group.maxSelect === 1)
+            .flatMap(({ group }) => group.options.map((option) => ({ id: option.id, name: option.name, group: group.name, priceDelta: Number(option.priceDelta) })));
+          return {
+            id: product.id,
+            name: product.name,
+            category: category.name,
+            active: product.active && category.active,
+            price: Number(product.price),
+            cost: recipe.base.length ? fromCents(recipeCents(recipe.base)) : null,
+            lines: present(recipe.base),
+            options,
+            variants: [...recipe.variants.entries()].map(([optionId, lines]) => ({ optionId, cost: fromCents(recipeCents(lines)), lines: present(lines) })),
+          };
+        }),
+      ),
+    });
+  }),
+);
+
+// Guarda la receta completa de un producto (o de una de sus variantes).
+posRouter.put(
+  '/businesses/:businessId/pos/recipes/:productId',
+  posAuth,
+  handler(async (req, res) => {
+    const { businessId, productId } = req.params;
+    await requireBusinessAccess(req.userId, businessId, managerRoles);
+    const data = recipeSchema.parse(req.body);
+    const optionId = data.optionId || null;
+    const product = await prisma.menuProduct.findFirst({ where: { id: productId, businessId }, include: { modifierGroups: { include: { group: { include: { options: true } } } } } });
+    if (!product) throw new HttpError(404, 'Producto no encontrado');
+    if (optionId && !product.modifierGroups.some(({ group }) => group.options.some((option) => option.id === optionId))) {
+      throw new HttpError(400, 'Esa opción no es de este producto');
+    }
+    const itemIds = [...new Set(data.lines.map((line) => line.itemId))];
+    if (itemIds.length !== data.lines.length) throw new HttpError(400, 'Hay un insumo repetido en la receta');
+    const owned = await prisma.item.count({ where: { id: { in: itemIds }, businessId } });
+    if (owned !== itemIds.length) throw new HttpError(400, 'Algún insumo no es de este negocio');
+    await prisma.$transaction([
+      prisma.recipeLine.deleteMany({ where: { productId, optionId } }),
+      prisma.recipeLine.createMany({ data: data.lines.map((line) => ({ productId, optionId, itemId: line.itemId, quantity: line.quantity })) }),
+    ]);
+    res.json({ ok: true });
+  }),
+);
+
+posRouter.post(
+  '/businesses/:businessId/pos/supplies',
+  posAuth,
+  handler(async (req, res) => {
+    const { businessId } = req.params;
+    await requireBusinessAccess(req.userId, businessId, managerRoles);
+    const data = supplySchema.parse(req.body);
+    const item = await prisma.item.create({ data: { businessId, name: data.name, unit: data.unit, lastPrice: data.cost } });
+    res.status(201).json({ ok: true, item: { id: item.id, name: item.name, unit: item.unit, cost: Number(item.lastPrice || 0) } });
+  }),
+);
+
+// Cambia nombre, unidad o costo de un insumo; el costo nuevo queda en su historial.
+posRouter.patch(
+  '/businesses/:businessId/pos/supplies/:itemId',
+  posAuth,
+  handler(async (req, res) => {
+    const { businessId, itemId } = req.params;
+    await requireBusinessAccess(req.userId, businessId, managerRoles);
+    const data = supplySchema.partial().refine((value) => Object.keys(value).length > 0, atLeastOne).parse(req.body);
+    const current = await prisma.item.findFirst({ where: { id: itemId, businessId } });
+    if (!current) throw new HttpError(404, 'Insumo no encontrado');
+    const { cost, ...rest } = data;
+    const changed = cost !== undefined && toCents(cost) !== toCents(current.lastPrice || 0);
+    const [item] = await prisma.$transaction([
+      prisma.item.update({ where: { id: itemId }, data: { ...rest, ...(cost !== undefined ? { lastPrice: cost } : {}) } }),
+      ...(changed ? [prisma.itemPriceHistory.create({ data: { itemId, date: new Date(`${mexicoToday()}T00:00:00.000Z`), unitPrice: cost } })] : []),
+    ]);
+    res.json({ ok: true, item: { id: item.id, name: item.name, unit: item.unit, cost: Number(item.lastPrice || 0) } });
+  }),
+);
+
+// ---------- Gastos de caja ----------
+
+// Lo que se paga con efectivo de la caja durante el turno (hielo, gas, una
+// compra de emergencia). Se guarda como gasto normal de Quadre, marcado como
+// pagado de la caja, y el corte lo resta del efectivo esperado.
+const cashExpenseSchema = z.object({
+  concept: z.string().trim().min(2).max(120),
+  amount: z.coerce.number().positive().max(1000000),
+  categoryId: id.optional(),
+});
+const mexicoToday = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' });
+
+async function cashExpensesOf(location, date) {
+  const [expenses, categories] = await Promise.all([
+    prisma.expense.findMany({
+      where: { locationId: location.id, paidFromCash: true, date: new Date(`${date}T00:00:00.000Z`) },
+      orderBy: { createdAt: 'desc' },
+      include: { category: { select: { name: true } } },
+    }),
+    prisma.expenseCategory.findMany({ where: { businessId: location.businessId }, orderBy: { name: 'asc' }, select: { id: true, name: true } }),
+  ]);
+  const staffIds = [...new Set(expenses.map((expense) => expense.posStaffId).filter(Boolean))];
+  const userIds = [...new Set(expenses.map((expense) => expense.createdById).filter(Boolean))];
+  const [staff, users] = await Promise.all([
+    staffIds.length ? prisma.employee.findMany({ where: { id: { in: staffIds } }, select: { id: true, name: true } }) : [],
+    userIds.length ? prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true } }) : [],
+  ]);
+  const nameOf = (expense) =>
+    (staff.find((person) => person.id === expense.posStaffId) || users.find((person) => person.id === expense.createdById) || {}).name || null;
+  return {
+    date,
+    total: fromCents(expenses.reduce((sum, expense) => sum + toCents(expense.amount), 0)),
+    pending: fromCents(expenses.filter((expense) => !expense.shiftId).reduce((sum, expense) => sum + toCents(expense.amount), 0)),
+    categories,
+    expenses: expenses.map((expense) => ({
+      id: expense.id,
+      concept: expense.concept,
+      amount: fromCents(toCents(expense.amount)),
+      category: expense.category.name,
+      by: nameOf(expense),
+      at: expense.createdAt,
+      closed: Boolean(expense.shiftId),
+    })),
+  };
+}
+
+// Solo gerentes de piso (con su PIN) o la cuenta de gerente o superior.
+async function requireCashAccess(req) {
+  const { location, membership } = await requireLocationAccess(req.userId, req.params.locationId);
+  await requireAuthorizer(req, location, membership);
+  return location;
+}
+
+posRouter.get(
+  '/locations/:locationId/pos/cash-expenses',
+  posAuth,
+  handler(async (req, res) => {
+    const location = await requireCashAccess(req);
+    res.json({ ok: true, ...(await cashExpensesOf(location, mexicoToday())) });
+  }),
+);
+
+posRouter.post(
+  '/locations/:locationId/pos/cash-expenses',
+  posAuth,
+  handler(async (req, res) => {
+    const location = await requireCashAccess(req);
+    const data = cashExpenseSchema.parse(req.body);
+    // Sin categoría elegida va a una general, que se crea sola la primera vez.
+    const category = data.categoryId
+      ? await prisma.expenseCategory.findFirst({ where: { id: data.categoryId, businessId: location.businessId } })
+      : await prisma.expenseCategory.upsert({
+          where: { businessId_name: { businessId: location.businessId, name: 'Gastos de caja' } },
+          update: {},
+          create: { businessId: location.businessId, name: 'Gastos de caja' },
+        });
+    if (!category) throw new HttpError(400, 'Esa categoría no es de este negocio');
+    const staff = await staffFrom(req, location.businessId);
+    const date = mexicoToday();
+    await prisma.expense.create({
+      data: {
+        locationId: location.id,
+        categoryId: category.id,
+        date: new Date(`${date}T00:00:00.000Z`),
+        concept: data.concept,
+        amount: fromCents(toCents(data.amount)),
+        method: 'EFECTIVO',
+        paidFromCash: true,
+        source: 'MANUAL',
+        createdById: accountId(req),
+        posStaffId: staff ? staff.id : null,
+      },
+    });
+    res.status(201).json({ ok: true, ...(await cashExpensesOf(location, date)) });
+  }),
+);
+
+// Se puede quitar un gasto mal capturado mientras no haya entrado a un corte.
+posRouter.delete(
+  '/locations/:locationId/pos/cash-expenses/:expenseId',
+  posAuth,
+  handler(async (req, res) => {
+    const location = await requireCashAccess(req);
+    const expense = await prisma.expense.findFirst({ where: { id: req.params.expenseId, locationId: location.id, paidFromCash: true, source: 'MANUAL' } });
+    if (!expense) throw new HttpError(404, 'Gasto no encontrado');
+    if (expense.shiftId) throw new HttpError(409, 'Ese gasto ya entró a un corte de caja; anula el corte para poder quitarlo');
+    await prisma.expense.delete({ where: { id: expense.id } });
+    res.json({ ok: true, ...(await cashExpensesOf(location, mexicoToday())) });
+  }),
+);
+
+// ---------- Estadísticas por producto ----------
+
+// Qué se vende, cuánto y cuándo, en un rango de fechas. Cuenta las cuentas
+// cobradas según el día en que se abrieron, igual que las ventas del día.
+posRouter.get(
+  '/locations/:locationId/pos/product-sales',
+  posAuth,
+  handler(async (req, res) => {
+    const { location } = await requireLocationAccess(req.userId, req.params.locationId, managerRoles);
+    const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' });
+    const valid = (value) => (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : null);
+    const from = valid(req.query.from) || today;
+    const to = valid(req.query.to) || from;
+    const first = mexicoDayRange(from);
+    const last = mexicoDayRange(to);
+    if (!first || !last || last.start < first.start) throw new HttpError(400, 'Rango de fechas inválido');
+    const days = Math.round((last.end - first.start) / (24 * 60 * 60 * 1000));
+    if (days > 366) throw new HttpError(400, 'El rango máximo es de un año');
+
+    const orders = await prisma.posOrder.findMany({
+      where: { locationId: location.id, status: 'PAGADA', openedAt: { gte: first.start, lt: last.end } },
+      select: {
+        openedAt: true,
+        discount: true,
+        guests: true,
+        items: {
+          where: { status: { not: 'CANCELADO' } },
+          select: {
+            name: true,
+            quantity: true,
+            unitPrice: true,
+            productId: true,
+            modifiers: { select: { name: true, priceDelta: true, optionId: true } },
+            product: { select: { category: { select: { name: true } } } },
+          },
+        },
+      },
+    });
+
+    // Costo de lo vendido, con las recetas y costos de insumos de hoy.
+    const recipes = await recipesByProduct(location.businessId);
+    const costOf = (item) => {
+      const recipe = item.productId ? recipes.get(item.productId) : null;
+      if (!recipe) return null;
+      const variant = item.modifiers.map((modifier) => recipe.variants.get(modifier.optionId)).find(Boolean);
+      const lines = variant || recipe.base;
+      return lines.length ? recipeCents(lines) * item.quantity : null;
+    };
+    let costed = 0;
+    let costedSales = 0;
+    const products = new Map();
+    const categories = new Map();
+    const options = new Map();
+    const hours = Array.from({ length: 24 }, () => ({ orders: 0, cents: 0 }));
+    const weekdays = Array.from({ length: 7 }, () => ({ orders: 0, cents: 0 }));
+    let gross = 0;
+    let discounts = 0;
+    let pieces = 0;
+    let guests = 0;
+
+    for (const order of orders) {
+      let orderCents = 0;
+      for (const item of order.items) {
+        const cents = lineCents(item);
+        const category = item.product && item.product.category ? item.product.category.name : 'Ya no está en el menú';
+        const product = products.get(item.name) || { name: item.name, category, quantity: 0, cents: 0, cost: 0, costedCents: 0 };
+        product.quantity += item.quantity;
+        product.cents += cents;
+        const cost = costOf(item);
+        if (cost !== null) {
+          product.cost += cost;
+          product.costedCents += cents;
+          costed += cost;
+          costedSales += cents;
+        }
+        products.set(item.name, product);
+        const group = categories.get(category) || { name: category, quantity: 0, cents: 0 };
+        group.quantity += item.quantity;
+        group.cents += cents;
+        categories.set(category, group);
+        for (const modifier of item.modifiers) {
+          const option = options.get(modifier.name) || { name: modifier.name, quantity: 0, cents: 0 };
+          option.quantity += item.quantity;
+          option.cents += toCents(modifier.priceDelta) * item.quantity;
+          options.set(modifier.name, option);
+        }
+        orderCents += cents;
+        pieces += item.quantity;
+      }
+      const net = Math.max(0, orderCents - toCents(order.discount));
+      gross += orderCents;
+      discounts += orderCents - net;
+      guests += order.guests;
+      // Hora y día de la semana en el restaurante (misma hora fija que los cortes).
+      const local = new Date(order.openedAt.getTime() - 6 * 60 * 60 * 1000);
+      hours[local.getUTCHours()].orders += 1;
+      hours[local.getUTCHours()].cents += net;
+      weekdays[local.getUTCDay()].orders += 1;
+      weekdays[local.getUTCDay()].cents += net;
+    }
+
+    const out = (row) => ({ name: row.name, ...(row.category ? { category: row.category } : {}), quantity: row.quantity, total: fromCents(row.cents) });
+    const byMoney = (a, b) => b.cents - a.cents || b.quantity - a.quantity || a.name.localeCompare(b.name, 'es');
+    res.json({
+      ok: true,
+      from,
+      to,
+      days,
+      summary: {
+        orders: orders.length,
+        guests,
+        pieces,
+        gross: fromCents(gross),
+        discounts: fromCents(discounts),
+        total: fromCents(gross - discounts),
+        averageTicket: fromCents(orders.length ? Math.round((gross - discounts) / orders.length) : 0),
+      },
+      // Costo y utilidad solo de lo que tiene receta. El food cost va sobre el precio sin IVA.
+      costing: {
+        cost: fromCents(costed),
+        sales: fromCents(costedSales),
+        foodCost: costedSales ? Number(((costed / (costedSales / VAT)) * 100).toFixed(1)) : null,
+        coverage: gross ? Number(((costedSales / gross) * 100).toFixed(1)) : 0,
+      },
+      products: [...products.values()].sort(byMoney).map((row) => ({
+        ...out(row),
+        ...(row.costedCents ? { cost: fromCents(row.cost), profit: fromCents(Math.round(row.costedCents / VAT) - row.cost), foodCost: Number(((row.cost / (row.costedCents / VAT)) * 100).toFixed(1)) } : {}),
+      })),
+      categories: [...categories.values()].sort(byMoney).map(out),
+      options: [...options.values()].sort((a, b) => b.quantity - a.quantity || a.name.localeCompare(b.name, 'es')).slice(0, 40).map(out),
+      hours: hours.map((slot, hourOfDay) => ({ hour: hourOfDay, orders: slot.orders, total: fromCents(slot.cents) })).filter((slot) => slot.orders > 0),
+      weekdays: weekdays.map((slot, weekday) => ({ weekday, orders: slot.orders, total: fromCents(slot.cents) })),
+    });
+  }),
+);
+
 // ---------- Ventas del día ----------
 
 // México ya no cambia de horario: el día de la sucursal va de 00:00 a 24:00 en UTC-6.
@@ -1898,6 +2342,10 @@ posRouter.get(
       stillOpen,
       alreadyClosed,
       lines: [...lines.values()].map((line) => ({ channel: line.channel, method: line.method, gross: Number(fromCents(line.gross)) })),
+      // Gastos pagados con efectivo de la caja ese día que aún no entran a un corte.
+      cashExpenses: Number(
+        (await prisma.expense.aggregate({ where: { locationId: location.id, paidFromCash: true, shiftId: null, date: new Date(`${date}T00:00:00.000Z`) }, _sum: { amount: true } }))._sum.amount || 0,
+      ),
     });
   }),
 );

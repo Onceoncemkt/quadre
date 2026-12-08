@@ -4,6 +4,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { posApi } from '../../lib/posApi'
 import type { MySales, OrderItem, PrintSettings } from '../../lib/posApi'
 import { TicketFooter, TicketHeader, TicketStyle } from './ticket'
+import { CashExpenses } from './CashExpenses'
 import type {
   FloorArea,
   FloorTable,
@@ -176,6 +177,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
   }, [onSessionLock])
   const [mine, setMine] = useState<MySales | null>(null)
   const [billPrinter, setBillPrinter] = useState(false)
+  const [cashOpen, setCashOpen] = useState(false)
   const [print, setPrint] = useState<PrintSettings>({ paper: 80, textSize: 'NORMAL', title: '', header: '', footer: '', tips: [10, 15, 20] })
   function openMine() {
     if (!token || !location) return
@@ -791,6 +793,9 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
           )}
         </nav>
         <div className="pos-top-actions">
+          {canAuthorize && (
+            <button type="button" className="pos-btn" aria-expanded={cashOpen} onClick={() => setCashOpen(!cashOpen)}>Gasto de caja</button>
+          )}
           {staff && (
             <>
               <span className="pos-place">{staff.name}</span>
@@ -855,6 +860,8 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
           </div>
         </div>
       )}
+
+      {cashOpen && canAuthorize && token && location && <CashExpenses token={token} locationId={location.id} onClose={() => setCashOpen(false)} />}
 
       {mine && (
         <section className="pos-mine" aria-label="Mis ventas de hoy">

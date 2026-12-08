@@ -187,6 +187,8 @@ export type ClosingDraft = {
     method: PayMethod
     gross: number
   }>
+  // Gastos pagados de la caja ese día que este corte va a descontar.
+  cashExpenses: number
 }
 
 export type StaffMember = { id: string; name: string; position: string; hasPin: boolean; posManager: boolean; active: boolean }
@@ -199,6 +201,43 @@ export type MySales = {
   open: number
   openTotal: string
   orders: Array<{ id: string; folio: number; paid: boolean; table: string | null; total: string; tips: string }>
+}
+
+export type CashExpenses = {
+  date: string
+  total: string
+  pending: string
+  categories: Array<{ id: string; name: string }>
+  expenses: Array<{ id: string; concept: string; amount: string; category: string; by: string | null; at: string; closed: boolean }>
+}
+export type StatRow = { name: string; category?: string; quantity: number; total: string; cost?: string; profit?: string; foodCost?: number }
+export type SupplyUnit = 'PZA' | 'KG' | 'G' | 'LT' | 'ML' | 'CAJA' | 'PAQUETE' | 'BOTELLA'
+export type Supply = { id: string; name: string; unit: SupplyUnit; cost: number; category?: string | null }
+export type RecipeLine = { itemId: string; quantity: number }
+export type CostedProduct = {
+  id: string
+  name: string
+  category: string
+  active: boolean
+  price: number
+  cost: string | null
+  lines: RecipeLine[]
+  options: Array<{ id: string; name: string; group: string; priceDelta: number }>
+  variants: Array<{ optionId: string; cost: string; lines: RecipeLine[] }>
+}
+export type Costing = { items: Supply[]; products: CostedProduct[] }
+export type ProductStats = {
+  from: string
+  to: string
+  days: number
+  summary: { orders: number; guests: number; pieces: number; gross: string; discounts: string; total: string; averageTicket: string }
+  products: StatRow[]
+  categories: StatRow[]
+  options: StatRow[]
+  hours: Array<{ hour: number; orders: number; total: string }>
+  weekdays: Array<{ weekday: number; orders: number; total: string }>
+  // De lo que tiene receta: costo, su venta, food cost y qué parte de la venta cubre.
+  costing: { cost: string; sales: string; foodCost: number | null; coverage: number }
 }
 
 export const posApi = {
@@ -235,9 +274,24 @@ export const posApi = {
       countedCash: number
       ticketCount: number
       notes?: string
+      includeCashExpenses?: boolean
       lines: ClosingDraft['lines']
     },
   ) => request<{ cashStatus: 'CUADRO' | 'FALTANTE'; closing: { difference: string } }>(token, 'POST', `/locations/${locationId}/shift-closings`, payload),
+  costing: (token: string, businessId: string) => request<Costing>(token, 'GET', `/businesses/${businessId}/pos/costing`),
+  saveRecipe: (token: string, businessId: string, productId: string, payload: { optionId: string | null; lines: RecipeLine[] }) =>
+    request<{ ok: true }>(token, 'PUT', `/businesses/${businessId}/pos/recipes/${productId}`, payload),
+  createSupply: (token: string, businessId: string, payload: { name: string; unit: SupplyUnit; cost: number }) =>
+    request<{ item: Supply }>(token, 'POST', `/businesses/${businessId}/pos/supplies`, payload),
+  patchSupply: (token: string, businessId: string, itemId: string, payload: Partial<{ name: string; unit: SupplyUnit; cost: number }>) =>
+    request<{ item: Supply }>(token, 'PATCH', `/businesses/${businessId}/pos/supplies/${itemId}`, payload),
+  cashExpenses: (token: string, locationId: string) => request<CashExpenses>(token, 'GET', `/locations/${locationId}/pos/cash-expenses`),
+  addCashExpense: (token: string, locationId: string, payload: { concept: string; amount: number; categoryId?: string }) =>
+    request<CashExpenses>(token, 'POST', `/locations/${locationId}/pos/cash-expenses`, payload),
+  removeCashExpense: (token: string, locationId: string, expenseId: string) =>
+    request<CashExpenses>(token, 'DELETE', `/locations/${locationId}/pos/cash-expenses/${expenseId}`),
+  productStats: (token: string, locationId: string, from: string, to: string) =>
+    request<ProductStats>(token, 'GET', `/locations/${locationId}/pos/product-sales?from=${from}&to=${to}`),
   mySales: (token: string, locationId: string) => request<MySales>(token, 'GET', `/locations/${locationId}/pos/my-sales`),
   sales: (token: string, locationId: string, date: string) =>
     request<SalesDay>(token, 'GET', `/locations/${locationId}/pos/sales?date=${encodeURIComponent(date)}`),
@@ -249,6 +303,12 @@ export const posApi = {
     request<{ category: { id: string } }>(token, 'PATCH', `/businesses/${businessId}/menu/categories/${categoryId}`, payload),
   createProduct: (token: string, businessId: string, payload: { categoryId: string; name: string; price: number }) =>
     request<{ product: { id: string } }>(token, 'POST', `/businesses/${businessId}/menu/products`, payload),
+  menuOrder: (token: string, businessId: string, payload: { categoryIds: string[] } | { categoryId: string; productIds: string[] }) =>
+    request<{ ok: true }>(token, 'PUT', `/businesses/${businessId}/menu/order`, payload),
+  removeProduct: (token: string, businessId: string, productId: string) =>
+    request<{ ok: true }>(token, 'DELETE', `/businesses/${businessId}/menu/products/${productId}`),
+  removeCategory: (token: string, businessId: string, categoryId: string) =>
+    request<{ ok: true }>(token, 'DELETE', `/businesses/${businessId}/menu/categories/${categoryId}`),
   createGroup: (token: string, businessId: string, payload: GroupDraft) =>
     request<{ group: ModifierGroup }>(token, 'POST', `/businesses/${businessId}/menu/modifier-groups`, payload),
   saveGroup: (token: string, businessId: string, groupId: string, payload: GroupDraft) =>
@@ -265,7 +325,7 @@ export const posApi = {
     token: string,
     businessId: string,
     productId: string,
-    payload: { name?: string; price?: number; active?: boolean; modifierGroupIds?: string[]; days?: number[] },
+    payload: { name?: string; price?: number; active?: boolean; categoryId?: string; modifierGroupIds?: string[]; days?: number[] },
   ) => request<{ product: { id: string } }>(token, 'PATCH', `/businesses/${businessId}/menu/products/${productId}`, payload),
   createStation: (token: string, locationId: string, payload: { name: string; kind: 'PRODUCCION' | 'DESPACHO' }) =>
     request<{ station: { id: string } }>(token, 'POST', `/locations/${locationId}/pos/stations`, payload),

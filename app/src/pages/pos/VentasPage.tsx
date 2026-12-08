@@ -4,6 +4,7 @@ import { posApi } from '../../lib/posApi'
 import type { ClosingDraft, OrderStatus, PayMethod, SalesDay } from '../../lib/posApi'
 import { getPosStaff } from '../../lib/posStaff'
 import { useAuth } from '../../state/auth'
+import { ProductStats } from './ProductStats'
 import './pos.css'
 
 const managerRoles = ['OWNER', 'ADMIN', 'MANAGER']
@@ -43,6 +44,7 @@ export function VentasPage() {
   const staff = getPosStaff()
   // Administrar (ventas, corte, configuración, mapa) es solo de la cuenta; quien entra con PIN no.
   const canManage = !staff && Boolean(location && managerRoles.includes(location.role))
+  const [view, setView] = useState<'day' | 'products'>('day')
   const [date, setDate] = useState(todayInMexico)
   const [day, setDay] = useState<SalesDay | null>(null)
   const [error, setError] = useState('')
@@ -101,7 +103,8 @@ export function VentasPage() {
   }
 
   const cashSales = draft ? draft.lines.filter((line) => line.method === 'EFECTIVO').reduce((sum, line) => sum + line.gross, 0) : 0
-  const expectedCash = Number(openingCash || 0) + cashSales - Number(cashWithdrawn || 0)
+  const cashExpenses = draft ? draft.cashExpenses || 0 : 0
+  const expectedCash = Number(openingCash || 0) + cashSales - Number(cashWithdrawn || 0) - cashExpenses
   const difference = countedCash === '' ? null : Math.round((Number(countedCash) - expectedCash) * 100) / 100
 
   async function saveClosing() {
@@ -114,6 +117,7 @@ export function VentasPage() {
         type: shiftType,
         openingCash: Number(openingCash || 0),
         cashWithdrawn: Number(cashWithdrawn || 0),
+        includeCashExpenses: true,
         countedCash: Number(countedCash),
         ticketCount: draft.ticketCount,
         ...(closingNotes.trim() ? { notes: closingNotes.trim() } : {}),
@@ -180,7 +184,9 @@ export function VentasPage() {
               </select>
             </label>
           )}
-          <label className="pos-field">
+          <button type="button" className={`pos-tab${view === 'day' ? ' is-active' : ''}`} aria-pressed={view === 'day'} onClick={() => setView('day')}>Ventas del día</button>
+          <button type="button" className={`pos-tab${view === 'products' ? ' is-active' : ''}`} aria-pressed={view === 'products'} onClick={() => { setView('products'); setDraft(null) }}>Por producto</button>
+          <label className="pos-field" hidden={view !== 'day'}>
             Día
             <input
               type="date"
@@ -189,7 +195,7 @@ export function VentasPage() {
               onChange={(event) => { setDate(event.target.value || todayInMexico()); setDraft(null); setNotice('') }}
             />
           </label>
-          {!draft && (
+          {!draft && view === 'day' && (
             <button type="button" className="pos-btn pos-btn-primary" disabled={busy || !day} onClick={startClosing}>
               Hacer corte de caja
             </button>
@@ -199,9 +205,10 @@ export function VentasPage() {
 
       {error && <p className="pos-alert pos-alert-error" role="alert">{error}</p>}
       {notice && <p className="pos-alert" role="status">{notice}</p>}
-      {!day && !error && <p className="pos-hint">Cargando las ventas…</p>}
+      {view === 'day' && !day && !error && <p className="pos-hint">Cargando las ventas…</p>}
+      {view === 'products' && token && <ProductStats token={token} locationId={location.id} />}
 
-      {draft && (
+      {view === 'day' && draft && (
         <section className="pos-closing" aria-label="Corte de caja">
           <div className="pos-panel-head">
             <h2>Corte de caja</h2>
@@ -258,6 +265,11 @@ export function VentasPage() {
                 <input type="number" min={0} step="0.01" inputMode="decimal" value={cashWithdrawn} onChange={(event) => setCashWithdrawn(event.target.value)} />
               </label>
               <div className="pos-closing-line">
+                <span>Gastos pagados de la caja</span>
+                <strong className="q-mono">{cashExpenses > 0 ? `−${fmt(cashExpenses)}` : fmt(0)}</strong>
+              </div>
+              <p className="pos-hint">Se registran en Sala, botón «Gasto de caja». No los repitas en retiros.</p>
+              <div className="pos-closing-line">
                 <span>Efectivo que debe haber</span>
                 <strong className="q-mono">{fmt(expectedCash)}</strong>
               </div>
@@ -283,7 +295,7 @@ export function VentasPage() {
         </section>
       )}
 
-      {day && summary && (
+      {view === 'day' && day && summary && (
         <>
           <section className="pos-sales-top" aria-label="Resumen del día">
             <div className="pos-sales-total">
