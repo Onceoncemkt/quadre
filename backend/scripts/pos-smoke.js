@@ -582,12 +582,13 @@ async function main() {
     const expMoved = await call('PATCH', `/locations/${location.id}/pos/cash-expenses/${expenseHistory.json.expenses?.[0]?.id}`, { categoryId: expNewCategory.json.category?.id });
     const expTyped = await call('POST', `/locations/${location.id}/pos/cash-expenses`, { concept: 'Bolsa de hielo extra', amount: 1, categoryId: expNewCategory.json.category?.id });
     const expTypedId = expTyped.json.expenses?.find((expense) => expense.concept === 'Bolsa de hielo extra')?.id;
+    const expNoted = await call('PATCH', `/locations/${location.id}/pos/cash-expenses/${expTypedId}`, { notes: 'Se acabó a media tarde' });
     const expAfterMove = await call('GET', `/locations/${location.id}/pos/cash-expenses/history`);
     await call('DELETE', `/locations/${location.id}/pos/cash-expenses/${expTypedId}`);
     staffToken = tokenForHistory;
     check(
-      'un gasto se registra con su categoría del catálogo y se le puede cambiar después',
-      expNewCategory.status === 201 && expMoved.status === 200 && expMoved.json.category === 'Garrafones y hielo' && expTyped.status === 201 &&
+      'un gasto se registra con su categoría del catálogo; después se le cambia y se le pone comentario',
+      expNewCategory.status === 201 && expMoved.status === 200 && expMoved.json.category === 'Garrafones y hielo' && expTyped.status === 201 && expNoted.json.notes === 'Se acabó a media tarde' && expAfterMove.json.expenses?.some((expense) => expense.notes === 'Se acabó a media tarde') &&
         expAfterMove.json.byCategory?.length === 1 && expAfterMove.json.byCategory[0].name === 'Garrafones y hielo' && expAfterMove.json.count === 2,
       why(expMoved),
     );
@@ -851,6 +852,35 @@ async function main() {
         houseNow.json.order?.employeeDeal?.house === true && housePay.status === 409 && waiterClosesHouse.status === 403 && houseClosed.json.order?.status === 'PAGADA' &&
         Number(houseClosed.json.order?.discount) === Number(houseClosed.json.order?.subtotal) && Number(houseClosed.json.order?.subtotal) > 0 && Number(houseClosed.json.order?.total) === 0 && (houseAlerts.json.alerts || []).some((alert) => alert.kind === 'CUENTA_DE_LA_CASA'),
       JSON.stringify({ boss: bossGivesHouse.status, before: houseBefore.json.order?.total, admin: adminGivesHouse.json.staff?.houseAccount, now: houseNow.json.order?.total, deal: houseNow.json.order?.employeeDeal, pay: housePay.status, waiter: waiterClosesHouse.status, closed: [houseClosed.json.order?.status, houseClosed.json.order?.discount, houseClosed.json.order?.subtotal, houseClosed.json.order?.total], alerts: (houseAlerts.json.alerts || []).map((alert) => alert.kind) }),
+    );
+    staffToken = waiterToken;
+    const waiterMakesAccount = await call('POST', `/locations/${location.id}/pos/accounts`, { name: 'Las Uñas' });
+    staffToken = '';
+    const nails = await call('POST', `/locations/${location.id}/pos/accounts`, { name: 'Las Uñas' });
+    const nailsTwice = await call('POST', `/locations/${location.id}/pos/accounts`, { name: 'las uñas' });
+    staffToken = waiterToken;
+    const nailsList = await call('GET', `/locations/${location.id}/pos/accounts`);
+    const nailsTab = await call('POST', tabUrl, { type: 'CUENTA', accountId: nails.json.account?.id });
+    const nailsTabId = nailsTab.json.order?.id;
+    await call('POST', `/pos/orders/${nailsTabId}/items`, { items: [{ productId: alitas.json.product?.id, quantity: 1, notes: 'Clienta' }] });
+    // Otra persona del equipo le suma a la misma cuenta.
+    staffToken = bossToken;
+    const nailsAgain = await call('POST', tabUrl, { type: 'CUENTA', accountId: nails.json.account?.id });
+    const nailsSecond = await call('POST', `/pos/orders/${nailsTabId}/items`, { items: [{ productId: alitas.json.product?.id, quantity: 1, notes: 'Empleada' }] });
+    await call('POST', `/pos/orders/${nailsTabId}/send`);
+    const nailsNow = await call('GET', `/pos/orders/${nailsTabId}`);
+    staffToken = '';
+    const removeBusy = await call('DELETE', `/locations/${location.id}/pos/accounts/${nails.json.account?.id}`);
+    const nailsPaid = await call('POST', `/pos/orders/${nailsTabId}/pay`, { payments: [{ method: 'EFECTIVO', amount: Number(nailsNow.json.order?.total) }] });
+    const removeFree = await call('DELETE', `/locations/${location.id}/pos/accounts/${nails.json.account?.id}`);
+    await agent('/pos/agent/poll', {}, agentKey).then((poll) => Promise.all((poll.json.jobs || []).map((job) => agent(`/pos/agent/jobs/${job.id}`, { ok: true }, agentKey))));
+    check(
+      'una cuenta común suma lo de todos con su nota y su fecha, paga la mitad en la semana y solo la administración la crea',
+      waiterMakesAccount.status === 403 && nails.status === 201 && nailsTwice.status === 409 && (nailsList.json.accounts || []).some((item) => item.name === 'Las Uñas') &&
+        nailsTab.status === 201 && nailsTab.json.order?.type === 'CUENTA' && nailsTab.json.order?.customerName === 'Las Uñas' && nailsAgain.json.order?.id === nailsTabId && nailsSecond.status === 201 &&
+        nailsNow.json.order?.items?.length === 2 && nailsNow.json.order?.items?.some((item) => item.notes === 'Empleada') && Boolean(nailsNow.json.order?.items?.[0]?.createdAt) &&
+        Number(nailsNow.json.order?.total) === Number(nailsNow.json.order?.subtotal) / 2 && removeBusy.status === 409 && nailsPaid.json.order?.status === 'PAGADA' && removeFree.status === 200,
+      JSON.stringify({ waiter: waiterMakesAccount.status, made: nails.status, twice: nailsTwice.status, tab: nailsTab.status, again: nailsAgain.json.order?.id === nailsTabId, second: nailsSecond.status, items: nailsNow.json.order?.items?.length, total: nailsNow.json.order?.total, subtotal: nailsNow.json.order?.subtotal, busy: removeBusy.status, paid: nailsPaid.status, free: removeFree.status }),
     );
     const emptyTable = await call('POST', tabUrl, { tableId: tableId0 });
     staffToken = waiterToken;

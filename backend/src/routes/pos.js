@@ -119,7 +119,8 @@ const stationPatchSchema = z
   .refine((data) => Object.keys(data).length > 0, atLeastOne);
 const orderSchema = z.object({
   tableId: id.optional(),
-  type: z.enum(['MESA', 'MOSTRADOR', 'PARA_LLEVAR', 'ENTREGA', 'EMPLEADO']).optional(),
+  type: z.enum(['MESA', 'MOSTRADOR', 'PARA_LLEVAR', 'ENTREGA', 'EMPLEADO', 'CUENTA']).optional(),
+  accountId: id.optional(),
   employeeId: id.optional(),
   channel: z.enum(['PISO', 'RAPPI', 'UBER_EATS', 'DIDI_FOOD', 'EVENTO', 'OTRO']).optional(),
   guests: z.coerce.number().int().min(1).max(99).optional(),
@@ -174,6 +175,8 @@ const staffPatchSchema = z
   .refine((data) => Object.keys(data).length > 0, { message: 'Debes enviar al menos un campo' });
 const staffLoginSchema = z.object({ pin });
 
+// Cuentas que duran la semana y llevan la regla del 50%: las de empleado y las comunes.
+const tabTypes = ['EMPLEADO', 'CUENTA'];
 const toCents = (value) => Math.round(Number(value || 0) * 100);
 const fromCents = (cents) => (cents / 100).toFixed(2);
 
@@ -351,7 +354,7 @@ async function turnSummary(turn, until = new Date()) {
     prisma.posOrder.count({ where: { locationId: turn.locationId, status: 'CANCELADA', cancelledAt: during } }),
     prisma.expense.aggregate({ where: { locationId: turn.locationId, paidFromCash: true, createdAt: during }, _sum: { amount: true } }),
     // Las cuentas de empleado duran toda la semana: no impiden cerrar el turno.
-    prisma.posOrder.count({ where: { locationId: turn.locationId, status: { in: openOrderStatuses }, type: { not: 'EMPLEADO' } } }),
+    prisma.posOrder.count({ where: { locationId: turn.locationId, status: { in: openOrderStatuses }, type: { notIn: tabTypes } } }),
   ]);
   const methods = new Map();
   let tips = 0;
@@ -472,7 +475,8 @@ function employeeDeal(items, now = new Date(), house = false) {
   return { discountCents: Math.floor(thisWeek / 2), thisWeekCents: thisWeek, lateCents: late, promoCents: promo, until: new Date(weekStart.getTime() + 7 * 24 * 60 * 60 * 1000) };
 }
 
-const isOpenEmployeeOrder = (order) => order.type === 'EMPLEADO' && openOrderStatuses.includes(order.status);
+const isTab = (order) => tabTypes.includes(order.type);
+const isOpenEmployeeOrder = (order) => isTab(order) && openOrderStatuses.includes(order.status);
 
 function presentOrder(order) {
   const subtotal = orderSubtotalCents(order.items);
@@ -1220,6 +1224,7 @@ async function queueJob(printer, title, data) {
 function placeName(order) {
   if (order.table) return order.table.name;
   if (order.type === 'EMPLEADO') return order.customerName ? `Empleado: ${order.customerName}` : 'Empleado';
+  if (order.type === 'CUENTA') return order.customerName || 'Cuenta común';
   if (order.type === 'PARA_LLEVAR' || order.type === 'ENTREGA') {
     const label = order.type === 'ENTREGA' ? 'A domicilio' : 'Para llevar';
     return order.customerName ? `${label}: ${order.customerName}` : label;
@@ -1502,8 +1507,9 @@ posRouter.get(
       // La mesa es de otro mesero: se ve ocupada pero no se puede abrir.
       locked: Boolean(viewer && !viewer.posManager && order.staffId && order.staffId !== viewer.id),
       openedAt: order.openedAt,
-      total: fromCents(Math.max(0, orderSubtotalCents(order.items) - (order.type === 'EMPLEADO' ? employeeDeal(order.items, new Date(), order.houseAccount).discountCents : toCents(order.discount)))),
+      total: fromCents(Math.max(0, orderSubtotalCents(order.items) - (isTab(order) ? employeeDeal(order.items, new Date(), order.houseAccount).discountCents : toCents(order.discount)))),
       employeeId: order.employeeId,
+      accountId: order.accountId,
       pendingInKitchen: order.items.filter((item) => item.status === 'ENVIADO').length,
       unsent: order.items.filter((item) => item.status === 'CAPTURADO').length,
     }));
@@ -1550,6 +1556,23 @@ posRouter.post(
     } else {
       data.employeeId = undefined;
     }
+    let sharedAccount = false;
+    if (type === 'CUENTA') {
+      if (!data.accountId) throw new HttpError(400, 'Elige la cuenta');
+      const account = await prisma.posAccount.findFirst({ where: { id: data.accountId, locationId: location.id, active: true } });
+      if (!account) throw new HttpError(404, 'Esa cuenta no existe');
+      // Una sola cuenta abierta: todo lo que pidan se va sumando ahí.
+      const existing = await prisma.posOrder.findFirst({ where: { locationId: location.id, type: 'CUENTA', accountId: account.id, status: { in: openOrderStatuses } }, include: orderInclude });
+      if (existing) {
+        res.json({ ok: true, order: presentOrder(existing) });
+        return;
+      }
+      data.customerName = account.name;
+      data.tableId = undefined;
+      sharedAccount = true;
+    } else {
+      data.accountId = undefined;
+    }
     // Para llevar y a domicilio: el cliente queda en el directorio, por su teléfono.
     const phone = phoneDigits(customerPhone);
     if (customerPhone && !phone) throw new HttpError(400, 'El teléfono debe tener 10 dígitos');
@@ -1591,7 +1614,8 @@ posRouter.post(
             locationId: location.id,
             folio: (last._max.folio || 0) + 1,
             openedById: accountId(req),
-            staffId: staff ? staff.id : null,
+            // Una cuenta común no es de un mesero: cualquiera del equipo le puede agregar.
+            staffId: staff && !sharedAccount ? staff.id : null,
           },
           include: orderInclude,
         });
@@ -1966,7 +1990,7 @@ posRouter.post(
 
     const subtotal = orderSubtotalCents(items);
     // En cuentas de empleado el descuento lo pone el sistema; lo que mande la pantalla se ignora.
-    const isEmployee = order.type === 'EMPLEADO';
+    const isEmployee = isTab(order);
     if (isEmployee && order.houseAccount) throw new HttpError(409, 'Esta es una cuenta de la casa: se cierra sin cobro');
     const discountCents = isEmployee ? employeeDeal(items, new Date(), order.houseAccount).discountCents : toCents(discount);
     // Si ya se cobraron productos por separado, aquí solo se cobra lo que falta.
@@ -2035,7 +2059,7 @@ posRouter.post(
     if (!openOrderStatuses.includes(order.status)) throw new HttpError(409, 'La orden ya está cerrada');
     const { items: picked, payments } = payItemsSchema.parse(req.body);
     const cashier = await requireOwnOrder(req, order, location.businessId);
-    if (order.type === 'EMPLEADO') throw new HttpError(409, 'La cuenta de empleado se cobra completa, para aplicar bien su descuento de la semana');
+    if (isTab(order)) throw new HttpError(409, 'Esta cuenta se cobra completa, para aplicar bien su descuento de la semana');
     await requireOpenTurn(location.id);
 
     const items = await prisma.posOrderItem.findMany({ where: { orderId: order.id }, include: { modifiers: true } });
@@ -2308,6 +2332,52 @@ posRouter.post(
       console.error('No se pudo imprimir el cierre de turno', error);
     }
     res.json({ ok: true, turn: presentTurn(closed) });
+  }),
+);
+
+// ---------- Cuentas comunes ----------
+
+posRouter.get(
+  '/locations/:locationId/pos/accounts',
+  posAuth,
+  handler(async (req, res) => {
+    const { location } = await requireLocationAccess(req.userId, req.params.locationId);
+    const accounts = await prisma.posAccount.findMany({ where: { locationId: location.id, active: true }, orderBy: { createdAt: 'asc' }, select: { id: true, name: true } });
+    res.json({ ok: true, accounts });
+  }),
+);
+
+// Crear y quitar cuentas comunes es de la administración, sin PIN.
+async function requireAccountAdmin(req) {
+  const { location } = await requireLocationAccess(req.userId, req.params.locationId, managerRoles);
+  if (await staffFrom(req, location.businessId)) throw new HttpError(403, 'Esto se hace desde la cuenta de administración, sin PIN');
+  return location;
+}
+
+posRouter.post(
+  '/locations/:locationId/pos/accounts',
+  posAuth,
+  handler(async (req, res) => {
+    const location = await requireAccountAdmin(req);
+    const { name } = z.object({ name: z.string().trim().min(2).max(40) }).parse(req.body);
+    const same = await prisma.posAccount.findFirst({ where: { locationId: location.id, active: true, name: { equals: name, mode: 'insensitive' } } });
+    if (same) throw new HttpError(409, 'Ya hay una cuenta con ese nombre');
+    const account = await prisma.posAccount.create({ data: { locationId: location.id, name }, select: { id: true, name: true } });
+    res.status(201).json({ ok: true, account });
+  }),
+);
+
+posRouter.delete(
+  '/locations/:locationId/pos/accounts/:accountId',
+  posAuth,
+  handler(async (req, res) => {
+    const location = await requireAccountAdmin(req);
+    const account = await prisma.posAccount.findFirst({ where: { id: req.params.accountId, locationId: location.id, active: true } });
+    if (!account) throw new HttpError(404, 'Esa cuenta no existe');
+    const open = await prisma.posOrder.count({ where: { accountId: account.id, status: { in: openOrderStatuses } } });
+    if (open) throw new HttpError(409, 'Esa cuenta tiene consumo sin pagar; cóbrala antes de quitarla');
+    await prisma.posAccount.update({ where: { id: account.id }, data: { active: false } });
+    res.json({ ok: true });
   }),
 );
 
@@ -2779,6 +2849,7 @@ const cashExpenseSchema = z.object({
   concept: z.string().trim().min(2).max(120),
   amount: z.coerce.number().positive().max(1000000),
   categoryId: id.optional(),
+  notes: z.string().trim().max(300).optional(),
 });
 const mexicoToday = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' });
 
@@ -2807,6 +2878,7 @@ async function cashExpensesOf(location, date) {
     expenses: expenses.map((expense) => ({
       id: expense.id,
       concept: expense.concept,
+      notes: expense.notes,
       amount: fromCents(toCents(expense.amount)),
       category: expense.category.name,
       by: nameOf(expense),
@@ -2883,6 +2955,7 @@ posRouter.get(
         id: expense.id,
         day: expense.date.toISOString().slice(0, 10),
         concept: expense.concept,
+        notes: expense.notes,
         amount: fromCents(toCents(expense.amount)),
         category: expense.category.name,
         by: nameOf(expense),
@@ -2916,6 +2989,7 @@ posRouter.post(
         categoryId: category.id,
         date: new Date(`${date}T00:00:00.000Z`),
         concept: data.concept,
+        notes: data.notes || null,
         amount: fromCents(toCents(data.amount)),
         method: 'EFECTIVO',
         paidFromCash: true,
@@ -2942,22 +3016,26 @@ posRouter.delete(
   }),
 );
 
-// Cambiar la categoría de un gasto de caja ya registrado. Solo la administración.
+// Cambiar la categoría o el comentario de un gasto de caja ya registrado. Solo la administración.
 posRouter.patch(
   '/locations/:locationId/pos/cash-expenses/:expenseId',
   posAuth,
   handler(async (req, res) => {
     const { location } = await requireLocationAccess(req.userId, req.params.locationId, managerRoles);
     if (await staffFrom(req, location.businessId)) throw new HttpError(403, 'Esto se hace desde la cuenta de administración, sin PIN');
-    const { categoryId } = z.object({ categoryId: id }).parse(req.body);
-    const [expense, category] = await Promise.all([
-      prisma.expense.findFirst({ where: { id: req.params.expenseId, locationId: location.id, paidFromCash: true } }),
-      prisma.expenseCategory.findFirst({ where: { id: categoryId, businessId: location.businessId } }),
-    ]);
+    const { categoryId, notes } = z
+      .object({ categoryId: id.optional(), notes: z.string().trim().max(300).optional() })
+      .refine((data) => data.categoryId !== undefined || data.notes !== undefined, { message: 'Debes enviar al menos un campo' })
+      .parse(req.body);
+    const expense = await prisma.expense.findFirst({ where: { id: req.params.expenseId, locationId: location.id, paidFromCash: true }, include: { category: { select: { name: true } } } });
     if (!expense) throw new HttpError(404, 'Gasto no encontrado');
-    if (!category) throw new HttpError(400, 'Esa categoría no es de este negocio');
-    await prisma.expense.update({ where: { id: expense.id }, data: { categoryId: category.id } });
-    res.json({ ok: true, category: category.name });
+    const category = categoryId ? await prisma.expenseCategory.findFirst({ where: { id: categoryId, businessId: location.businessId } }) : null;
+    if (categoryId && !category) throw new HttpError(400, 'Esa categoría no es de este negocio');
+    const updated = await prisma.expense.update({
+      where: { id: expense.id },
+      data: { ...(category ? { categoryId: category.id } : {}), ...(notes !== undefined ? { notes: notes || null } : {}) },
+    });
+    res.json({ ok: true, category: category ? category.name : expense.category.name, notes: updated.notes });
   }),
 );
 
@@ -3266,7 +3344,7 @@ posRouter.get(
       if (order.houseAccount && order.status === 'PAGADA' && toCents(order.discount) > 0) {
         alerts.push({ ...base, kind: 'CUENTA_DE_LA_CASA', at: order.closedAt || order.openedAt, by: null, reason: null, amount: fromCents(toCents(order.discount)), detail: `Consumo sin cobro: ${order.items.filter((item) => item.status !== 'CANCELADO').map((item) => `${item.quantity} ${item.name}`).join(', ')}` });
       }
-      if (toCents(order.discount) > 0 && order.type !== 'EMPLEADO') {
+      if (toCents(order.discount) > 0 && !isTab(order)) {
         alerts.push({ ...base, kind: 'DESCUENTO', at: order.closedAt || order.openedAt, by: null, reason: null, amount: fromCents(toCents(order.discount)), detail: `Sobre un consumo de $${fromCents(orderSubtotalCents(order.items))}` });
       }
     });
@@ -3276,7 +3354,7 @@ posRouter.get(
     // Cuentas de empleado con consumo de semanas pasadas sin pagar: ya van a precio completo.
     if (range.start <= new Date() && new Date() < range.end) {
       const staffTabs = await prisma.posOrder.findMany({
-        where: { locationId: location.id, type: 'EMPLEADO', status: { in: openOrderStatuses } },
+        where: { locationId: location.id, type: { in: tabTypes }, status: { in: openOrderStatuses } },
         include: { items: { include: { modifiers: true } }, staff: { select: { name: true } } },
       });
       staffTabs.forEach((order) => {

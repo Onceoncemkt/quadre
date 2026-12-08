@@ -51,6 +51,7 @@ export type OrderSummary = {
   pendingInKitchen: number
   unsent: number
   employeeId?: string | null
+  accountId?: string | null
 }
 
 export type FloorTable = {
@@ -78,6 +79,7 @@ export type OrderItem = {
   quantity: number
   notes: string | null
   status: ItemStatus
+  createdAt?: string
   paidAt?: string | null
   // Comensal al que se anotó; vacío = para compartir.
   seat?: number | null
@@ -260,7 +262,7 @@ export type ExpenseHistory = {
   total: string
   byCategory: Array<{ name: string; total: string }>
   byDay: Array<{ day: string; total: string }>
-  expenses: Array<{ id: string; day: string; concept: string; amount: string; category: string; by: string | null; at: string; closed: boolean }>
+  expenses: Array<{ id: string; day: string; concept: string; notes?: string | null; amount: string; category: string; by: string | null; at: string; closed: boolean }>
 }
 
 export type CashExpenses = {
@@ -365,10 +367,12 @@ export const posApi = {
   expenseHistory: (token: string, locationId: string, from: string, to: string) =>
     request<ExpenseHistory>(token, 'GET', `/locations/${locationId}/pos/cash-expenses/history?from=${from}&to=${to}`),
   cashExpenses: (token: string, locationId: string) => request<CashExpenses>(token, 'GET', `/locations/${locationId}/pos/cash-expenses`),
-  addCashExpense: (token: string, locationId: string, payload: { concept: string; amount: number; categoryId?: string }) =>
+  addCashExpense: (token: string, locationId: string, payload: { concept: string; amount: number; categoryId?: string; notes?: string }) =>
     request<CashExpenses>(token, 'POST', `/locations/${locationId}/pos/cash-expenses`, payload),
   moveCashExpense: (token: string, locationId: string, expenseId: string, categoryId: string) =>
     request<{ category: string }>(token, 'PATCH', `/locations/${locationId}/pos/cash-expenses/${expenseId}`, { categoryId }),
+  noteCashExpense: (token: string, locationId: string, expenseId: string, notes: string) =>
+    request<{ notes: string | null }>(token, 'PATCH', `/locations/${locationId}/pos/cash-expenses/${expenseId}`, { notes }),
   removeCashExpense: (token: string, locationId: string, expenseId: string) =>
     request<CashExpenses>(token, 'DELETE', `/locations/${locationId}/pos/cash-expenses/${expenseId}`),
   productStats: (token: string, locationId: string, from: string, to: string) =>
@@ -484,9 +488,13 @@ export const posApi = {
     payload:
       | { tableId: string; guests: number; separate?: boolean }
       | { type: 'PARA_LLEVAR' | 'ENTREGA'; customerName: string; customerPhone?: string; customerAddress?: string }
-      | { type: 'EMPLEADO'; employeeId: string },
+      | { type: 'EMPLEADO'; employeeId: string }
+      | { type: 'CUENTA'; accountId: string },
   ) =>
     request<{ order: Order }>(token, 'POST', `/locations/${locationId}/pos/orders`, payload),
+  accounts: (token: string, locationId: string) => request<{ accounts: Array<{ id: string; name: string }> }>(token, 'GET', `/locations/${locationId}/pos/accounts`),
+  createAccount: (token: string, locationId: string, name: string) => request<{ account: { id: string; name: string } }>(token, 'POST', `/locations/${locationId}/pos/accounts`, { name }),
+  removeAccount: (token: string, locationId: string, accountId: string) => request<{ ok: true }>(token, 'DELETE', `/locations/${locationId}/pos/accounts/${accountId}`),
   employees: (token: string, locationId: string) => request<{ employees: Array<{ id: string; name: string }> }>(token, 'GET', `/locations/${locationId}/pos/employees`),
   closeHouse: (token: string, orderId: string) => request<{ order: Order }>(token, 'POST', `/pos/orders/${orderId}/close-house`),
   deleteOrder: (token: string, orderId: string) => request<{ ok: true }>(token, 'DELETE', `/pos/orders/${orderId}`),

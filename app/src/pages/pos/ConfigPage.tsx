@@ -240,6 +240,63 @@ function StaffRow({ member, busy, onSave, onRemove }: { member: StaffMember; bus
   )
 }
 
+// Cuentas comunes: grupos que consumen a crédito durante la semana, como un negocio vecino.
+function AccountsCard({ token, locationId }: { token: string; locationId: string }) {
+  const [accounts, setAccounts] = useState<Array<{ id: string; name: string }>>([])
+  const [name, setName] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [version, setVersion] = useState(0)
+
+  useEffect(() => {
+    let cancelled = false
+    posApi
+      .accounts(token, locationId)
+      .then((data) => {
+        if (!cancelled) setAccounts(data.accounts)
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [token, locationId, version])
+
+  async function act(action: () => Promise<unknown>) {
+    setBusy(true)
+    setError('')
+    try {
+      await action()
+      setName('')
+      setVersion((value) => value + 1)
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Algo salió mal')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="pos-cfg-card">
+      <h3>Cuentas comunes</h3>
+      <p className="pos-hint">Para un grupo que consume durante la semana y paga junto, como el negocio de enfrente. Cada una aparece como pestaña en Sala y lleva la misma regla que las cuentas de empleado: mitad de precio si se paga dentro de la semana, completo si se pasa.</p>
+      {error && <p className="pos-alert pos-alert-error" role="alert">{error}</p>}
+      <ul className="pos-cfg-rows">
+        {!accounts.length && <li className="pos-hint">Aún no hay cuentas comunes.</li>}
+        {accounts.map((account) => (
+          <li key={account.id} className="pos-cfg-row">
+            <strong>{account.name}</strong>
+            <button type="button" className="pos-link" disabled={busy} onClick={() => act(() => posApi.removeAccount(token, locationId, account.id))}>Quitar</button>
+          </li>
+        ))}
+      </ul>
+      <form className="pos-inline-form" onSubmit={(event) => { event.preventDefault(); if (name.trim().length >= 2) act(() => posApi.createAccount(token, locationId, name.trim())) }}>
+        <input aria-label="Nombre de la cuenta común" placeholder="Nombre, ej. Las Uñas" maxLength={40} value={name} onChange={(event) => setName(event.target.value)} />
+        <button type="submit" className="pos-btn pos-btn-primary" disabled={busy || name.trim().length < 2}>Agregar cuenta</button>
+      </form>
+    </div>
+  )
+}
+
 function StationCard({ station, categories, busy, onSave }: {
   station: AdminStation
   categories: AdminCategory[]
@@ -631,6 +688,8 @@ export function ConfigPage({ section = 'config' }: { section?: 'menu' | 'cliente
           </div>
         </section>
       )}
+
+      {tab === 'team' && token && location && <AccountsCard token={token} locationId={location.id} />}
 
       {tab === 'options' && (
         <ModifiersPanel token={token} businessId={businessId} groups={config?.modifierGroups || []} categories={categories} busy={busy} save={save} />

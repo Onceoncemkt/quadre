@@ -61,6 +61,9 @@ export function GastosPage() {
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
   const [movingId, setMovingId] = useState('')
+  const [comment, setComment] = useState('')
+  // Gasto al que se le está escribiendo comentario, y el texto.
+  const [noting, setNoting] = useState<{ id: string; text: string } | null>(null)
   const [reload, setReload] = useState(0)
 
   const currentLocationId = location?.id || ''
@@ -115,7 +118,8 @@ export function GastosPage() {
   function addExpense() {
     if (!token || !ready) return
     act(async () => {
-      await posApi.addCashExpense(token, currentLocationId, { concept: concept.trim(), amount: Number(amount), ...(categoryId ? { categoryId } : {}) })
+      await posApi.addCashExpense(token, currentLocationId, { concept: concept.trim(), amount: Number(amount), ...(categoryId ? { categoryId } : {}), ...(comment.trim() ? { notes: comment.trim() } : {}) })
+      setComment('')
       const saved = `Gasto registrado: ${concept.trim()}, ${fmt(amount)}`
       setConcept('')
       setAmount('')
@@ -174,6 +178,7 @@ export function GastosPage() {
               <option key={category.id} value={category.id}>{category.name}</option>
             ))}
           </select>
+          <input aria-label="Comentario del gasto" placeholder="Comentario (opcional)" maxLength={300} value={comment} onChange={(event) => setComment(event.target.value)} />
           <button type="submit" className="pos-btn pos-btn-primary" disabled={busy || !ready}>Registrar gasto</button>
         </form>
       )}
@@ -200,8 +205,8 @@ export function GastosPage() {
                 className="pos-btn"
                 onClick={() =>
                   download(`gastos-de-caja-${data.from}-a-${data.to}.csv`, [
-                    ['Día', 'Hora', 'Concepto', 'Categoría', 'Quién lo registró', 'Monto', 'En un corte'],
-                    ...data.expenses.map((expense) => [expense.day, clock.format(new Date(expense.at)), expense.concept, expense.category, expense.by || '', expense.amount, expense.closed ? 'Sí' : 'No']),
+                    ['Día', 'Hora', 'Concepto', 'Comentario', 'Categoría', 'Quién lo registró', 'Monto', 'En un corte'],
+                    ...data.expenses.map((expense) => [expense.day, clock.format(new Date(expense.at)), expense.concept, expense.notes || '', expense.category, expense.by || '', expense.amount, expense.closed ? 'Sí' : 'No']),
                   ])
                 }
               >
@@ -247,6 +252,26 @@ export function GastosPage() {
                         <li key={expense.id}>
                           <span>
                             {expense.concept}
+                            {expense.notes && noting?.id !== expense.id && <small className="pos-expense-note">{expense.notes}</small>}
+                            {noting?.id === expense.id && (
+                              <form
+                                className="pos-inline-form"
+                                onSubmit={(event) => {
+                                  event.preventDefault()
+                                  if (!token) return
+                                  const text = noting.text.trim()
+                                  setNoting(null)
+                                  act(async () => {
+                                    await posApi.noteCashExpense(token, currentLocationId, expense.id, text)
+                                    return text ? `Comentario guardado en ${expense.concept}` : `Comentario quitado de ${expense.concept}`
+                                  })
+                                }}
+                              >
+                                <input aria-label={`Comentario de ${expense.concept}`} placeholder="Comentario" maxLength={300} autoFocus value={noting.text} onChange={(event) => setNoting({ id: expense.id, text: event.target.value })} />
+                                <button type="submit" className="pos-btn pos-btn-primary" disabled={busy}>Guardar</button>
+                                <button type="button" className="pos-btn" onClick={() => setNoting(null)}>No cambiar</button>
+                              </form>
+                            )}
                             <small>{[expense.category, expense.by ? `lo registró ${expense.by}` : '', clock.format(new Date(expense.at)), expense.closed ? 'ya en un corte' : 'aún sin corte'].filter(Boolean).join(', ')}</small>
                           </span>
                           <span className="pos-expense-row-end">
@@ -271,6 +296,9 @@ export function GastosPage() {
                               </select>
                             ) : (
                               categories.length > 1 && <button type="button" className="pos-link" onClick={() => setMovingId(expense.id)}>Cambiar categoría</button>
+                            )}
+                            {noting?.id !== expense.id && (
+                              <button type="button" className="pos-link" onClick={() => setNoting({ id: expense.id, text: expense.notes || '' })}>{expense.notes ? 'Editar comentario' : 'Agregar comentario'}</button>
                             )}
                             <span className="q-mono">{fmt(expense.amount)}</span>
                           </span>
