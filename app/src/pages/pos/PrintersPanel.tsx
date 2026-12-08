@@ -39,10 +39,25 @@ export function PrintersPanel({ token, location, stations, onStationsChanged }: 
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
   const [confirmKey, setConfirmKey] = useState(false)
+  const [webKey, setWebKey] = useState<string | null | undefined>(undefined)
+  const [confirmWeb, setConfirmWeb] = useState(false)
   const [draft, setDraft] = useState<{ name: string; systemName: string; paper: 80 | 58 }>({ name: '', systemName: '', paper: 80 })
 
   const load = useCallback(async () => {
     setData(await posApi.printing(token, location.id))
+  }, [token, location.id])
+
+  useEffect(() => {
+    let cancelled = false
+    posApi
+      .webKey(token, location.id)
+      .then((data) => {
+        if (!cancelled) setWebKey(data.key)
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
   }, [token, location.id])
 
   // Se refresca solo para ver si el equipo está conectado y cómo van los tickets.
@@ -233,6 +248,36 @@ export function PrintersPanel({ token, location, stations, onStationsChanged }: 
           <p className="pos-hint">Un producto sale en la impresora de su estación. Las estaciones y sus categorías se arman en la pestaña Estaciones.</p>
         </div>
       )}
+
+      <div className="pos-cfg-card">
+        <h3>Pedidos del menú web</h3>
+        <p className="pos-hint">Con estos dos datos, el menú en línea manda los pedidos a esta sucursal. Llegan a Sala para que alguien los acepte, y se imprime un aviso en la impresora de la cuenta.</p>
+        {webKey && (
+          <>
+            <label className="pos-form-stack">
+              Dirección del servidor
+              <input readOnly value={API_URL.replace(/\/$/, '')} onFocus={(event) => event.target.select()} />
+            </label>
+            <label className="pos-form-stack">
+              Llave de la sucursal
+              <input readOnly value={webKey} onFocus={(event) => event.target.select()} />
+            </label>
+          </>
+        )}
+        {webKey === null && (
+          <button type="button" className="pos-btn pos-btn-primary" disabled={busy} onClick={() => act(async () => setWebKey((await posApi.newWebKey(token, location.id)).key), 'Llave creada')}>
+            Activar pedidos web
+          </button>
+        )}
+        {webKey && !confirmWeb && <button type="button" className="pos-link" onClick={() => setConfirmWeb(true)}>Cambiar la llave</button>}
+        {webKey && confirmWeb && (
+          <div className="pos-inline-form">
+            <span className="pos-hint is-warn">El menú en línea dejará de mandar pedidos hasta que se le ponga la llave nueva.</span>
+            <button type="button" className="pos-btn pos-btn-danger" disabled={busy} onClick={() => { setConfirmWeb(false); act(async () => setWebKey((await posApi.newWebKey(token, location.id)).key), 'Llave nueva creada') }}>Sí, cambiarla</button>
+            <button type="button" className="pos-btn" onClick={() => setConfirmWeb(false)}>No</button>
+          </div>
+        )}
+      </div>
 
       {data.recent.length > 0 && (
         <div className="pos-cfg-card">

@@ -31,7 +31,11 @@ function isAllowedOrigin(origin) {
   return isLocalhost || isQuadre || isVercel;
 }
 
-app.use(
+// Los pedidos del menú web llegan desde el sitio del restaurante, que vive en
+// otro dominio: esta ruta pública acepta cualquier origen (la protege su llave).
+app.use('/pos/web', cors({ origin: true, methods: ['POST', 'OPTIONS'], allowedHeaders: ['Content-Type'] }));
+
+const appCors =
   cors({
     origin(origin, callback) {
       if (isAllowedOrigin(origin)) {
@@ -42,8 +46,9 @@ app.use(
     },
     methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization', 'X-Pos-Staff'],
-  }),
-);
+  });
+// Todo lo demás solo se abre a los dominios de Quadre.
+app.use((req, res, next) => (req.path.startsWith('/pos/web/') ? next() : appCors(req, res, next)));
 
 app.use(healthRouter);
 app.use(waitlistRouter);

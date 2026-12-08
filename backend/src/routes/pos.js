@@ -4,14 +4,15 @@
 // producción y cobro. Los montos se calculan en centavos enteros.
 // ============================================================
 const crypto = require('crypto');
-const { Router } = require('express');
+const express = require('express');
+const { Router } = express;
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const rateLimit = require('express-rate-limit');
 const { z } = require('zod');
 const { prisma } = require('../lib/prisma');
 const { verifyAuthToken } = require('../lib/auth');
-const { kitchenTicket, billTicket, testTicket } = require('../lib/escpos');
+const { kitchenTicket, billTicket, testTicket, webOrderTicket } = require('../lib/escpos');
 
 const posRouter = Router();
 const managerRoles = ['OWNER', 'ADMIN', 'MANAGER'];
@@ -1929,6 +1930,263 @@ posRouter.post(
     });
     const updated = await prisma.posOrder.findUnique({ where: { id: order.id }, include: orderInclude });
     res.json({ ok: true, order: presentOrder(updated), closed: everythingPaid });
+  }),
+);
+
+// ---------- Pedidos del menú web ----------
+
+const webLimiter = rateLimit({ windowMs: 10 * 60 * 1000, limit: 12, standardHeaders: true, legacyHeaders: false });
+const webText = (max) => z.string().trim().max(max).optional();
+const webOrderSchema = z.object({
+  code: z.string().trim().regex(/^[A-Z0-9]{4,8}$/),
+  mode: z.enum(['RECOGER', 'DOMICILIO']),
+  name: z.string().trim().min(1).max(60),
+  address: webText(300),
+  reference: webText(300),
+  location: z.object({ lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180) }).nullable().optional(),
+  payment: webText(40),
+  cashWith: webText(20),
+  notes: webText(500),
+  lines: z
+    .array(
+      z.object({
+        name: z.string().trim().min(1).max(120),
+        section: webText(60),
+        quantity: z.number().int().min(1).max(99),
+        unitPrice: z.number().min(0).max(100000),
+        details: z.array(z.string().trim().max(300)).max(12).optional(),
+      }),
+    )
+    .min(1)
+    .max(60),
+  containers: z.object({ count: z.number().int().min(0).max(500), total: z.number().min(0).max(100000) }).optional(),
+  deliveryFee: z.number().min(0).max(5000).nullable().optional(),
+  deliveryKm: z.number().min(0).max(200).nullable().optional(),
+});
+
+const plainText = (value) => String(value || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+
+function webOrderTotalCents(data) {
+  const products = data.lines.reduce((sum, line) => sum + toCents(line.unitPrice) * line.quantity, 0);
+  return products + toCents(data.containers ? data.containers.total : 0) + toCents(data.mode === 'DOMICILIO' ? data.deliveryFee || 0 : 0);
+}
+
+const presentWebOrder = (row) => ({
+  id: row.id,
+  code: row.code,
+  mode: row.mode,
+  customerName: row.customerName,
+  total: fromCents(toCents(row.total)),
+  status: row.status,
+  createdAt: row.createdAt,
+  orderId: row.orderId,
+  ...row.payload,
+});
+
+// Lo llama el sitio del menú cuando el cliente manda su pedido. Es público:
+// la llave de la sucursal y el límite de intentos lo protegen del abuso.
+posRouter.post(
+  '/pos/web/:key/orders',
+  webLimiter,
+  // El sitio lo manda como texto para que el navegador lo entregue aunque la
+  // persona ya haya saltado a WhatsApp.
+  express.text({ type: 'text/plain', limit: '100kb' }),
+  handler(async (req, res) => {
+    const location = await prisma.location.findUnique({ where: { webOrderKey: req.params.key } });
+    if (!location) throw new HttpError(404, 'Este restaurante no está recibiendo pedidos en línea');
+    let body = req.body;
+    if (typeof body === 'string') {
+      try {
+        body = JSON.parse(body);
+      } catch {
+        throw new HttpError(400, 'El pedido llegó incompleto');
+      }
+    }
+    const data = webOrderSchema.parse(body);
+    const { code, mode, name, ...payload } = data;
+    // El mismo pedido puede llegar dos veces (doble toque): se queda el primero.
+    const existing = await prisma.posWebOrder.findUnique({ where: { locationId_code: { locationId: location.id, code } } });
+    if (existing) {
+      res.json({ ok: true, code, repeated: true });
+      return;
+    }
+    const total = webOrderTotalCents(data);
+    await prisma.posWebOrder.create({
+      data: { locationId: location.id, code, mode, customerName: name, total: fromCents(total), payload },
+    });
+    // Aviso impreso en caja, para que nadie tenga que estar viendo la pantalla.
+    try {
+      if (location.posBillPrinterId) {
+        const printer = await prisma.posPrinter.findUnique({ where: { id: location.posBillPrinterId } });
+        if (printer) {
+          await queueJob(
+            printer,
+            `Pedido web ${code}`,
+            webOrderTicket(printer, { code, mode, name, total: fromCents(total), lines: data.lines, payment: data.payment, address: data.address }),
+          );
+        }
+      }
+    } catch (error) {
+      console.error('No se pudo imprimir el aviso del pedido web', error);
+    }
+    res.status(201).json({ ok: true, code });
+  }),
+);
+
+// Pedidos web de hoy: los pendientes primero.
+posRouter.get(
+  '/locations/:locationId/pos/web-orders',
+  posAuth,
+  handler(async (req, res) => {
+    const { location } = await requireLocationAccess(req.userId, req.params.locationId);
+    const since = new Date(Date.now() - 18 * 60 * 60 * 1000);
+    const rows = await prisma.posWebOrder.findMany({
+      where: { locationId: location.id, createdAt: { gte: since } },
+      orderBy: { createdAt: 'desc' },
+      take: 40,
+    });
+    res.json({ ok: true, enabled: Boolean(location.webOrderKey), orders: rows.filter((row) => row.status === 'PENDIENTE').map(presentWebOrder) });
+  }),
+);
+
+async function requireWebOrder(req) {
+  const row = await prisma.posWebOrder.findUnique({ where: { id: req.params.webOrderId } });
+  if (!row) throw new HttpError(404, 'Pedido no encontrado');
+  const { location, membership } = await requireLocationAccess(req.userId, row.locationId);
+  await requireAuthorizer(req, location, membership);
+  if (row.status !== 'PENDIENTE') throw new HttpError(409, row.status === 'ACEPTADO' ? 'Ese pedido ya fue aceptado' : 'Ese pedido ya fue rechazado');
+  return { row, location };
+}
+
+// Aceptar: se vuelve una cuenta para llevar o a domicilio y sale a cocina.
+posRouter.post(
+  '/pos/web-orders/:webOrderId/accept',
+  posAuth,
+  handler(async (req, res) => {
+    const { row, location } = await requireWebOrder(req);
+    const data = row.payload;
+    const staff = await staffFrom(req, location.businessId);
+    const [products, stations] = await Promise.all([
+      prisma.menuProduct.findMany({ where: { businessId: location.businessId }, include: { category: { select: { id: true, name: true } } } }),
+      prisma.posStation.findMany({
+        where: { locationId: location.id, active: true, kind: 'PRODUCCION' },
+        orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
+        include: { categories: { select: { categoryId: true } } },
+      }),
+    ]);
+    const stationByCategory = new Map();
+    stations.forEach((station) => station.categories.forEach(({ categoryId }) => {
+      if (!stationByCategory.has(categoryId)) stationByCategory.set(categoryId, station.id);
+    }));
+    const categoryByName = new Map(products.map((product) => [plainText(product.category.name), product.category.id]));
+    // El sitio y Quadre no siempre nombran igual: se busca el producto por su
+    // nombre con y sin la sección; si no aparece, al menos se manda a la
+    // estación de la categoría que se llama como la sección.
+    const findProduct = (line) => {
+      const base = plainText(line.name.split(',')[0]);
+      const section = plainText(line.section);
+      const singular = section.replace(/s$/, '');
+      const wanted = [plainText(line.name), base, `${singular} ${base}`, `${section} ${base}`];
+      return (
+        products.find((product) => wanted.includes(plainText(product.name))) ||
+        products.find((product) => plainText(product.category.name) === section && plainText(product.name).startsWith(base)) ||
+        null
+      );
+    };
+
+    const sentAt = new Date();
+    const notes = [
+      `Pedido web ${row.code}`,
+      data.payment ? `Paga con ${data.payment}${data.cashWith ? ` (trae $${data.cashWith})` : ''}` : null,
+      row.mode === 'DOMICILIO' && data.address ? `Dirección: ${data.address}` : null,
+      row.mode === 'DOMICILIO' && data.reference ? `Referencias: ${data.reference}` : null,
+      row.mode === 'DOMICILIO' && data.location ? `Mapa: https://maps.google.com/?q=${data.location.lat.toFixed(6)},${data.location.lng.toFixed(6)}` : null,
+      data.notes ? `Notas: ${data.notes}` : null,
+    ].filter(Boolean).join('\n');
+
+    const items = data.lines.map((line) => {
+      const product = findProduct(line);
+      const categoryId = product ? product.category.id : categoryByName.get(plainText(line.section));
+      const stationId = (categoryId && stationByCategory.get(categoryId)) || null;
+      return {
+        productId: product ? product.id : null,
+        stationId,
+        name: line.name,
+        unitPrice: fromCents(toCents(line.unitPrice)),
+        quantity: line.quantity,
+        // Sin estación no hay quien lo prepare en un monitor: queda como entregado.
+        status: stationId ? 'ENVIADO' : 'ENTREGADO',
+        sentAt,
+        modifiers: { create: (line.details || []).map((detail) => ({ name: detail, priceDelta: 0 })) },
+      };
+    });
+    const extra = (name, amount) => ({ name, unitPrice: fromCents(toCents(amount)), quantity: 1, status: 'ENTREGADO', sentAt });
+    if (data.containers && data.containers.total > 0) items.push(extra(`Contenedores para llevar (${data.containers.count})`, data.containers.total));
+    if (row.mode === 'DOMICILIO' && data.deliveryFee) items.push(extra('Envío a domicilio', data.deliveryFee));
+
+    let order = null;
+    for (let attempt = 0; attempt < 3 && !order; attempt += 1) {
+      const last = await prisma.posOrder.aggregate({ where: { locationId: location.id }, _max: { folio: true } });
+      try {
+        order = await prisma.$transaction(async (tx) => {
+          const claimed = await tx.posWebOrder.updateMany({ where: { id: row.id, status: 'PENDIENTE' }, data: { status: 'ACEPTADO', decidedAt: sentAt } });
+          if (claimed.count !== 1) throw new HttpError(409, 'Ese pedido ya fue atendido');
+          const created = await tx.posOrder.create({
+            data: {
+              locationId: location.id,
+              folio: (last._max.folio || 0) + 1,
+              type: row.mode === 'DOMICILIO' ? 'ENTREGA' : 'PARA_LLEVAR',
+              customerName: row.customerName,
+              notes,
+              openedById: accountId(req),
+              staffId: staff ? staff.id : null,
+              items: { create: items },
+            },
+            include: orderInclude,
+          });
+          await tx.posWebOrder.update({ where: { id: row.id }, data: { orderId: created.id } });
+          return created;
+        });
+      } catch (error) {
+        if (!error || error.code !== 'P2002' || attempt === 2) throw error;
+      }
+    }
+    try {
+      await queueKitchenTickets(order, order.items.filter((item) => item.status === 'ENVIADO').map((item) => item.id), stations);
+    } catch (error) {
+      console.error('No se pudo encolar la comanda del pedido web', error);
+    }
+    res.status(201).json({ ok: true, order: presentOrder(order) });
+  }),
+);
+
+posRouter.post(
+  '/pos/web-orders/:webOrderId/reject',
+  posAuth,
+  handler(async (req, res) => {
+    const { row } = await requireWebOrder(req);
+    await prisma.posWebOrder.update({ where: { id: row.id }, data: { status: 'RECHAZADO', decidedAt: new Date() } });
+    res.json({ ok: true });
+  }),
+);
+
+// La llave que va en el sitio del menú. Generar una nueva apaga la anterior.
+posRouter.get(
+  '/locations/:locationId/pos/web-key',
+  posAuth,
+  handler(async (req, res) => {
+    const { location } = await requireLocationAccess(req.userId, req.params.locationId, managerRoles);
+    res.json({ ok: true, key: location.webOrderKey });
+  }),
+);
+posRouter.post(
+  '/locations/:locationId/pos/web-key',
+  posAuth,
+  handler(async (req, res) => {
+    const { location } = await requireLocationAccess(req.userId, req.params.locationId, managerRoles);
+    const key = `web_${crypto.randomBytes(12).toString('base64url')}`;
+    await prisma.location.update({ where: { id: location.id }, data: { webOrderKey: key } });
+    res.json({ ok: true, key });
   }),
 );
 
