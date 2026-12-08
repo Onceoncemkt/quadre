@@ -582,12 +582,13 @@ async function main() {
     const expMoved = await call('PATCH', `/locations/${location.id}/pos/cash-expenses/${expenseHistory.json.expenses?.[0]?.id}`, { categoryId: expNewCategory.json.category?.id });
     const expTyped = await call('POST', `/locations/${location.id}/pos/cash-expenses`, { concept: 'Bolsa de hielo extra', amount: 1, categoryId: expNewCategory.json.category?.id });
     const expTypedId = expTyped.json.expenses?.find((expense) => expense.concept === 'Bolsa de hielo extra')?.id;
+    const expNoted = await call('PATCH', `/locations/${location.id}/pos/cash-expenses/${expTypedId}`, { notes: 'Se acabó a media tarde' });
     const expAfterMove = await call('GET', `/locations/${location.id}/pos/cash-expenses/history`);
     await call('DELETE', `/locations/${location.id}/pos/cash-expenses/${expTypedId}`);
     staffToken = tokenForHistory;
     check(
-      'un gasto se registra con su categoría del catálogo y se le puede cambiar después',
-      expNewCategory.status === 201 && expMoved.status === 200 && expMoved.json.category === 'Garrafones y hielo' && expTyped.status === 201 &&
+      'un gasto se registra con su categoría del catálogo; después se le cambia y se le pone comentario',
+      expNewCategory.status === 201 && expMoved.status === 200 && expMoved.json.category === 'Garrafones y hielo' && expTyped.status === 201 && expNoted.json.notes === 'Se acabó a media tarde' && expAfterMove.json.expenses?.some((expense) => expense.notes === 'Se acabó a media tarde') &&
         expAfterMove.json.byCategory?.length === 1 && expAfterMove.json.byCategory[0].name === 'Garrafones y hielo' && expAfterMove.json.count === 2,
       why(expMoved),
     );

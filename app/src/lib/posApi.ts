@@ -262,7 +262,7 @@ export type ExpenseHistory = {
   total: string
   byCategory: Array<{ name: string; total: string }>
   byDay: Array<{ day: string; total: string }>
-  expenses: Array<{ id: string; day: string; concept: string; amount: string; category: string; by: string | null; at: string; closed: boolean }>
+  expenses: Array<{ id: string; day: string; concept: string; notes?: string | null; amount: string; category: string; by: string | null; at: string; closed: boolean }>
 }
 
 export type CashExpenses = {
@@ -367,10 +367,12 @@ export const posApi = {
   expenseHistory: (token: string, locationId: string, from: string, to: string) =>
     request<ExpenseHistory>(token, 'GET', `/locations/${locationId}/pos/cash-expenses/history?from=${from}&to=${to}`),
   cashExpenses: (token: string, locationId: string) => request<CashExpenses>(token, 'GET', `/locations/${locationId}/pos/cash-expenses`),
-  addCashExpense: (token: string, locationId: string, payload: { concept: string; amount: number; categoryId?: string }) =>
+  addCashExpense: (token: string, locationId: string, payload: { concept: string; amount: number; categoryId?: string; notes?: string }) =>
     request<CashExpenses>(token, 'POST', `/locations/${locationId}/pos/cash-expenses`, payload),
   moveCashExpense: (token: string, locationId: string, expenseId: string, categoryId: string) =>
     request<{ category: string }>(token, 'PATCH', `/locations/${locationId}/pos/cash-expenses/${expenseId}`, { categoryId }),
+  noteCashExpense: (token: string, locationId: string, expenseId: string, notes: string) =>
+    request<{ notes: string | null }>(token, 'PATCH', `/locations/${locationId}/pos/cash-expenses/${expenseId}`, { notes }),
   removeCashExpense: (token: string, locationId: string, expenseId: string) =>
     request<CashExpenses>(token, 'DELETE', `/locations/${locationId}/pos/cash-expenses/${expenseId}`),
   productStats: (token: string, locationId: string, from: string, to: string) =>

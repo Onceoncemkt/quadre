@@ -2849,6 +2849,7 @@ const cashExpenseSchema = z.object({
   concept: z.string().trim().min(2).max(120),
   amount: z.coerce.number().positive().max(1000000),
   categoryId: id.optional(),
+  notes: z.string().trim().max(300).optional(),
 });
 const mexicoToday = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' });
 
@@ -2877,6 +2878,7 @@ async function cashExpensesOf(location, date) {
     expenses: expenses.map((expense) => ({
       id: expense.id,
       concept: expense.concept,
+      notes: expense.notes,
       amount: fromCents(toCents(expense.amount)),
       category: expense.category.name,
       by: nameOf(expense),
@@ -2953,6 +2955,7 @@ posRouter.get(
         id: expense.id,
         day: expense.date.toISOString().slice(0, 10),
         concept: expense.concept,
+        notes: expense.notes,
         amount: fromCents(toCents(expense.amount)),
         category: expense.category.name,
         by: nameOf(expense),
@@ -2986,6 +2989,7 @@ posRouter.post(
         categoryId: category.id,
         date: new Date(`${date}T00:00:00.000Z`),
         concept: data.concept,
+        notes: data.notes || null,
         amount: fromCents(toCents(data.amount)),
         method: 'EFECTIVO',
         paidFromCash: true,
@@ -3012,22 +3016,26 @@ posRouter.delete(
   }),
 );
 
-// Cambiar la categoría de un gasto de caja ya registrado. Solo la administración.
+// Cambiar la categoría o el comentario de un gasto de caja ya registrado. Solo la administración.
 posRouter.patch(
   '/locations/:locationId/pos/cash-expenses/:expenseId',
   posAuth,
   handler(async (req, res) => {
     const { location } = await requireLocationAccess(req.userId, req.params.locationId, managerRoles);
     if (await staffFrom(req, location.businessId)) throw new HttpError(403, 'Esto se hace desde la cuenta de administración, sin PIN');
-    const { categoryId } = z.object({ categoryId: id }).parse(req.body);
-    const [expense, category] = await Promise.all([
-      prisma.expense.findFirst({ where: { id: req.params.expenseId, locationId: location.id, paidFromCash: true } }),
-      prisma.expenseCategory.findFirst({ where: { id: categoryId, businessId: location.businessId } }),
-    ]);
+    const { categoryId, notes } = z
+      .object({ categoryId: id.optional(), notes: z.string().trim().max(300).optional() })
+      .refine((data) => data.categoryId !== undefined || data.notes !== undefined, { message: 'Debes enviar al menos un campo' })
+      .parse(req.body);
+    const expense = await prisma.expense.findFirst({ where: { id: req.params.expenseId, locationId: location.id, paidFromCash: true }, include: { category: { select: { name: true } } } });
     if (!expense) throw new HttpError(404, 'Gasto no encontrado');
-    if (!category) throw new HttpError(400, 'Esa categoría no es de este negocio');
-    await prisma.expense.update({ where: { id: expense.id }, data: { categoryId: category.id } });
-    res.json({ ok: true, category: category.name });
+    const category = categoryId ? await prisma.expenseCategory.findFirst({ where: { id: categoryId, businessId: location.businessId } }) : null;
+    if (categoryId && !category) throw new HttpError(400, 'Esa categoría no es de este negocio');
+    const updated = await prisma.expense.update({
+      where: { id: expense.id },
+      data: { ...(category ? { categoryId: category.id } : {}), ...(notes !== undefined ? { notes: notes || null } : {}) },
+    });
+    res.json({ ok: true, category: category ? category.name : expense.category.name, notes: updated.notes });
   }),
 );
 

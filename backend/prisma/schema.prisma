@@ -306,6 +306,7 @@ model Expense {
   moneyAccountId String?
   date          DateTime @db.Date
   concept       String
+  notes         String?  // comentario libre sobre el gasto
   amount        Decimal  @db.Decimal(12, 2)
   method        PaymentMethod
   paidFromCash  Boolean  @default(false) // salió de la caja del turno

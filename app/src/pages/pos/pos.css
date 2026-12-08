@@ -2183,7 +2183,7 @@ a.pos-link {
 /* Barra para teclear un gasto nuevo */
 .pos-expense-bar {
   display: grid;
-  grid-template-columns: minmax(200px, 3fr) auto minmax(180px, 2fr) auto;
+  grid-template-columns: minmax(180px, 3fr) auto minmax(160px, 2fr) minmax(140px, 2fr) auto;
   align-items: center;
   gap: 10px;
   padding: 12px;
@@ -2282,4 +2282,17 @@ a.pos-link {
   color: var(--muted);
   font-size: 12px;
   white-space: nowrap;
+}
+
+.pos-expense-note {
+  color: var(--ink);
+  font-style: italic;
+}
+
+.pos-detail-list form.pos-inline-form {
+  margin: 6px 0;
+}
+
+.pos-detail-list form.pos-inline-form input {
+  min-width: min(420px, 60vw);
 }
