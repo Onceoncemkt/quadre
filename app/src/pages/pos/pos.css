@@ -120,6 +120,14 @@
   text-decoration: none;
 }
 
+button.pos-nav-item {
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
 .pos-nav-item.is-current {
   background: var(--text);
   color: var(--ground);

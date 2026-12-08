@@ -49,17 +49,24 @@ function clock(totalSeconds: number) {
   return `${String(minutes).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`
 }
 
-export function MonitorPage() {
-  const { token, memberships } = useAuth()
+// Con el enlace para meseros no hay cuenta: la sesión del PIN trae el pase y la sucursal.
+type MonitorSession = { token: string; location: { id: string; name: string }; onBack: () => void }
+
+export function MonitorPage({ session }: { session?: MonitorSession }) {
+  const auth = useAuth()
+  const token = session ? session.token : auth.token
+  const memberships = auth.memberships
+  const sessionLocation = session?.location
 
   const locations = useMemo(
     () =>
+      sessionLocation ? [sessionLocation] :
       memberships.flatMap((membership) =>
         membership.business.locations
           .filter((location) => !membership.locationId || membership.locationId === location.id)
           .map((location) => ({ id: location.id, name: location.name })),
       ),
-    [memberships],
+    [memberships, sessionLocation],
   )
   const [locationId, setLocationId] = useState('')
   const location = locations.find((item) => item.id === locationId) || locations[0]
@@ -157,11 +164,11 @@ export function MonitorPage() {
     <div className="pos-shell is-dark">
       <header className="pos-top">
         <div className="pos-brand">
-          <Link to="/app" className="pos-back">Quadre</Link>
+          {session ? <span className="pos-back">Quadre</span> : <Link to="/app" className="pos-back">Quadre</Link>}
           <span className="pos-place">{location.name}</span>
         </div>
         <nav className="pos-nav" aria-label="Secciones del punto de venta">
-          <Link to="/pos" className="pos-nav-item">Sala</Link>
+          {session ? <button type="button" className="pos-nav-item" onClick={session.onBack}>Sala</button> : <Link to="/pos" className="pos-nav-item">Sala</Link>}
           <span className="pos-nav-item is-current" aria-current="page">Cocina</span>
         </nav>
         <div className="pos-top-actions">
