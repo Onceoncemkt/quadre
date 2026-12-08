@@ -540,6 +540,18 @@ async function main() {
         cashList.json.total === '60.00' && cashList.json.expenses?.[0]?.by === 'Gerente de prueba' && cashList.json.expenses?.[0]?.category === 'Gastos de caja',
       why(cashList),
     );
+    const tokenForHistory = staffToken;
+    staffToken = '';
+    const expenseHistory = await call('GET', `/locations/${location.id}/pos/cash-expenses/history`);
+    staffToken = waiterToken;
+    const historyForWaiter = await call('GET', `/locations/${location.id}/pos/cash-expenses/history`);
+    staffToken = tokenForHistory;
+    check(
+      'la administración ve el histórico de gastos de caja con totales por categoría',
+      expenseHistory.status === 200 && expenseHistory.json.count >= 1 && Number(expenseHistory.json.total) > 0 && expenseHistory.json.byCategory?.length >= 1 &&
+        expenseHistory.json.expenses?.[0]?.concept && historyForWaiter.status === 403,
+      why(expenseHistory),
+    );
     const stats = await call('GET', `/locations/${location.id}/pos/product-sales?from=${today}&to=${today}`);
     const wingsStat = stats.json.products?.find((row) => row.name === 'Alitas BBQ');
     const badRange = await call('GET', `/locations/${location.id}/pos/product-sales?from=${today}&to=2020-01-01`);

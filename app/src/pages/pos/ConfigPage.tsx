@@ -389,6 +389,7 @@ export function ConfigPage() {
           <Link to="/pos" className="pos-nav-item">Sala</Link>
           <Link to="/pos/monitor" className="pos-nav-item">Cocina</Link>
           <Link to="/pos/ventas" className="pos-nav-item">Ventas</Link>
+          <Link to="/pos/gastos" className="pos-nav-item">Gastos</Link>
           <span className="pos-nav-item is-current" aria-current="page">Configuración</span>
         </nav>
         <div className="pos-tabs">

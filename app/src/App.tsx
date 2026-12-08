@@ -8,6 +8,7 @@ import { MonitorPage } from './pages/pos/MonitorPage'
 import { PosPage } from './pages/pos/PosPage'
 import { TerminalPage } from './pages/pos/TerminalPage'
 import { VentasPage } from './pages/pos/VentasPage'
+import { GastosPage } from './pages/pos/GastosPage'
 import { RegisterPage } from './pages/RegisterPage'
 import { ProtectedRoute } from './router/ProtectedRoute'
 
@@ -33,6 +34,14 @@ function App() {
           }
         />
         <Route path="/m/:code" element={<TerminalPage />} />
+        <Route
+          path="/pos/gastos"
+          element={
+            <ProtectedRoute>
+              <GastosPage />
+            </ProtectedRoute>
+          }
+        />
         <Route
           path="/pos/ventas"
           element={
