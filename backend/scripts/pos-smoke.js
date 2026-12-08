@@ -849,8 +849,8 @@ async function main() {
       'una cuenta de la casa va al 100% siempre, promos incluidas; solo la administración la activa y se cierra sin cobro',
       bossGivesHouse.status === 403 && Number(houseBefore.json.order?.total) > 0 && adminGivesHouse.json.staff?.houseAccount === true && Number(houseNow.json.order?.total) === 0 &&
         houseNow.json.order?.employeeDeal?.house === true && housePay.status === 409 && waiterClosesHouse.status === 403 && houseClosed.json.order?.status === 'PAGADA' &&
-        houseClosed.json.order?.discount === houseClosed.json.order?.subtotal && (houseAlerts.json.alerts || []).some((alert) => alert.kind === 'CUENTA_DE_LA_CASA'),
-      why(houseClosed),
+        Number(houseClosed.json.order?.discount) === Number(houseClosed.json.order?.subtotal) && Number(houseClosed.json.order?.subtotal) > 0 && Number(houseClosed.json.order?.total) === 0 && (houseAlerts.json.alerts || []).some((alert) => alert.kind === 'CUENTA_DE_LA_CASA'),
+      JSON.stringify({ boss: bossGivesHouse.status, before: houseBefore.json.order?.total, admin: adminGivesHouse.json.staff?.houseAccount, now: houseNow.json.order?.total, deal: houseNow.json.order?.employeeDeal, pay: housePay.status, waiter: waiterClosesHouse.status, closed: [houseClosed.json.order?.status, houseClosed.json.order?.discount, houseClosed.json.order?.subtotal, houseClosed.json.order?.total], alerts: (houseAlerts.json.alerts || []).map((alert) => alert.kind) }),
     );
     const emptyTable = await call('POST', tabUrl, { tableId: tableId0 });
     staffToken = waiterToken;
