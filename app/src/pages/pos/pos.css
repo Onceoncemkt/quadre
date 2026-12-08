@@ -349,8 +349,8 @@ button.pos-nav-item {
   border-radius: 6px;
   background-color: var(--sheet);
   background-image: radial-gradient(circle, #d3d6c9 1.2px, transparent 1.4px);
-  background-size: 2.5% 4.1667%;
-  background-position: 1.25% 2.08%;
+  background-size: 3.3333% 5.5556%;
+  background-position: 1.6667% 2.7778%;
 }
 
 .pos-map.is-editing {

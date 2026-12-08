@@ -28,8 +28,10 @@ import { PinLock } from './PinLock'
 import './pos.css'
 
 // El mapa usa una cuadrícula lógica fija; en pantalla se escala a porcentajes.
-const MAP_W = 1000
-const MAP_H = 600
+// Lienzo del mapa, en unidades. Es más grande que una pantalla de mesas para
+// que haya espacio de sobra al acomodar; al ver la sala se encuadra solo.
+const MAP_W = 1500
+const MAP_H = 900
 const managerRoles = ['OWNER', 'ADMIN', 'MANAGER']
 const shapeLabels: Record<TableShape, string> = { CUADRADA: 'Cuadrada', REDONDA: 'Redonda', RECTANGULAR: 'Rectangular horizontal', RECTANGULAR_VERTICAL: 'Rectangular vertical' }
 const payMethodLabels: Array<{ value: PayMethod; label: string }> = [
@@ -404,7 +406,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
       minY = Math.min(minY, point.y - size.h / 2)
       maxY = Math.max(maxY, point.y + size.h / 2)
     })
-    const scale = clamp(Math.min((MAP_W - 50) / (maxX - minX), (MAP_H - 50) / (maxY - minY)), 0.5, 1.35)
+    const scale = clamp(Math.min((MAP_W - 50) / (maxX - minX), (MAP_H - 50) / (maxY - minY)), 0.5, 2)
     return { scale, cx: (minX + maxX) / 2, cy: (minY + maxY) / 2 }
   })()
 
