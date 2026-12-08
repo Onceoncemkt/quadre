@@ -205,6 +205,7 @@ export function VentasPage() {
           <Link to="/pos" className="pos-nav-item">Sala</Link>
           <Link to="/pos/monitor" className="pos-nav-item">Cocina</Link>
           <span className="pos-nav-item is-current" aria-current="page">Ventas</span>
+          <Link to="/pos/gastos" className="pos-nav-item">Gastos</Link>
           <Link to="/pos/config" className="pos-nav-item">Configuración</Link>
         </nav>
         <div className="pos-top-actions">

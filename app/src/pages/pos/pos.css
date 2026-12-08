@@ -2148,3 +2148,34 @@ a.pos-link {
 .pos-customer-list form {
   flex: 1;
 }
+
+/* ---------- Histórico de gastos ---------- */
+.pos-expense-cats {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  flex: 1;
+  min-width: 280px;
+}
+
+.pos-expense-cats li {
+  display: grid;
+  grid-template-columns: minmax(120px, 1fr) minmax(80px, 2fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 0;
+  border-bottom: 1px dotted var(--rule);
+}
+
+.pos-expense-day {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 22px 0 4px;
+  padding-bottom: 6px;
+  border-bottom: 2px solid var(--ink);
+}
+
+.pos-expense-day span:first-child::first-letter {
+  text-transform: uppercase;
+}

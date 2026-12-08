@@ -249,6 +249,16 @@ export type MySales = {
   orders: Array<{ id: string; folio: number; paid: boolean; table: string | null; total: string; tips: string }>
 }
 
+export type ExpenseHistory = {
+  from: string
+  to: string
+  count: number
+  total: string
+  byCategory: Array<{ name: string; total: string }>
+  byDay: Array<{ day: string; total: string }>
+  expenses: Array<{ id: string; day: string; concept: string; amount: string; category: string; by: string | null; at: string; closed: boolean }>
+}
+
 export type CashExpenses = {
   date: string
   total: string
@@ -348,6 +358,8 @@ export const posApi = {
     request<{ item: Supply }>(token, 'POST', `/businesses/${businessId}/pos/supplies`, payload),
   patchSupply: (token: string, businessId: string, itemId: string, payload: Partial<{ name: string; unit: SupplyUnit; cost: number }>) =>
     request<{ item: Supply }>(token, 'PATCH', `/businesses/${businessId}/pos/supplies/${itemId}`, payload),
+  expenseHistory: (token: string, locationId: string, from: string, to: string) =>
+    request<ExpenseHistory>(token, 'GET', `/locations/${locationId}/pos/cash-expenses/history?from=${from}&to=${to}`),
   cashExpenses: (token: string, locationId: string) => request<CashExpenses>(token, 'GET', `/locations/${locationId}/pos/cash-expenses`),
   addCashExpense: (token: string, locationId: string, payload: { concept: string; amount: number; categoryId?: string }) =>
     request<CashExpenses>(token, 'POST', `/locations/${locationId}/pos/cash-expenses`, payload),

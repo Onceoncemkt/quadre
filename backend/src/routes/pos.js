@@ -2670,6 +2670,65 @@ posRouter.get(
   }),
 );
 
+// Histórico de gastos de caja entre dos fechas, para la administración.
+posRouter.get(
+  '/locations/:locationId/pos/cash-expenses/history',
+  posAuth,
+  handler(async (req, res) => {
+    const { location } = await requireLocationAccess(req.userId, req.params.locationId, managerRoles);
+    const isDay = (value) => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value);
+    const to = isDay(req.query.to) ? req.query.to : mexicoToday();
+    const from = isDay(req.query.from) ? req.query.from : `${to.slice(0, 8)}01`;
+    const start = new Date(`${from}T00:00:00.000Z`);
+    const end = new Date(`${to}T00:00:00.000Z`);
+    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || start > end) throw new HttpError(400, 'Fechas inválidas');
+    if (end - start > 366 * 24 * 60 * 60 * 1000) throw new HttpError(400, 'Elige un periodo de un año o menos');
+
+    const expenses = await prisma.expense.findMany({
+      where: { locationId: location.id, paidFromCash: true, date: { gte: start, lte: end } },
+      orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
+      include: { category: { select: { name: true } } },
+    });
+    const staffIds = [...new Set(expenses.map((expense) => expense.posStaffId).filter(Boolean))];
+    const userIds = [...new Set(expenses.map((expense) => expense.createdById).filter(Boolean))];
+    const [staff, users] = await Promise.all([
+      staffIds.length ? prisma.employee.findMany({ where: { id: { in: staffIds } }, select: { id: true, name: true } }) : [],
+      userIds.length ? prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true } }) : [],
+    ]);
+    const nameOf = (expense) =>
+      (staff.find((person) => person.id === expense.posStaffId) || users.find((person) => person.id === expense.createdById) || {}).name || null;
+    const categories = new Map();
+    const days = new Map();
+    let total = 0;
+    expenses.forEach((expense) => {
+      const cents = toCents(expense.amount);
+      const day = expense.date.toISOString().slice(0, 10);
+      total += cents;
+      categories.set(expense.category.name, (categories.get(expense.category.name) || 0) + cents);
+      days.set(day, (days.get(day) || 0) + cents);
+    });
+    res.json({
+      ok: true,
+      from,
+      to,
+      count: expenses.length,
+      total: fromCents(total),
+      byCategory: [...categories.entries()].sort((a, b) => b[1] - a[1]).map(([name, cents]) => ({ name, total: fromCents(cents) })),
+      byDay: [...days.entries()].map(([day, cents]) => ({ day, total: fromCents(cents) })),
+      expenses: expenses.map((expense) => ({
+        id: expense.id,
+        day: expense.date.toISOString().slice(0, 10),
+        concept: expense.concept,
+        amount: fromCents(toCents(expense.amount)),
+        category: expense.category.name,
+        by: nameOf(expense),
+        at: expense.createdAt,
+        closed: Boolean(expense.shiftId),
+      })),
+    });
+  }),
+);
+
 posRouter.post(
   '/locations/:locationId/pos/cash-expenses',
   posAuth,
