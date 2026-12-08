@@ -170,7 +170,7 @@ const managerAreas = ['Gerente', 'Administración'];
 // El PIN es opcional: quien no usa la tablet (cocina, barra) se da de alta sin él.
 const staffCreateSchema = z.object({ name: z.string().trim().min(1), pin: pin.optional(), posManager: z.boolean().optional(), position: z.string().trim().min(1).optional() });
 const staffPatchSchema = z
-  .object({ pin: z.union([pin, z.null()]).optional(), posManager: z.boolean().optional(), position: z.enum(staffAreas).optional() })
+  .object({ pin: z.union([pin, z.null()]).optional(), posManager: z.boolean().optional(), position: z.enum(staffAreas).optional(), houseAccount: z.boolean().optional() })
   .refine((data) => Object.keys(data).length > 0, { message: 'Debes enviar al menos un campo' });
 const staffLoginSchema = z.object({ pin });
 
@@ -420,6 +420,7 @@ const presentStaff = (employee) => ({
   position: employee.position,
   hasPin: Boolean(employee.posPinHash),
   posManager: employee.posManager,
+  houseAccount: Boolean(employee.posHouseAccount),
   active: employee.active && employee.status === 'ACTIVO',
 });
 
@@ -458,10 +459,12 @@ function mexicoWeekStart(now = new Date()) {
 
 // El descuento de empleado lo calcula el sistema y nadie lo puede cambiar:
 // 50% de lo que se comandó esta semana; lo de semanas anteriores y las promociones van a precio completo.
-function employeeDeal(items, now = new Date()) {
+function employeeDeal(items, now = new Date(), house = false) {
   const weekStart = mexicoWeekStart(now);
   const live = items.filter((item) => item.status !== 'CANCELADO');
   const cents = (rows) => rows.reduce((sum, item) => sum + lineCents(item), 0);
+  // Cuenta de la casa: todo va al 100%, sin importar la semana ni si es promoción.
+  if (house) return { discountCents: cents(live), thisWeekCents: 0, lateCents: 0, promoCents: 0, house: true, until: new Date(weekStart.getTime() + 7 * 24 * 60 * 60 * 1000) };
   // Las promociones ya traen su precio especial: se pagan completas siempre.
   const promo = cents(live.filter((item) => item.promo));
   const thisWeek = cents(live.filter((item) => !item.promo && item.createdAt >= weekStart));
@@ -473,7 +476,7 @@ const isOpenEmployeeOrder = (order) => order.type === 'EMPLEADO' && openOrderSta
 
 function presentOrder(order) {
   const subtotal = orderSubtotalCents(order.items);
-  const deal = isOpenEmployeeOrder(order) ? employeeDeal(order.items) : null;
+  const deal = isOpenEmployeeOrder(order) ? employeeDeal(order.items, new Date(), order.houseAccount) : null;
   const discount = deal ? deal.discountCents : toCents(order.discount);
   return {
     ...order,
@@ -487,7 +490,7 @@ function presentOrder(order) {
     ...(deal
       ? {
           discount: fromCents(deal.discountCents),
-          employeeDeal: { discount: fromCents(deal.discountCents), thisWeek: fromCents(deal.thisWeekCents), fullPrice: fromCents(deal.lateCents), promo: fromCents(deal.promoCents), until: deal.until },
+          employeeDeal: { discount: fromCents(deal.discountCents), thisWeek: fromCents(deal.thisWeekCents), fullPrice: fromCents(deal.lateCents), promo: fromCents(deal.promoCents), house: Boolean(deal.house), until: deal.until },
         }
       : {}),
   };
@@ -1150,6 +1153,13 @@ posRouter.patch(
       update.position = data.position;
       update.posManager = managerAreas.includes(data.position);
     }
+    if (data.houseAccount !== undefined) {
+      // Dar o quitar el 100% es de la administración: con un PIN puesto no se puede.
+      if (await staffFrom(req, businessId)) throw new HttpError(403, 'Esto se hace desde la cuenta de administración, sin PIN');
+      update.posHouseAccount = data.houseAccount;
+      // Si ya tiene una cuenta abierta, toma la regla nueva desde ahora.
+      await prisma.posOrder.updateMany({ where: { employeeId, type: 'EMPLEADO', status: { in: openOrderStatuses } }, data: { houseAccount: data.houseAccount } });
+    }
     if (data.pin === null) update.posPinHash = null;
     if (typeof data.pin === 'string') {
       if (await pinTaken(businessId, data.pin, employeeId)) throw new HttpError(409, 'Ese PIN ya lo usa otra persona; elige otro');
@@ -1492,7 +1502,7 @@ posRouter.get(
       // La mesa es de otro mesero: se ve ocupada pero no se puede abrir.
       locked: Boolean(viewer && !viewer.posManager && order.staffId && order.staffId !== viewer.id),
       openedAt: order.openedAt,
-      total: fromCents(Math.max(0, orderSubtotalCents(order.items) - (order.type === 'EMPLEADO' ? employeeDeal(order.items).discountCents : toCents(order.discount)))),
+      total: fromCents(Math.max(0, orderSubtotalCents(order.items) - (order.type === 'EMPLEADO' ? employeeDeal(order.items, new Date(), order.houseAccount).discountCents : toCents(order.discount)))),
       employeeId: order.employeeId,
       pendingInKitchen: order.items.filter((item) => item.status === 'ENVIADO').length,
       unsent: order.items.filter((item) => item.status === 'CAPTURADO').length,
@@ -1526,7 +1536,7 @@ posRouter.post(
       if (!data.employeeId) throw new HttpError(400, 'Elige de quién es la cuenta');
       // Con PIN de mesero solo se abre la cuenta propia; un gerente o la administración abre la de cualquiera.
       if (staff && !staff.posManager && staff.id !== data.employeeId) throw new HttpError(403, 'Solo puedes abrir tu propia cuenta. La de alguien más la abre un gerente.');
-      const employee = await prisma.employee.findFirst({ where: { id: data.employeeId, businessId: location.businessId, active: true, status: 'ACTIVO' }, select: { id: true, name: true } });
+      const employee = await prisma.employee.findFirst({ where: { id: data.employeeId, businessId: location.businessId, active: true, status: 'ACTIVO' }, select: { id: true, name: true, posHouseAccount: true } });
       if (!employee) throw new HttpError(404, 'Esa persona no está en el equipo');
       // Una sola cuenta abierta por persona: si ya tiene, se sigue en esa.
       const existing = await prisma.posOrder.findFirst({ where: { locationId: location.id, type: 'EMPLEADO', employeeId: employee.id, status: { in: openOrderStatuses } }, include: orderInclude });
@@ -1535,6 +1545,7 @@ posRouter.post(
         return;
       }
       data.customerName = employee.name;
+      data.houseAccount = employee.posHouseAccount;
       data.tableId = undefined;
     } else {
       data.employeeId = undefined;
@@ -1956,7 +1967,8 @@ posRouter.post(
     const subtotal = orderSubtotalCents(items);
     // En cuentas de empleado el descuento lo pone el sistema; lo que mande la pantalla se ignora.
     const isEmployee = order.type === 'EMPLEADO';
-    const discountCents = isEmployee ? employeeDeal(items, new Date()).discountCents : toCents(discount);
+    if (isEmployee && order.houseAccount) throw new HttpError(409, 'Esta es una cuenta de la casa: se cierra sin cobro');
+    const discountCents = isEmployee ? employeeDeal(items, new Date(), order.houseAccount).discountCents : toCents(discount);
     // Si ya se cobraron productos por separado, aquí solo se cobra lo que falta.
     const before = paidCents(await prisma.posPayment.findMany({ where: { orderId: order.id }, select: { amount: true } }));
     if (discountCents > subtotal - before) throw new HttpError(400, 'El descuento no puede ser mayor que lo que falta por cobrar');
@@ -2296,6 +2308,34 @@ posRouter.post(
       console.error('No se pudo imprimir el cierre de turno', error);
     }
     res.json({ ok: true, turn: presentTurn(closed) });
+  }),
+);
+
+// Cerrar una cuenta de la casa: queda como cobrada en $0, con todo su consumo
+// registrado como descuento, para que se vea cuánto fue.
+posRouter.post(
+  '/pos/orders/:orderId/close-house',
+  posAuth,
+  handler(async (req, res) => {
+    const { order, location, membership } = await requireOrderAccess(req.userId, req.params.orderId);
+    await requireAuthorizer(req, location, membership);
+    if (order.type !== 'EMPLEADO' || !order.houseAccount) throw new HttpError(409, 'Esta no es una cuenta de la casa');
+    if (!openOrderStatuses.includes(order.status)) throw new HttpError(409, 'La cuenta ya está cerrada');
+    const items = await prisma.posOrderItem.findMany({ where: { orderId: order.id }, include: { modifiers: true } });
+    const live = items.filter((item) => item.status !== 'CANCELADO');
+    if (!live.length) throw new HttpError(409, 'La cuenta no tiene consumo; elimínala');
+    if (live.some((item) => item.status === 'CAPTURADO')) throw new HttpError(409, 'Hay productos sin enviar a cocina; envíalos o cancélalos antes de cerrar');
+    const subtotal = orderSubtotalCents(items);
+    const closedAt = new Date();
+    const [, updated] = await prisma.$transaction([
+      prisma.posOrderItem.updateMany({ where: { orderId: order.id, status: { not: 'CANCELADO' }, paidAt: null }, data: { paidAt: closedAt } }),
+      prisma.posOrder.update({
+        where: { id: order.id, status: { in: openOrderStatuses } },
+        data: { status: 'PAGADA', subtotal: fromCents(subtotal), discount: fromCents(subtotal), total: fromCents(0), closedAt },
+        include: orderInclude,
+      }),
+    ]);
+    res.json({ ok: true, order: presentOrder(updated) });
   }),
 );
 
@@ -3223,6 +3263,9 @@ posRouter.get(
           alerts.push({ ...base, kind: 'PRODUCTO_CANCELADO', at: item.cancelledAt || order.openedAt, by: whoCancelled(item), reason: item.cancelReason, amount: fromCents(lineCents(item)), detail: `${item.quantity} ${item.name}` });
         });
       }
+      if (order.houseAccount && order.status === 'PAGADA' && toCents(order.discount) > 0) {
+        alerts.push({ ...base, kind: 'CUENTA_DE_LA_CASA', at: order.closedAt || order.openedAt, by: null, reason: null, amount: fromCents(toCents(order.discount)), detail: `Consumo sin cobro: ${order.items.filter((item) => item.status !== 'CANCELADO').map((item) => `${item.quantity} ${item.name}`).join(', ')}` });
+      }
       if (toCents(order.discount) > 0 && order.type !== 'EMPLEADO') {
         alerts.push({ ...base, kind: 'DESCUENTO', at: order.closedAt || order.openedAt, by: null, reason: null, amount: fromCents(toCents(order.discount)), detail: `Sobre un consumo de $${fromCents(orderSubtotalCents(order.items))}` });
       }
@@ -3237,7 +3280,7 @@ posRouter.get(
         include: { items: { include: { modifiers: true } }, staff: { select: { name: true } } },
       });
       staffTabs.forEach((order) => {
-        const deal = employeeDeal(order.items);
+        const deal = employeeDeal(order.items, new Date(), order.houseAccount);
         if (deal.lateCents > 0) {
           alerts.push({ orderId: null, folio: order.folio, place: placeName(order), waiter: null, kind: 'EMPLEADO_VENCIDO', at: mexicoWeekStart(), by: null, reason: null, amount: fromCents(deal.lateCents), detail: 'Consumo de semanas anteriores sin pagar; ya se cobra a precio completo' });
         }

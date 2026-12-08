@@ -38,6 +38,7 @@ const alertLabels: Record<DayAlert['kind'], string> = {
   FALTANTE_CAJA: 'Faltante en caja',
   SOBRANTE_CAJA: 'Sobrante en caja',
   EMPLEADO_VENCIDO: 'Cuenta de empleado vencida',
+  CUENTA_DE_LA_CASA: 'Cuenta de la casa, sin cobro',
 }
 
 export function VentasPage() {

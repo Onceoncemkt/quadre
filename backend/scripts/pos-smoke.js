@@ -825,6 +825,33 @@ async function main() {
         turnWithTab.json.summary?.openOrders === otherOpen && latePaid.status === 200 && Number(latePaid.json.order?.discount) === 0,
       why(latePaid),
     );
+    staffToken = '';
+    const owner = await call('POST', `/businesses/${business.id}/pos/staff`, { name: 'Señora de la casa', position: 'Administración', pin: '7777' });
+    staffToken = bossToken;
+    const bossGivesHouse = await call('PATCH', `/businesses/${business.id}/pos/staff/${owner.json.staff?.id}`, { houseAccount: true });
+    staffToken = '';
+    const houseTab = await call('POST', tabUrl, { type: 'EMPLEADO', employeeId: owner.json.staff?.id });
+    const houseTabId = houseTab.json.order?.id;
+    await call('POST', `/pos/orders/${houseTabId}/items`, { items: [{ productId: alitas.json.product?.id, quantity: 1 }, { productId: tabPromo.json.product?.id, quantity: 1 }] });
+    await call('POST', `/pos/orders/${houseTabId}/send`);
+    const houseBefore = await call('GET', `/pos/orders/${houseTabId}`);
+    const adminGivesHouse = await call('PATCH', `/businesses/${business.id}/pos/staff/${owner.json.staff?.id}`, { houseAccount: true });
+    const houseNow = await call('GET', `/pos/orders/${houseTabId}`);
+    const housePay = await call('POST', `/pos/orders/${houseTabId}/pay`, { payments: [{ method: 'EFECTIVO', amount: 1 }] });
+    staffToken = waiterToken;
+    const waiterClosesHouse = await call('POST', `/pos/orders/${houseTabId}/close-house`);
+    staffToken = '';
+    const houseClosed = await call('POST', `/pos/orders/${houseTabId}/close-house`);
+    const houseAlerts = await call('GET', `/locations/${location.id}/pos/sales`);
+    await call('DELETE', `/businesses/${business.id}/pos/staff/${owner.json.staff?.id}`);
+    await agent('/pos/agent/poll', {}, agentKey).then((poll) => Promise.all((poll.json.jobs || []).map((job) => agent(`/pos/agent/jobs/${job.id}`, { ok: true }, agentKey))));
+    check(
+      'una cuenta de la casa va al 100% siempre, promos incluidas; solo la administración la activa y se cierra sin cobro',
+      bossGivesHouse.status === 403 && Number(houseBefore.json.order?.total) > 0 && adminGivesHouse.json.staff?.houseAccount === true && Number(houseNow.json.order?.total) === 0 &&
+        houseNow.json.order?.employeeDeal?.house === true && housePay.status === 409 && waiterClosesHouse.status === 403 && houseClosed.json.order?.status === 'PAGADA' &&
+        houseClosed.json.order?.discount === houseClosed.json.order?.subtotal && (houseAlerts.json.alerts || []).some((alert) => alert.kind === 'CUENTA_DE_LA_CASA'),
+      why(houseClosed),
+    );
     const emptyTable = await call('POST', tabUrl, { tableId: tableId0 });
     staffToken = waiterToken;
     const waiterDeletes = await call('DELETE', `/pos/orders/${emptyTable.json.order?.id}`);

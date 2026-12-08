@@ -185,14 +185,14 @@ const managerAreas = ['Gerente', 'Administración']
 // Quien se dio de alta antes de que hubiera áreas se acomoda por lo que ya se sabe de él.
 const areaOf = (member: StaffMember) => (staffAreas.includes(member.position) ? member.position : member.posManager ? 'Gerente' : member.hasPin ? 'Mesas' : 'Cocina')
 
-function StaffRow({ member, busy, onSave, onRemove }: { member: StaffMember; busy: boolean; onSave: (payload: { pin?: string | null; posManager?: boolean; position?: string }, done: string) => void; onRemove: () => void }) {
+function StaffRow({ member, busy, onSave, onRemove }: { member: StaffMember; busy: boolean; onSave: (payload: { pin?: string | null; posManager?: boolean; position?: string; houseAccount?: boolean }, done: string) => void; onRemove: () => void }) {
   const [pin, setPin] = useState('')
   const [confirming, setConfirming] = useState(false)
   return (
     <li className="pos-cfg-row">
       <span className="pos-staff-name">
         <strong>{member.name}</strong>
-        <span className="pos-hint">{areaOf(member)}{managerAreas.includes(areaOf(member)) ? ', puede autorizar' : ''}</span>
+        <span className="pos-hint">{areaOf(member)}{managerAreas.includes(areaOf(member)) ? ', puede autorizar' : ''}{member.houseAccount ? ', cuenta de la casa al 100%' : ''}</span>
       </span>
       <span className={`pos-chip${member.hasPin ? ' is-listo' : ''}`}>{member.hasPin ? 'Con PIN' : 'Sin PIN'}</span>
       <input
@@ -211,6 +211,16 @@ function StaffRow({ member, busy, onSave, onRemove }: { member: StaffMember; bus
           <option key={area} value={area}>{area}</option>
         ))}
       </select>
+      <button
+        type="button"
+        className={`pos-tab${member.houseAccount ? ' is-active' : ''}`}
+        aria-pressed={Boolean(member.houseAccount)}
+        disabled={busy}
+        title="Todo lo que se le comande va al 100% de descuento, siempre"
+        onClick={() => onSave({ houseAccount: !member.houseAccount }, member.houseAccount ? `${member.name} vuelve a la regla normal de empleados` : `Lo que se comande a nombre de ${member.name} va al 100% de descuento`)}
+      >
+        Cuenta de la casa 100%
+      </button>
       {member.hasPin && (
         <button type="button" className="pos-btn pos-btn-danger" disabled={busy} onClick={() => onSave({ pin: null }, 'PIN eliminado')}>
           Quitar PIN
@@ -541,7 +551,7 @@ export function ConfigPage({ section = 'config' }: { section?: 'menu' | 'cliente
             {!team.length && <li className="pos-hint">Aún no hay nadie. Agrega al primer mesero aquí abajo.</li>}
             {team.map((member) => (
               <StaffRow
-                key={`${member.id}-${member.hasPin}-${member.posManager}-${member.position}`}
+                key={`${member.id}-${member.hasPin}-${member.posManager}-${member.position}-${member.houseAccount}`}
                 member={member}
                 busy={busy}
                 onSave={(payload, done) => save(() => posApi.staffPatch(token, businessId, member.id, payload), done)}

@@ -533,6 +533,8 @@ model Employee {
   // la tablet, y si puede autorizar descuentos y cancelaciones.
   posPinHash  String?
   posManager  Boolean  @default(false)
+  // Cuenta de la casa: todo lo que se le comande va al 100% de descuento, siempre.
+  posHouseAccount Boolean @default(false)
 
   business    Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
   location    Location? @relation(fields: [locationId], references: [id])
@@ -988,6 +990,7 @@ model PosOrder {
   openedById  String?
   staffId     String?  // empleado que atiende, identificado con su PIN
   employeeId  String?  // en cuentas de empleado: quién consume
+  houseAccount Boolean @default(false) // cuenta de la casa: se cierra sin cobro
   openedAt    DateTime @default(now())
   closedAt    DateTime?
   cancelledAt DateTime?
