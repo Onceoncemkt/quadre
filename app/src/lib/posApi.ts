@@ -363,6 +363,8 @@ export const posApi = {
   cashExpenses: (token: string, locationId: string) => request<CashExpenses>(token, 'GET', `/locations/${locationId}/pos/cash-expenses`),
   addCashExpense: (token: string, locationId: string, payload: { concept: string; amount: number; categoryId?: string }) =>
     request<CashExpenses>(token, 'POST', `/locations/${locationId}/pos/cash-expenses`, payload),
+  moveCashExpense: (token: string, locationId: string, expenseId: string, categoryId: string) =>
+    request<{ category: string }>(token, 'PATCH', `/locations/${locationId}/pos/cash-expenses/${expenseId}`, { categoryId }),
   removeCashExpense: (token: string, locationId: string, expenseId: string) =>
     request<CashExpenses>(token, 'DELETE', `/locations/${locationId}/pos/cash-expenses/${expenseId}`),
   productStats: (token: string, locationId: string, from: string, to: string) =>
