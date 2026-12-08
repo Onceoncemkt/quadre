@@ -67,7 +67,7 @@ export type FloorArea = { id: string; name: string; tables: FloorTable[] }
 
 export type ModifierOption = { id: string; name: string; priceDelta: string }
 export type ModifierGroup = { id: string; name: string; minSelect: number; maxSelect: number; options: ModifierOption[] }
-export type MenuProduct = { id: string; name: string; price: string; modifierGroups: Array<{ groupId: string }> }
+export type MenuProduct = { id: string; name: string; price: string; soldOut?: boolean; modifierGroups: Array<{ groupId: string }> }
 export type MenuCategory = { id: string; name: string; products: MenuProduct[] }
 
 export type OrderItem = {
@@ -90,6 +90,8 @@ export type Order = {
   status: OrderStatus
   guests: number
   separate?: boolean
+  customerName?: string | null
+  notes?: string | null
   subtotal: string
   discount: string
   total: string
@@ -98,6 +100,8 @@ export type Order = {
   due?: string
   openedBy: { id: string; name: string } | null
   items: OrderItem[]
+  payments?: Array<{ id: string; method: PayMethod; amount: string; tip: string; reference?: string | null; createdAt: string }>
+  cancelReason?: string | null
 }
 
 export type Station = {
@@ -209,6 +213,23 @@ export type CashExpenses = {
   pending: string
   categories: Array<{ id: string; name: string }>
   expenses: Array<{ id: string; concept: string; amount: string; category: string; by: string | null; at: string; closed: boolean }>
+}
+export type WebOrder = {
+  id: string
+  code: string
+  mode: 'RECOGER' | 'DOMICILIO'
+  customerName: string
+  total: string
+  createdAt: string
+  address?: string
+  reference?: string
+  location?: { lat: number; lng: number } | null
+  payment?: string
+  cashWith?: string
+  notes?: string
+  lines: Array<{ name: string; section?: string; quantity: number; unitPrice: number; details?: string[] }>
+  containers?: { count: number; total: number }
+  deliveryFee?: number | null
 }
 export type StatRow = { name: string; category?: string; quantity: number; total: string; cost?: string; profit?: string; foodCost?: number }
 export type SupplyUnit = 'PZA' | 'KG' | 'G' | 'LT' | 'ML' | 'CAJA' | 'PAQUETE' | 'BOTELLA'
@@ -356,6 +377,13 @@ export const posApi = {
   testPrinter: (token: string, printerId: string) => request<{ ok: true }>(token, 'POST', `/pos/printers/${printerId}/test`),
   setBillPrinter: (token: string, locationId: string, printerId: string | null) =>
     request<{ billPrinterId: string | null }>(token, 'PUT', `/locations/${locationId}/pos/bill-printer`, { printerId }),
+  webOrders: (token: string, locationId: string) => request<{ enabled: boolean; orders: WebOrder[] }>(token, 'GET', `/locations/${locationId}/pos/web-orders`),
+  acceptWebOrder: (token: string, webOrderId: string) => request<{ order: Order }>(token, 'POST', `/pos/web-orders/${webOrderId}/accept`),
+  rejectWebOrder: (token: string, webOrderId: string) => request<{ ok: true }>(token, 'POST', `/pos/web-orders/${webOrderId}/reject`),
+  webKey: (token: string, locationId: string) => request<{ key: string | null }>(token, 'GET', `/locations/${locationId}/pos/web-key`),
+  newWebKey: (token: string, locationId: string) => request<{ key: string }>(token, 'POST', `/locations/${locationId}/pos/web-key`),
+  setSoldOut: (token: string, productId: string, soldOut: boolean) =>
+    request<{ soldOut: boolean }>(token, 'POST', `/pos/products/${productId}/sold-out`, { soldOut }),
   printBill: (token: string, orderId: string, seat?: number) =>
     request<{ printer: string }>(token, 'POST', `/pos/orders/${orderId}/print-bill`, seat ? { seat } : {}),
   patchOrder: (token: string, orderId: string, payload: { guests?: number; separate?: boolean }) =>
@@ -378,7 +406,7 @@ export const posApi = {
     request<{ table: FloorTable }>(token, 'PATCH', `/pos/tables/${tableId}`, payload),
   saveLayout: (token: string, areaId: string, tables: Array<{ id: string; posX: number; posY: number }>) =>
     request<{ saved: number }>(token, 'PUT', `/pos/areas/${areaId}/layout`, { tables }),
-  openOrder: (token: string, locationId: string, payload: { tableId: string; guests: number; separate?: boolean }) =>
+  openOrder: (token: string, locationId: string, payload: { tableId: string; guests: number; separate?: boolean } | { type: 'PARA_LLEVAR'; customerName: string; notes?: string }) =>
     request<{ order: Order }>(token, 'POST', `/locations/${locationId}/pos/orders`, payload),
   order: (token: string, orderId: string) => request<{ order: Order }>(token, 'GET', `/pos/orders/${orderId}`),
   addItems: (

@@ -658,6 +658,86 @@ async function main() {
     const sepRest = await call('POST', `/pos/orders/${sepId}/pay`, { payments: [{ method: 'EFECTIVO', amount: 244 }] });
     check('cerrar la mesa cobrando lo que falta', sepRest.status === 200 && sepRest.json.order?.status === 'PAGADA', why(sepRest));
 
+    console.log('\nAgotados y para llevar');
+    const soldUrl = `/pos/products/${cerveza.json.product?.id}/sold-out`;
+    const before = staffToken;
+    staffToken = waiterToken;
+    const waiterSold = await call('POST', soldUrl, { soldOut: true });
+    staffToken = bossToken;
+    const bossSold = await call('POST', soldUrl, { soldOut: true });
+    staffToken = before;
+    const soldMenu = await call('GET', `/locations/${location.id}/pos/config`);
+    const isOut = (config) => config.json.categories?.flatMap((c) => c.products).find((p) => p.name === 'Cerveza clara')?.soldOut;
+    const takeout = await call('POST', `/locations/${location.id}/pos/orders`, { type: 'PARA_LLEVAR', customerName: 'Ana' });
+    const takeoutId = takeout.json.order?.id;
+    const soldAdd = await call('POST', `/pos/orders/${takeoutId}/items`, { items: [{ productId: cerveza.json.product?.id, quantity: 1 }] });
+    const backIn = await call('POST', soldUrl, { soldOut: false });
+    const backMenu = await call('GET', `/locations/${location.id}/pos/config`);
+    check(
+      'un gerente marca un producto agotado: no se puede comandar hasta que lo regresa',
+      waiterSold.status === 403 && bossSold.status === 200 && isOut(soldMenu) === true && soldAdd.status === 409 && backIn.status === 200 && isOut(backMenu) === false,
+      why(soldAdd),
+    );
+    await call('POST', `/pos/orders/${takeoutId}/items`, { items: [{ productId: alitas.json.product?.id, quantity: 1 }] });
+    const takeoutFloor = await call('GET', `/locations/${location.id}/pos/floor`);
+    await agent('/pos/agent/poll', {}, agentKey).then((poll) => Promise.all((poll.json.jobs || []).map((job) => agent(`/pos/agent/jobs/${job.id}`, { ok: true }, agentKey))));
+    await call('POST', `/pos/orders/${takeoutId}/send`);
+    const takeoutPoll = await agent('/pos/agent/poll', {}, agentKey);
+    const takeoutPay = await call('POST', `/pos/orders/${takeoutId}/pay`, { payments: [{ method: 'EFECTIVO', amount: 189 }] });
+    check(
+      'un pedido para llevar no ocupa mesa y su comanda dice de quién es',
+      takeout.status === 201 && takeout.json.order?.type === 'PARA_LLEVAR' && takeoutFloor.json.ordersWithoutTable?.some((o) => o.id === takeoutId && o.customerName === 'Ana') &&
+        (takeoutPoll.json.jobs || []).some((job) => job.title === 'Comanda Para llevar: Ana' && ticketText(job).includes('Para llevar: Ana')) && takeoutPay.status === 200,
+      why(takeoutPoll),
+    );
+
+    console.log('\nPedidos del menú web');
+    const webKey = (await call('POST', `/locations/${location.id}/pos/web-key`)).json.key;
+    const webBody = {
+      code: 'AB12', mode: 'DOMICILIO', name: 'Lupita', address: 'Calle 5 #10', reference: 'Portón negro', location: { lat: 20.08, lng: -98.37 },
+      payment: 'Efectivo', cashWith: '500', notes: 'Sin picante',
+      lines: [
+        { name: 'Alitas BBQ', section: 'Alitas', quantity: 2, unitPrice: 204, details: ['Aderezos: Extra aderezo (+$15)'] },
+        { name: 'Algo que no existe', section: 'Otra cosa', quantity: 1, unitPrice: 50 },
+      ],
+      containers: { count: 3, total: 30 }, deliveryFee: 45, deliveryKm: 1.4,
+    };
+    const webBad = await call('POST', '/pos/web/web_inventada/orders', webBody, null);
+    const webSent = await call('POST', `/pos/web/${webKey}/orders`, webBody, null);
+    // El sitio lo manda como texto plano (sendBeacon); debe entrar igual.
+    const webTwice = { json: await fetch(`${base}/pos/web/${webKey}/orders`, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(webBody) }).then((r) => r.json()) };
+    const webList = await call('GET', `/locations/${location.id}/pos/web-orders`);
+    const webRow = webList.json.orders?.[0];
+    check(
+      'el menú web manda un pedido sin cuenta y queda esperando a que lo acepten',
+      webBad.status === 404 && webSent.status === 201 && webTwice.json.repeated === true && webList.json.orders?.length === 1 &&
+        webRow?.code === 'AB12' && webRow?.total === '533.00' && webRow?.customerName === 'Lupita',
+      why(webSent),
+    );
+    await agent('/pos/agent/poll', {}, agentKey).then((poll) => Promise.all((poll.json.jobs || []).map((job) => agent(`/pos/agent/jobs/${job.id}`, { ok: true }, agentKey))));
+    const keep = staffToken;
+    staffToken = waiterToken;
+    const webWaiter = await call('POST', `/pos/web-orders/${webRow?.id}/accept`);
+    staffToken = bossToken;
+    const webAccepted = await call('POST', `/pos/web-orders/${webRow?.id}/accept`);
+    const webAgain = await call('POST', `/pos/web-orders/${webRow?.id}/accept`);
+    staffToken = keep;
+    const webOrder = webAccepted.json.order;
+    const webPoll = await agent('/pos/agent/poll', {}, agentKey);
+    check(
+      'al aceptarlo un gerente se vuelve una cuenta a domicilio y sale la comanda',
+      webWaiter.status === 403 && webAccepted.status === 201 && webAgain.status === 409 && webOrder?.type === 'ENTREGA' && webOrder?.total === '533.00' &&
+        webOrder?.items?.length === 4 && webOrder?.items?.find((item) => item.name === 'Alitas BBQ')?.status === 'ENVIADO' &&
+        webOrder?.notes?.includes('Calle 5 #10') && (webPoll.json.jobs || []).some((job) => job.title === 'Comanda A domicilio: Lupita'),
+      why(webAccepted),
+    );
+    await call('POST', `/pos/web/${webKey}/orders`, { ...webBody, code: 'CD34', mode: 'RECOGER' }, null);
+    const webSecond = (await call('GET', `/locations/${location.id}/pos/web-orders`)).json.orders?.[0];
+    const webRejected = await call('POST', `/pos/web-orders/${webSecond?.id}/reject`);
+    const webEmpty = await call('GET', `/locations/${location.id}/pos/web-orders`);
+    await call('POST', `/pos/orders/${webOrder?.id}/pay`, { payments: [{ method: 'EFECTIVO', amount: 533 }] });
+    check('rechazar un pedido web lo quita de la lista', webSecond?.total === '488.00' && webRejected.status === 200 && webEmpty.json.orders?.length === 0, why(webRejected));
+
     console.log('\nÁreas');
     const areaId = area.json.area?.id;
     const renamed = await call('PATCH', `/pos/areas/${areaId}`, { name: 'Salón principal' });

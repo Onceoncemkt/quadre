@@ -198,4 +198,24 @@ function testTicket(printer, { place, name }) {
   return ticket.cut().toBase64();
 }
 
-module.exports = { Ticket, wrap, kitchenTicket, billTicket, testTicket };
+// Aviso de que llegó un pedido del menú web y hay que aceptarlo en la pantalla.
+function webOrderTicket(printer, { code, mode, name, total, lines, payment, address, at = new Date() }) {
+  const ticket = new Ticket(printer);
+  ticket.align('center').bold(true).size(2).line('PEDIDO WEB').size(1).line(`Clave ${code}`).bold(false);
+  ticket.line(dayAndHour(at)).align('left').rule();
+  ticket.bold(true).line(mode === 'DOMICILIO' ? 'A DOMICILIO' : 'PARA RECOGER').bold(false);
+  ticket.line(`Cliente: ${name}`);
+  if (mode === 'DOMICILIO' && address) ticket.line(`Dirección: ${address}`);
+  ticket.rule();
+  lines.forEach((line) => {
+    ticket.row(`${line.quantity} ${line.name}`, money(line.unitPrice * line.quantity));
+    (line.details || []).forEach((detail) => ticket.line(`  ${detail}`));
+  });
+  ticket.rule().bold(true).row('Total estimado', money(total)).bold(false);
+  if (payment) ticket.line(`Paga con ${payment}`);
+  ticket.rule().align('center').bold(true).line('ACEPTALO EN QUADRE').bold(false);
+  ticket.line('Sala, Pedidos web');
+  return ticket.cut().toBase64();
+}
+
+module.exports = { Ticket, wrap, kitchenTicket, billTicket, testTicket, webOrderTicket };

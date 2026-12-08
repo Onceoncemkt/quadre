@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from 'react'
+import { Fragment, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { posApi } from '../../lib/posApi'
-import type { ClosingDraft, OrderStatus, PayMethod, SalesDay } from '../../lib/posApi'
+import type { ClosingDraft, Order, OrderStatus, PayMethod, SalesDay } from '../../lib/posApi'
 import { getPosStaff } from '../../lib/posStaff'
 import { useAuth } from '../../state/auth'
 import { ProductStats } from './ProductStats'
@@ -58,6 +58,23 @@ export function VentasPage() {
   const [countedCash, setCountedCash] = useState('')
   const [closingNotes, setClosingNotes] = useState('')
   const [busy, setBusy] = useState(false)
+  // Cuenta abierta en el historial: qué consumió y cómo pagó.
+  const [openOrderId, setOpenOrderId] = useState('')
+  const [detail, setDetail] = useState<Order | null>(null)
+
+  function toggleOrder(orderId: string) {
+    if (openOrderId === orderId) {
+      setOpenOrderId('')
+      return
+    }
+    setOpenOrderId(orderId)
+    setDetail(null)
+    if (!token) return
+    posApi
+      .order(token, orderId)
+      .then((data) => setDetail(data.order))
+      .catch((caught) => setError(caught instanceof Error ? caught.message : 'No se pudo abrir la cuenta'))
+  }
 
   const currentLocationId = location?.id || ''
   useEffect(() => {
@@ -368,6 +385,7 @@ export function VentasPage() {
 
           <section aria-label="Cuentas del día">
             <h3>Cuentas del día</h3>
+            {day.orders.length > 0 && <p className="pos-hint">Toca una cuenta para ver qué consumió y cómo pagó.</p>}
             {!day.orders.length && <p className="pos-hint">No se abrió ninguna cuenta este día.</p>}
             {day.orders.length > 0 && (
               <div className="pos-table-scroll">
@@ -380,17 +398,37 @@ export function VentasPage() {
                   </thead>
                   <tbody>
                     {day.orders.map((order) => (
-                      <tr key={order.id} className={order.status === 'CANCELADA' ? 'is-off' : ''}>
-                        <td className="q-mono">{order.folio}</td>
-                        <td>{order.table || 'Sin mesa'}</td>
-                        <td>{order.waiter || ''}</td>
-                        <td className="q-mono">{hour.format(new Date(order.openedAt))}</td>
-                        <td className="q-mono">{order.closedAt ? hour.format(new Date(order.closedAt)) : ''}</td>
-                        <td><span className={`pos-chip is-${order.status === 'PAGADA' ? 'listo' : order.status === 'CANCELADA' ? 'cancelado' : 'enviado'}`}>{statusLabels[order.status]}</span></td>
-                        <td className="is-num q-mono">{order.guests}</td>
-                        <td className="is-num q-mono">{Number(order.tips) > 0 ? fmt(order.tips) : ''}</td>
-                        <td className="is-num q-mono">{fmt(order.total)}</td>
-                      </tr>
+                      <Fragment key={order.id}>
+                        <tr
+                          className={`is-clickable${order.status === 'CANCELADA' ? ' is-off' : ''}${openOrderId === order.id ? ' is-open' : ''}`}
+                          tabIndex={0}
+                          aria-expanded={openOrderId === order.id}
+                          onClick={() => toggleOrder(order.id)}
+                          onKeyDown={(event) => {
+                            if (event.key === 'Enter' || event.key === ' ') {
+                              event.preventDefault()
+                              toggleOrder(order.id)
+                            }
+                          }}
+                        >
+                          <td className="q-mono">{order.folio}</td>
+                          <td>{order.table || 'Sin mesa'}</td>
+                          <td>{order.waiter || ''}</td>
+                          <td className="q-mono">{hour.format(new Date(order.openedAt))}</td>
+                          <td className="q-mono">{order.closedAt ? hour.format(new Date(order.closedAt)) : ''}</td>
+                          <td><span className={`pos-chip is-${order.status === 'PAGADA' ? 'listo' : order.status === 'CANCELADA' ? 'cancelado' : 'enviado'}`}>{statusLabels[order.status]}</span></td>
+                          <td className="is-num q-mono">{order.guests}</td>
+                          <td className="is-num q-mono">{Number(order.tips) > 0 ? fmt(order.tips) : ''}</td>
+                          <td className="is-num q-mono">{fmt(order.total)}</td>
+                        </tr>
+                        {openOrderId === order.id && (
+                          <tr className="pos-order-detail">
+                            <td colSpan={9}>
+                              {!detail || detail.id !== order.id ? <p className="pos-hint">Abriendo la cuenta...</p> : <OrderDetail order={detail} />}
+                            </td>
+                          </tr>
+                        )}
+                      </Fragment>
                     ))}
                   </tbody>
                 </table>
@@ -399,6 +437,69 @@ export function VentasPage() {
           </section>
         </>
       )}
+    </div>
+  )
+}
+
+// Lo que se consumió en una cuenta y cómo se pagó.
+function OrderDetail({ order }: { order: Order }) {
+  const items = order.items.filter((item) => item.status !== 'CANCELADO')
+  const cancelled = order.items.filter((item) => item.status === 'CANCELADO')
+  const lineTotal = (item: Order['items'][number]) =>
+    (Number(item.unitPrice) + item.modifiers.reduce((sum, modifier) => sum + Number(modifier.priceDelta), 0)) * item.quantity
+  const payments = order.payments || []
+  const tips = payments.reduce((sum, payment) => sum + Number(payment.tip), 0)
+  return (
+    <div className="pos-order-detail-grid">
+      <div>
+        <h4>Consumo</h4>
+        {!items.length && <p className="pos-hint">Sin productos.</p>}
+        <ul className="pos-detail-list">
+          {items.map((item) => (
+            <li key={item.id}>
+              <span>
+                <span className="q-mono">{item.quantity}</span> {item.name}
+                {item.seat ? <small>Comensal {item.seat}</small> : null}
+                {item.modifiers.map((modifier) => <small key={modifier.id}>{modifier.name}</small>)}
+                {item.notes && <small>Nota: {item.notes}</small>}
+              </span>
+              <span className="q-mono">{fmt(lineTotal(item))}</span>
+            </li>
+          ))}
+          {cancelled.map((item) => (
+            <li key={item.id} className="is-off">
+              <span><span className="q-mono">{item.quantity}</span> {item.name}<small>Cancelado</small></span>
+              <span className="q-mono">{fmt(0)}</span>
+            </li>
+          ))}
+        </ul>
+        {order.notes && <p className="pos-hint" style={{ whiteSpace: 'pre-line' }}>{order.notes}</p>}
+      </div>
+      <div>
+        <h4>Pago</h4>
+        <ul className="pos-detail-list">
+          <li><span>Consumo</span><span className="q-mono">{fmt(order.subtotal)}</span></li>
+          {Number(order.discount) > 0 && <li><span>Descuento</span><span className="q-mono">{fmt(-Number(order.discount))}</span></li>}
+          <li><strong>Total</strong><strong className="q-mono">{fmt(order.total)}</strong></li>
+        </ul>
+        {order.status === 'CANCELADA' && <p className="pos-hint">Cuenta cancelada{order.cancelReason ? `: ${order.cancelReason}` : ''}.</p>}
+        {order.status !== 'CANCELADA' && !payments.length && <p className="pos-hint">Todavía no se cobra.</p>}
+        {payments.length > 0 && (
+          <ul className="pos-detail-list">
+            {payments.map((payment) => (
+              <li key={payment.id}>
+                <span>
+                  {methodLabels[payment.method]}
+                  <small>{hour.format(new Date(payment.createdAt))}{payment.reference ? `, ref. ${payment.reference}` : ''}{Number(payment.tip) > 0 ? `, propina ${fmt(payment.tip)}` : ''}</small>
+                </span>
+                <span className="q-mono">{fmt(payment.amount)}</span>
+              </li>
+            ))}
+            {tips > 0 && <li><span>Propinas</span><span className="q-mono">{fmt(tips)}</span></li>}
+            {order.status === 'ABIERTA' && Number(order.due) > 0 && <li><span>Falta por cobrar</span><span className="q-mono">{fmt(order.due || 0)}</span></li>}
+          </ul>
+        )}
+      </div>
     </div>
   )
 }
