@@ -51,10 +51,26 @@ function App() {
           }
         />
         <Route
+          path="/pos/menu"
+          element={
+            <ProtectedRoute>
+              <ConfigPage key="menu" section="menu" />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/pos/clientes"
+          element={
+            <ProtectedRoute>
+              <ConfigPage key="clientes" section="clientes" />
+            </ProtectedRoute>
+          }
+        />
+        <Route
           path="/pos/config"
           element={
             <ProtectedRoute>
-              <ConfigPage />
+              <ConfigPage key="config" section="config" />
             </ProtectedRoute>
           }
         />

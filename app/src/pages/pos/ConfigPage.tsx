@@ -5,6 +5,7 @@ import type { AdminCategory, AdminConfig, AdminProduct, AdminStation, ModifierGr
 import { TicketFooter, TicketHeader, TicketStyle } from './ticket'
 import { PrintersPanel } from './PrintersPanel'
 import { CustomersPanel } from './CustomersPanel'
+import { PosNav } from './PosNav'
 import { ModifiersPanel } from './ModifiersPanel'
 import { CostingPanel } from './CostingPanel'
 import { getPosStaff } from '../../lib/posStaff'
@@ -289,7 +290,8 @@ function StationCard({ station, categories, busy, onSave }: {
   )
 }
 
-export function ConfigPage() {
+// La misma pantalla sirve a tres secciones del menú principal: Menú, Clientes y Configuración.
+export function ConfigPage({ section = 'config' }: { section?: 'menu' | 'clientes' | 'config' }) {
   const { token, memberships } = useAuth()
   const locations = useMemo(
     () =>
@@ -308,7 +310,7 @@ export function ConfigPage() {
   const canManage = !staff && Boolean(location && managerRoles.includes(location.role))
 
   const [config, setConfig] = useState<AdminConfig | null>(null)
-  const [tab, setTab] = useState<'menu' | 'options' | 'costing' | 'stations' | 'team' | 'customers' | 'print'>('menu')
+  const [tab, setTab] = useState<'menu' | 'options' | 'costing' | 'stations' | 'team' | 'customers' | 'print'>(section === 'menu' ? 'menu' : section === 'clientes' ? 'customers' : 'team')
   const [print, setPrint] = useState<PrintSettings | null>(null)
   const [tipsText, setTipsText] = useState('')
   const [team, setTeam] = useState<StaffMember[]>([])
@@ -385,22 +387,21 @@ export function ConfigPage() {
           <Link to="/app" className="pos-back">Quadre</Link>
           <span className="pos-place">{location.name}</span>
         </div>
-        <nav className="pos-nav" aria-label="Secciones del punto de venta">
-          <Link to="/pos" className="pos-nav-item">Sala</Link>
-          <Link to="/pos/monitor" className="pos-nav-item">Cocina</Link>
-          <Link to="/pos/ventas" className="pos-nav-item">Ventas</Link>
-          <Link to="/pos/gastos" className="pos-nav-item">Gastos</Link>
-          <span className="pos-nav-item is-current" aria-current="page">Configuración</span>
-        </nav>
-        <div className="pos-tabs">
-          <button type="button" className={`pos-tab${tab === 'menu' ? ' is-active' : ''}`} onClick={() => setTab('menu')}>Menú</button>
-          <button type="button" className={`pos-tab${tab === 'options' ? ' is-active' : ''}`} onClick={() => setTab('options')}>Opciones</button>
-          <button type="button" className={`pos-tab${tab === 'costing' ? ' is-active' : ''}`} onClick={() => setTab('costing')}>Costeo</button>
-          <button type="button" className={`pos-tab${tab === 'stations' ? ' is-active' : ''}`} onClick={() => setTab('stations')}>Estaciones</button>
-          <button type="button" className={`pos-tab${tab === 'team' ? ' is-active' : ''}`} onClick={() => setTab('team')}>Equipo</button>
-          <button type="button" className={`pos-tab${tab === 'customers' ? ' is-active' : ''}`} onClick={() => setTab('customers')}>Clientes</button>
-          <button type="button" className={`pos-tab${tab === 'print' ? ' is-active' : ''}`} onClick={() => setTab('print')}>Impresión</button>
-        </div>
+        <PosNav current={section} />
+        {section === 'menu' && (
+          <div className="pos-tabs">
+            <button type="button" className={`pos-tab${tab === 'menu' ? ' is-active' : ''}`} onClick={() => setTab('menu')}>Productos</button>
+            <button type="button" className={`pos-tab${tab === 'options' ? ' is-active' : ''}`} onClick={() => setTab('options')}>Opciones</button>
+            <button type="button" className={`pos-tab${tab === 'costing' ? ' is-active' : ''}`} onClick={() => setTab('costing')}>Recetas y costeo</button>
+          </div>
+        )}
+        {section === 'config' && (
+          <div className="pos-tabs">
+            <button type="button" className={`pos-tab${tab === 'team' ? ' is-active' : ''}`} onClick={() => setTab('team')}>Equipo</button>
+            <button type="button" className={`pos-tab${tab === 'stations' ? ' is-active' : ''}`} onClick={() => setTab('stations')}>Estaciones</button>
+            <button type="button" className={`pos-tab${tab === 'print' ? ' is-active' : ''}`} onClick={() => setTab('print')}>Impresión y pedidos web</button>
+          </div>
+        )}
         <div className="pos-top-actions">
           {locations.length > 1 && (
             <label className="pos-field">
