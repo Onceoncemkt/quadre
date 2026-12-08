@@ -537,6 +537,7 @@ model Employee {
   business    Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
   location    Location? @relation(fields: [locationId], references: [id])
   posOrders   PosOrder[] @relation("PosOrderStaff")
+  posEmployeeOrders PosOrder[] @relation("PosOrderEmployee")
   posItemsCancelled PosOrderItem[] @relation("PosOrderItemCancelledByStaff")
   posPayments PosPayment[] @relation("PosPaymentStaff")
   attendance  AttendanceRecord[]
@@ -986,6 +987,7 @@ model PosOrder {
   total       Decimal  @default(0) @db.Decimal(12, 2)
   openedById  String?
   staffId     String?  // empleado que atiende, identificado con su PIN
+  employeeId  String?  // en cuentas de empleado: quién consume
   openedAt    DateTime @default(now())
   closedAt    DateTime?
   cancelledAt DateTime?
@@ -997,6 +999,7 @@ model PosOrder {
   table       PosTable? @relation(fields: [tableId], references: [id], onDelete: SetNull)
   openedBy    User?     @relation("PosOrderOpenedBy", fields: [openedById], references: [id], onDelete: SetNull)
   staff       Employee? @relation("PosOrderStaff", fields: [staffId], references: [id], onDelete: SetNull)
+  employee    Employee? @relation("PosOrderEmployee", fields: [employeeId], references: [id], onDelete: SetNull)
   customer    PosCustomer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
   items       PosOrderItem[]
   payments    PosPayment[]
@@ -1013,6 +1016,7 @@ enum PosOrderType {
   MOSTRADOR
   PARA_LLEVAR
   ENTREGA
+  EMPLEADO // consumo de alguien del equipo, con su descuento de la semana
 }
 
 enum PosOrderStatus {

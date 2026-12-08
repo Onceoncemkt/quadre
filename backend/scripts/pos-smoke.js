@@ -764,6 +764,68 @@ async function main() {
       why(takeoutPoll),
     );
 
+    console.log('\nCuentas de empleados');
+    const tokenForTabs = staffToken;
+    const tabUrl = `/locations/${location.id}/pos/orders`;
+    staffToken = waiterToken;
+    const ownTab = await call('POST', tabUrl, { type: 'EMPLEADO', employeeId: waiter.json.staff?.id });
+    const ownTabAgain = await call('POST', tabUrl, { type: 'EMPLEADO', employeeId: waiter.json.staff?.id });
+    const othersTab = await call('POST', tabUrl, { type: 'EMPLEADO', employeeId: boss.json.staff?.id });
+    const ownTabId = ownTab.json.order?.id;
+    await call('POST', `/pos/orders/${ownTabId}/items`, { items: [{ productId: alitas.json.product?.id, quantity: 1 }] });
+    await call('POST', `/pos/orders/${ownTabId}/send`);
+    const ownTabNow = await call('GET', `/pos/orders/${ownTabId}`);
+    const half = Number(ownTabNow.json.order?.subtotal) / 2;
+    const tabByItems = await call('POST', `/pos/orders/${ownTabId}/pay-items`, { items: [{ itemId: ownTabNow.json.order?.items?.[0]?.id, quantity: 1 }], payments: [{ method: 'EFECTIVO', amount: half }] });
+    const tabFullPrice = await call('POST', `/pos/orders/${ownTabId}/pay`, { discount: 0, payments: [{ method: 'EFECTIVO', amount: Number(ownTabNow.json.order?.subtotal) }] });
+    const tabPaid = await call('POST', `/pos/orders/${ownTabId}/pay`, { discount: 0, payments: [{ method: 'EFECTIVO', amount: half }] });
+    check(
+      'cada quien abre solo su cuenta de empleado, una sola, y esta semana paga la mitad sin que nadie mueva el descuento',
+      ownTab.status === 201 && ownTab.json.order?.type === 'EMPLEADO' && ownTab.json.order?.customerName === 'Mesero de prueba' && ownTabAgain.json.order?.id === ownTabId && othersTab.status === 403 &&
+        Number(ownTabNow.json.order?.total) === half && half > 0 && tabByItems.status === 409 && tabFullPrice.status === 400 &&
+        tabPaid.status === 200 && tabPaid.json.order?.status === 'PAGADA' && Number(tabPaid.json.order?.discount) === half,
+      why(tabPaid),
+    );
+    staffToken = bossToken;
+    const lateTab = await call('POST', tabUrl, { type: 'EMPLEADO', employeeId: waiter.json.staff?.id });
+    const lateTabId = lateTab.json.order?.id;
+    await call('POST', `/pos/orders/${lateTabId}/items`, { items: [{ productId: alitas.json.product?.id, quantity: 1 }] });
+    await call('POST', `/pos/orders/${lateTabId}/send`);
+    // Se hace viejo el consumo, como si se hubiera pedido la semana pasada.
+    await prisma.posOrderItem.updateMany({ where: { orderId: lateTabId }, data: { createdAt: new Date(Date.now() - 8 * 24 * 60 * 60 * 1000) } });
+    const lateTabNow = await call('GET', `/pos/orders/${lateTabId}`);
+    staffToken = '';
+    const lateAlerts = await call('GET', `/locations/${location.id}/pos/sales`);
+    const turnWithTab = await call('GET', `/locations/${location.id}/pos/turn`);
+    const lateFloor = await call('GET', `/locations/${location.id}/pos/floor`);
+    const otherOpen = (lateFloor.json.areas || []).flatMap((item) => item.tables).filter((table) => table.order).length + (lateFloor.json.ordersWithoutTable || []).filter((item) => item.type !== 'EMPLEADO').length;
+    const latePaid = await call('POST', `/pos/orders/${lateTabId}/pay`, { payments: [{ method: 'EFECTIVO', amount: Number(lateTabNow.json.order?.subtotal) }] });
+    await agent('/pos/agent/poll', {}, agentKey).then((poll) => Promise.all((poll.json.jobs || []).map((job) => agent(`/pos/agent/jobs/${job.id}`, { ok: true }, agentKey))));
+    check(
+      'pasada la semana se cobra completo, sale en alertas y la cuenta de empleado no impide cerrar el turno',
+      lateTab.status === 201 && Number(lateTabNow.json.order?.discount) === 0 && lateTabNow.json.order?.total === lateTabNow.json.order?.subtotal &&
+        (lateAlerts.json.alerts || []).some((alert) => alert.kind === 'EMPLEADO_VENCIDO' && alert.place === 'Empleado: Mesero de prueba') &&
+        turnWithTab.json.summary?.openOrders === otherOpen && latePaid.status === 200 && Number(latePaid.json.order?.discount) === 0,
+      why(latePaid),
+    );
+    const emptyTable = await call('POST', tabUrl, { tableId: tableId0 });
+    staffToken = waiterToken;
+    const waiterDeletes = await call('DELETE', `/pos/orders/${emptyTable.json.order?.id}`);
+    staffToken = '';
+    const adminDeletes = await call('DELETE', `/pos/orders/${emptyTable.json.order?.id}`);
+    const usedTable = await call('POST', tabUrl, { tableId: tableId0 });
+    await call('POST', `/pos/orders/${usedTable.json.order?.id}/items`, { items: [{ productId: alitas.json.product?.id, quantity: 1 }] });
+    await call('POST', `/pos/orders/${usedTable.json.order?.id}/send`);
+    const deleteUsed = await call('DELETE', `/pos/orders/${usedTable.json.order?.id}`);
+    await call('POST', `/pos/orders/${usedTable.json.order?.id}/cancel`, { reason: 'Prueba' });
+    await agent('/pos/agent/poll', {}, agentKey).then((poll) => Promise.all((poll.json.jobs || []).map((job) => agent(`/pos/agent/jobs/${job.id}`, { ok: true }, agentKey))));
+    staffToken = tokenForTabs;
+    check(
+      'una cuenta abierta sin consumo se elimina; con consumo no, y un mesero no puede',
+      emptyTable.status === 201 && waiterDeletes.status === 403 && adminDeletes.status === 200 && usedTable.status === 201 && deleteUsed.status === 409,
+      why(adminDeletes),
+    );
+
     console.log('\nClientes');
     const tokenForCustomers = staffToken;
     staffToken = '';

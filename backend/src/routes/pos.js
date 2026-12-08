@@ -119,7 +119,8 @@ const stationPatchSchema = z
   .refine((data) => Object.keys(data).length > 0, atLeastOne);
 const orderSchema = z.object({
   tableId: id.optional(),
-  type: z.enum(['MESA', 'MOSTRADOR', 'PARA_LLEVAR', 'ENTREGA']).optional(),
+  type: z.enum(['MESA', 'MOSTRADOR', 'PARA_LLEVAR', 'ENTREGA', 'EMPLEADO']).optional(),
+  employeeId: id.optional(),
   channel: z.enum(['PISO', 'RAPPI', 'UBER_EATS', 'DIDI_FOOD', 'EVENTO', 'OTRO']).optional(),
   guests: z.coerce.number().int().min(1).max(99).optional(),
   separate: z.boolean().optional(),
@@ -344,7 +345,8 @@ async function turnSummary(turn, until = new Date()) {
     prisma.posOrder.findMany({ where: { locationId: turn.locationId, status: 'PAGADA', closedAt: during }, select: { discount: true } }),
     prisma.posOrder.count({ where: { locationId: turn.locationId, status: 'CANCELADA', cancelledAt: during } }),
     prisma.expense.aggregate({ where: { locationId: turn.locationId, paidFromCash: true, createdAt: during }, _sum: { amount: true } }),
-    prisma.posOrder.count({ where: { locationId: turn.locationId, status: { in: openOrderStatuses } } }),
+    // Las cuentas de empleado duran toda la semana: no impiden cerrar el turno.
+    prisma.posOrder.count({ where: { locationId: turn.locationId, status: { in: openOrderStatuses }, type: { not: 'EMPLEADO' } } }),
   ]);
   const methods = new Map();
   let tips = 0;
@@ -440,9 +442,31 @@ const orderInclude = {
   payments: true,
 };
 
+// ---------- Cuentas de empleados ----------
+
+// Lunes 00:00 de la semana laboral en curso (lunes a domingo), hora de México.
+function mexicoWeekStart(now = new Date()) {
+  const local = new Date(now.getTime() - 6 * 60 * 60 * 1000);
+  const sinceMonday = (local.getUTCDay() + 6) % 7;
+  return new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate() - sinceMonday) + 6 * 60 * 60 * 1000);
+}
+
+// El descuento de empleado lo calcula el sistema y nadie lo puede cambiar:
+// 50% de lo que se comandó esta semana; lo de semanas anteriores va a precio completo.
+function employeeDeal(items, now = new Date()) {
+  const weekStart = mexicoWeekStart(now);
+  const live = items.filter((item) => item.status !== 'CANCELADO');
+  const thisWeek = live.filter((item) => item.createdAt >= weekStart).reduce((sum, item) => sum + lineCents(item), 0);
+  const late = live.filter((item) => item.createdAt < weekStart).reduce((sum, item) => sum + lineCents(item), 0);
+  return { discountCents: Math.floor(thisWeek / 2), thisWeekCents: thisWeek, lateCents: late, until: new Date(weekStart.getTime() + 7 * 24 * 60 * 60 * 1000) };
+}
+
+const isOpenEmployeeOrder = (order) => order.type === 'EMPLEADO' && openOrderStatuses.includes(order.status);
+
 function presentOrder(order) {
   const subtotal = orderSubtotalCents(order.items);
-  const discount = toCents(order.discount);
+  const deal = isOpenEmployeeOrder(order) ? employeeDeal(order.items) : null;
+  const discount = deal ? deal.discountCents : toCents(order.discount);
   return {
     ...order,
     // Quien atiende: el empleado identificado con PIN o, si no hay, la cuenta que abrió.
@@ -452,6 +476,12 @@ function presentOrder(order) {
     // Cuando se cobra por partes: lo ya pagado y lo que falta.
     paid: fromCents(paidCents(order.payments)),
     due: fromCents(Math.max(0, subtotal - discount - paidCents(order.payments))),
+    ...(deal
+      ? {
+          discount: fromCents(deal.discountCents),
+          employeeDeal: { discount: fromCents(deal.discountCents), thisWeek: fromCents(deal.thisWeekCents), fullPrice: fromCents(deal.lateCents), until: deal.until },
+        }
+      : {}),
   };
 }
 
@@ -1164,6 +1194,7 @@ async function queueJob(printer, title, data) {
 // Cómo se le dice a una cuenta en los tickets: su mesa, o "Para llevar" con el nombre del cliente.
 function placeName(order) {
   if (order.table) return order.table.name;
+  if (order.type === 'EMPLEADO') return order.customerName ? `Empleado: ${order.customerName}` : 'Empleado';
   if (order.type === 'PARA_LLEVAR' || order.type === 'ENTREGA') {
     const label = order.type === 'ENTREGA' ? 'A domicilio' : 'Para llevar';
     return order.customerName ? `${label}: ${order.customerName}` : label;
@@ -1446,7 +1477,8 @@ posRouter.get(
       // La mesa es de otro mesero: se ve ocupada pero no se puede abrir.
       locked: Boolean(viewer && !viewer.posManager && order.staffId && order.staffId !== viewer.id),
       openedAt: order.openedAt,
-      total: fromCents(Math.max(0, orderSubtotalCents(order.items) - toCents(order.discount))),
+      total: fromCents(Math.max(0, orderSubtotalCents(order.items) - (order.type === 'EMPLEADO' ? employeeDeal(order.items).discountCents : toCents(order.discount)))),
+      employeeId: order.employeeId,
       pendingInKitchen: order.items.filter((item) => item.status === 'ENVIADO').length,
       unsent: order.items.filter((item) => item.status === 'CAPTURADO').length,
     }));
@@ -1475,6 +1507,23 @@ posRouter.post(
     const staff = await staffFrom(req, location.businessId);
     const type = data.type || (data.tableId ? 'MESA' : 'MOSTRADOR');
     if (type === 'ENTREGA' && !customerAddress) throw new HttpError(400, 'Un pedido a domicilio necesita la dirección');
+    if (type === 'EMPLEADO') {
+      if (!data.employeeId) throw new HttpError(400, 'Elige de quién es la cuenta');
+      // Con PIN de mesero solo se abre la cuenta propia; un gerente o la administración abre la de cualquiera.
+      if (staff && !staff.posManager && staff.id !== data.employeeId) throw new HttpError(403, 'Solo puedes abrir tu propia cuenta. La de alguien más la abre un gerente.');
+      const employee = await prisma.employee.findFirst({ where: { id: data.employeeId, businessId: location.businessId, active: true, status: 'ACTIVO' }, select: { id: true, name: true } });
+      if (!employee) throw new HttpError(404, 'Esa persona no está en el equipo');
+      // Una sola cuenta abierta por persona: si ya tiene, se sigue en esa.
+      const existing = await prisma.posOrder.findFirst({ where: { locationId: location.id, type: 'EMPLEADO', employeeId: employee.id, status: { in: openOrderStatuses } }, include: orderInclude });
+      if (existing) {
+        res.json({ ok: true, order: presentOrder(existing) });
+        return;
+      }
+      data.customerName = employee.name;
+      data.tableId = undefined;
+    } else {
+      data.employeeId = undefined;
+    }
     // Para llevar y a domicilio: el cliente queda en el directorio, por su teléfono.
     const phone = phoneDigits(customerPhone);
     if (customerPhone && !phone) throw new HttpError(400, 'El teléfono debe tener 10 dígitos');
@@ -1888,11 +1937,13 @@ posRouter.post(
     }
 
     const subtotal = orderSubtotalCents(items);
-    const discountCents = toCents(discount);
+    // En cuentas de empleado el descuento lo pone el sistema; lo que mande la pantalla se ignora.
+    const isEmployee = order.type === 'EMPLEADO';
+    const discountCents = isEmployee ? employeeDeal(items, new Date()).discountCents : toCents(discount);
     // Si ya se cobraron productos por separado, aquí solo se cobra lo que falta.
     const before = paidCents(await prisma.posPayment.findMany({ where: { orderId: order.id }, select: { amount: true } }));
     if (discountCents > subtotal - before) throw new HttpError(400, 'El descuento no puede ser mayor que lo que falta por cobrar');
-    if (discountCents > 0) await requireAuthorizer(req, location, membership);
+    if (discountCents > 0 && !isEmployee) await requireAuthorizer(req, location, membership);
     const total = subtotal - discountCents;
     const due = total - before;
     const paid = payments.reduce((sum, payment) => sum + toCents(payment.amount), 0);
@@ -1955,6 +2006,7 @@ posRouter.post(
     if (!openOrderStatuses.includes(order.status)) throw new HttpError(409, 'La orden ya está cerrada');
     const { items: picked, payments } = payItemsSchema.parse(req.body);
     const cashier = await requireOwnOrder(req, order, location.businessId);
+    if (order.type === 'EMPLEADO') throw new HttpError(409, 'La cuenta de empleado se cobra completa, para aplicar bien su descuento de la semana');
     await requireOpenTurn(location.id);
 
     const items = await prisma.posOrderItem.findMany({ where: { orderId: order.id }, include: { modifiers: true } });
@@ -2227,6 +2279,50 @@ posRouter.post(
       console.error('No se pudo imprimir el cierre de turno', error);
     }
     res.json({ ok: true, turn: presentTurn(closed) });
+  }),
+);
+
+// A quién se le puede abrir una cuenta de empleado: con PIN de mesero, solo a
+// uno mismo; un gerente o la administración, a cualquiera del equipo.
+posRouter.get(
+  '/locations/:locationId/pos/employees',
+  posAuth,
+  handler(async (req, res) => {
+    const { location, membership } = await requireLocationAccess(req.userId, req.params.locationId);
+    const staff = await staffFrom(req, location.businessId);
+    const everyone = staff ? staff.posManager : managerRoles.includes(membership.role);
+    const employees = everyone
+      ? await prisma.employee.findMany({
+          where: { businessId: location.businessId, active: true, status: 'ACTIVO', OR: [{ locationId: location.id }, { locationId: null }] },
+          orderBy: { name: 'asc' },
+          select: { id: true, name: true },
+        })
+      : staff
+        ? [{ id: staff.id, name: staff.name }]
+        : [];
+    res.json({ ok: true, employees });
+  }),
+);
+
+// Eliminar una cuenta abierta por error, sin consumo: desaparece sin dejar
+// cancelación. Si ya tuvo algo enviado a cocina o un pago, hay que cancelarla.
+posRouter.delete(
+  '/pos/orders/:orderId',
+  posAuth,
+  handler(async (req, res) => {
+    const { order, location, membership } = await requireOrderAccess(req.userId, req.params.orderId);
+    await requireAuthorizer(req, location, membership);
+    if (!openOrderStatuses.includes(order.status)) throw new HttpError(409, 'La cuenta ya está cerrada');
+    const [items, payments] = await Promise.all([
+      prisma.posOrderItem.findMany({ where: { orderId: order.id }, select: { status: true, sentAt: true } }),
+      prisma.posPayment.count({ where: { orderId: order.id } }),
+    ]);
+    if (payments > 0) throw new HttpError(409, 'Esta cuenta ya tiene pagos; no se puede eliminar');
+    if (items.some((item) => item.status !== 'CANCELADO' || item.sentAt)) {
+      throw new HttpError(409, 'Esta cuenta tiene consumo. Para cerrarla hay que cancelarla con su motivo.');
+    }
+    await prisma.posOrder.delete({ where: { id: order.id } });
+    res.json({ ok: true });
   }),
 );
 
@@ -3110,13 +3206,27 @@ posRouter.get(
           alerts.push({ ...base, kind: 'PRODUCTO_CANCELADO', at: item.cancelledAt || order.openedAt, by: whoCancelled(item), reason: item.cancelReason, amount: fromCents(lineCents(item)), detail: `${item.quantity} ${item.name}` });
         });
       }
-      if (toCents(order.discount) > 0) {
+      if (toCents(order.discount) > 0 && order.type !== 'EMPLEADO') {
         alerts.push({ ...base, kind: 'DESCUENTO', at: order.closedAt || order.openedAt, by: null, reason: null, amount: fromCents(toCents(order.discount)), detail: `Sobre un consumo de $${fromCents(orderSubtotalCents(order.items))}` });
       }
     });
     rejectedWeb.forEach((web) => {
       alerts.push({ orderId: null, folio: null, place: `Pedido web ${web.code}`, waiter: null, kind: 'PEDIDO_WEB_RECHAZADO', at: web.decidedAt || web.createdAt, by: null, reason: null, amount: fromCents(toCents(web.total)), detail: `A nombre de ${web.customerName}` });
     });
+    // Cuentas de empleado con consumo de semanas pasadas sin pagar: ya van a precio completo.
+    if (range.start <= new Date() && new Date() < range.end) {
+      const staffTabs = await prisma.posOrder.findMany({
+        where: { locationId: location.id, type: 'EMPLEADO', status: { in: openOrderStatuses } },
+        include: { items: { include: { modifiers: true } }, staff: { select: { name: true } } },
+      });
+      staffTabs.forEach((order) => {
+        const deal = employeeDeal(order.items);
+        if (deal.lateCents > 0) {
+          alerts.push({ orderId: null, folio: order.folio, place: placeName(order), waiter: null, kind: 'EMPLEADO_VENCIDO', at: mexicoWeekStart(), by: null, reason: null, amount: fromCents(deal.lateCents), detail: 'Consumo de semanas anteriores sin pagar; ya se cobra a precio completo' });
+        }
+      });
+    }
+
     // Turnos abiertos ese día, con su arqueo.
     const turns = await prisma.posTurn.findMany({ where: { locationId: location.id, openedAt: { gte: range.start, lt: range.end } }, orderBy: { openedAt: 'asc' } });
     turns.forEach((turn) => {
