@@ -33,6 +33,8 @@ const alertLabels: Record<DayAlert['kind'], string> = {
   PRODUCTO_CANCELADO: 'Producto cancelado ya enviado',
   DESCUENTO: 'Descuento',
   PEDIDO_WEB_RECHAZADO: 'Pedido web rechazado',
+  FALTANTE_CAJA: 'Faltante en caja',
+  SOBRANTE_CAJA: 'Sobrante en caja',
 }
 
 export function VentasPage() {
@@ -120,6 +122,12 @@ export function VentasPage() {
       }
       setDraft(data)
       setCountedCash('')
+      // El turno cerrado de ese día ya trae el fondo y lo que se contó.
+      const closed = (day?.turns || []).filter((turn) => turn.closedAt).pop()
+      if (closed) {
+        setOpeningCash(String(Number(closed.openingCash || 0)))
+        setCountedCash(String(Number(closed.countedCash || 0)))
+      }
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'No se pudo preparar el corte')
     } finally {
@@ -243,7 +251,7 @@ export function VentasPage() {
           {!alerts.length && <p className="pos-hint">Nada que revisar este día: sin cancelaciones, descuentos ni pedidos rechazados.</p>}
           <ul className="pos-alerts">
             {alerts.map((alert, index) => (
-              <li key={index} className={alert.kind === 'CUENTA_CANCELADA' || alert.kind === 'TODO_CANCELADO' ? 'is-serious' : ''}>
+              <li key={index} className={alert.kind === 'CUENTA_CANCELADA' || alert.kind === 'TODO_CANCELADO' || alert.kind === 'FALTANTE_CAJA' ? 'is-serious' : ''}>
                 <span className="q-mono">{hour.format(new Date(alert.at))}</span>
                 <div>
                   <h4>{alertLabels[alert.kind]}: {alert.place}{alert.folio ? `, folio ${alert.folio}` : ''}</h4>
@@ -371,6 +379,28 @@ export function VentasPage() {
           </section>
 
           <section aria-label="Formas de pago">
+            {(day.turns || []).length > 0 && (
+              <>
+                <h3>Turno</h3>
+                <ul className="pos-detail-list">
+                  {(day.turns || []).map((turn) => (
+                    <li key={turn.id}>
+                      <span>
+                        Abrió {turn.openedByName} a las {hour.format(new Date(turn.openedAt))} con fondo de {fmt(turn.openingCash || 0)}
+                        <small>
+                          {turn.closedAt
+                            ? `Cerró ${turn.closedByName} a las ${hour.format(new Date(turn.closedAt))}. Debía haber ${fmt(turn.expectedCash || 0)} y se contaron ${fmt(turn.countedCash || 0)}.${turn.notes ? ` Notas: ${turn.notes}` : ''}`
+                            : 'Sigue abierto.'}
+                        </small>
+                      </span>
+                      <strong className="q-mono">
+                        {turn.closedAt ? (Number(turn.difference) === 0 ? 'Cuadra' : `${Number(turn.difference) > 0 ? 'Sobrante' : 'Faltante'} ${fmt(Math.abs(Number(turn.difference)))}`) : ''}
+                      </strong>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
             <h3>Formas de pago, para el corte</h3>
             {!day.byMethod.length && <p className="pos-hint">Aún no hay cuentas cobradas este día.</p>}
             {day.byMethod.length > 0 && (

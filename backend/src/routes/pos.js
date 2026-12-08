@@ -13,7 +13,7 @@ const { z } = require('zod');
 const { prisma } = require('../lib/prisma');
 const { matchWebProduct } = require('../lib/webMatch');
 const { verifyAuthToken } = require('../lib/auth');
-const { kitchenTicket, billTicket, testTicket, webOrderTicket } = require('../lib/escpos');
+const { kitchenTicket, billTicket, testTicket, webOrderTicket, turnTicket } = require('../lib/escpos');
 
 const posRouter = Router();
 const managerRoles = ['OWNER', 'ADMIN', 'MANAGER'];
@@ -313,6 +313,75 @@ async function requireAuthorizer(req, location, membership) {
   if (!allowed) throw new HttpError(403, 'Esto lo autoriza un gerente');
   return staff;
 }
+
+// ---------- Turno ----------
+const turnMethodLabels = { EFECTIVO: 'Efectivo', TARJETA: 'Tarjeta', TRANSFERENCIA: 'Transferencia', APP: 'App', OTRO: 'Otro' };
+const openTurnOf = (locationId) => prisma.posTurn.findFirst({ where: { locationId, closedAt: null }, orderBy: { openedAt: 'desc' } });
+
+// Toda venta cae en un turno: sin turno abierto no se abren cuentas ni se cobra.
+async function requireOpenTurn(locationId) {
+  const turn = await openTurnOf(locationId);
+  if (!turn) throw new HttpError(409, 'No hay turno abierto. Pídele a un gerente que abra el turno.');
+  return turn;
+}
+
+// Nombre de quien hace algo: el del PIN o, sin PIN, el de la cuenta.
+async function actorName(req, staff) {
+  if (staff) return staff.name;
+  const id = accountId(req);
+  const user = id ? await prisma.user.findUnique({ where: { id }, select: { name: true } }) : null;
+  return user ? user.name : 'Administración';
+}
+
+// Lo cobrado desde que abrió el turno y el efectivo que debe haber en caja.
+// Las propinas se cuentan aparte: no forman parte del efectivo esperado.
+async function turnSummary(turn, until = new Date()) {
+  const during = { gte: turn.openedAt, lt: until };
+  const [payments, paidOrders, cancelled, expenses, openOrders] = await Promise.all([
+    prisma.posPayment.findMany({ where: { createdAt: during, order: { locationId: turn.locationId } }, select: { method: true, amount: true, tip: true } }),
+    prisma.posOrder.findMany({ where: { locationId: turn.locationId, status: 'PAGADA', closedAt: during }, select: { discount: true } }),
+    prisma.posOrder.count({ where: { locationId: turn.locationId, status: 'CANCELADA', cancelledAt: during } }),
+    prisma.expense.aggregate({ where: { locationId: turn.locationId, paidFromCash: true, createdAt: during }, _sum: { amount: true } }),
+    prisma.posOrder.count({ where: { locationId: turn.locationId, status: { in: openOrderStatuses } } }),
+  ]);
+  const methods = new Map();
+  let tips = 0;
+  payments.forEach((payment) => {
+    methods.set(payment.method, (methods.get(payment.method) || 0) + toCents(payment.amount));
+    tips += toCents(payment.tip);
+  });
+  const sales = [...methods.values()].reduce((sum, cents) => sum + cents, 0);
+  const cash = methods.get('EFECTIVO') || 0;
+  const cashExpenses = toCents(expenses._sum.amount || 0);
+  return {
+    orders: paidOrders.length,
+    cancelled,
+    openOrders,
+    methods: [...methods.entries()].map(([method, cents]) => ({ method, amount: fromCents(cents) })),
+    sales: fromCents(sales),
+    tips: fromCents(tips),
+    discounts: fromCents(paidOrders.reduce((sum, order) => sum + toCents(order.discount), 0)),
+    cash: fromCents(cash),
+    cashExpenses: fromCents(cashExpenses),
+    expectedCash: fromCents(toCents(turn.openingCash) + cash - cashExpenses),
+  };
+}
+
+const money2 = (value) => (value === null || value === undefined ? null : fromCents(toCents(value)));
+const presentTurn = (turn) =>
+  turn && {
+    id: turn.id,
+    openedAt: turn.openedAt,
+    openedByName: turn.openedByName,
+    openingCash: money2(turn.openingCash),
+    closedAt: turn.closedAt,
+    closedByName: turn.closedByName,
+    expectedCash: money2(turn.expectedCash),
+    countedCash: money2(turn.countedCash),
+    difference: money2(turn.difference),
+    notes: turn.notes,
+    summary: turn.summary || null,
+  };
 
 async function pinTaken(businessId, pinValue, exceptId) {
   const others = await prisma.employee.findMany({
@@ -1378,6 +1447,7 @@ posRouter.get(
         tables: area.tables.map((table) => ({ ...table, order: byTable.get(table.id) || null })),
       })),
       ordersWithoutTable: summaries.filter((s) => !s.tableId),
+      turn: await openTurnOf(location.id).then((turn) => (turn ? { id: turn.id, openedAt: turn.openedAt, openedByName: turn.openedByName } : null)),
     });
   }),
 );
@@ -1389,6 +1459,7 @@ posRouter.post(
   posAuth,
   handler(async (req, res) => {
     const { location } = await requireLocationAccess(req.userId, req.params.locationId);
+    await requireOpenTurn(location.id);
     const data = orderSchema.parse(req.body);
     const staff = await staffFrom(req, location.businessId);
     const type = data.type || (data.tableId ? 'MESA' : 'MOSTRADOR');
@@ -1780,6 +1851,7 @@ posRouter.post(
     if (!openOrderStatuses.includes(order.status)) throw new HttpError(409, 'La orden ya está cerrada');
     const { payments, discount } = paySchema.parse(req.body);
     const cashier = await requireOwnOrder(req, order, location.businessId);
+    await requireOpenTurn(location.id);
 
     const items = await prisma.posOrderItem.findMany({ where: { orderId: order.id }, include: { modifiers: true } });
     const active = items.filter((item) => item.status !== 'CANCELADO');
@@ -1856,6 +1928,7 @@ posRouter.post(
     if (!openOrderStatuses.includes(order.status)) throw new HttpError(409, 'La orden ya está cerrada');
     const { items: picked, payments } = payItemsSchema.parse(req.body);
     const cashier = await requireOwnOrder(req, order, location.businessId);
+    await requireOpenTurn(location.id);
 
     const items = await prisma.posOrderItem.findMany({ where: { orderId: order.id }, include: { modifiers: true } });
     const active = items.filter((item) => item.status !== 'CANCELADO');
@@ -1948,6 +2021,87 @@ posRouter.post(
     });
     const updated = await prisma.posOrder.findUnique({ where: { id: order.id }, include: orderInclude });
     res.json({ ok: true, order: presentOrder(updated), closed: everythingPaid });
+  }),
+);
+
+// ---------- Abrir y cerrar turno ----------
+
+// Estado del turno. El detalle de lo cobrado solo lo ve quien puede autorizar.
+posRouter.get(
+  '/locations/:locationId/pos/turn',
+  posAuth,
+  handler(async (req, res) => {
+    const { location, membership } = await requireLocationAccess(req.userId, req.params.locationId);
+    const staff = await staffFrom(req, location.businessId);
+    const canSee = staff ? staff.posManager : managerRoles.includes(membership.role);
+    const turn = await openTurnOf(location.id);
+    const last = turn ? null : await prisma.posTurn.findFirst({ where: { locationId: location.id, closedAt: { not: null } }, orderBy: { closedAt: 'desc' } });
+    res.json({
+      ok: true,
+      turn: turn ? { id: turn.id, openedAt: turn.openedAt, openedByName: turn.openedByName, ...(canSee ? { openingCash: money2(turn.openingCash) } : {}) } : null,
+      summary: turn && canSee ? await turnSummary(turn) : null,
+      last: last && canSee ? presentTurn(last) : null,
+    });
+  }),
+);
+
+posRouter.post(
+  '/locations/:locationId/pos/turn/open',
+  posAuth,
+  handler(async (req, res) => {
+    const { location, membership } = await requireLocationAccess(req.userId, req.params.locationId);
+    const staff = await requireAuthorizer(req, location, membership);
+    const { openingCash } = z.object({ openingCash: z.coerce.number().min(0).max(1000000) }).parse(req.body);
+    const openedByName = await actorName(req, staff);
+    const turn = await prisma.$transaction(async (tx) => {
+      const open = await tx.posTurn.findFirst({ where: { locationId: location.id, closedAt: null } });
+      if (open) throw new HttpError(409, `Ya hay un turno abierto por ${open.openedByName}`);
+      return tx.posTurn.create({ data: { locationId: location.id, openedByName, openingCash: fromCents(toCents(openingCash)) } });
+    });
+    res.status(201).json({ ok: true, turn: presentTurn(turn) });
+  }),
+);
+
+posRouter.post(
+  '/locations/:locationId/pos/turn/close',
+  posAuth,
+  handler(async (req, res) => {
+    const { location, membership } = await requireLocationAccess(req.userId, req.params.locationId);
+    const staff = await requireAuthorizer(req, location, membership);
+    const { countedCash, notes } = z
+      .object({ countedCash: z.coerce.number().min(0).max(10000000), notes: z.string().trim().max(500).optional() })
+      .parse(req.body);
+    const turn = await requireOpenTurn(location.id);
+    const closedAt = new Date();
+    const summary = await turnSummary(turn, closedAt);
+    if (summary.openOrders > 0) {
+      throw new HttpError(409, `Hay ${summary.openOrders} ${summary.openOrders === 1 ? 'cuenta abierta' : 'cuentas abiertas'}. Cóbralas o cancélalas antes de cerrar el turno.`);
+    }
+    const expected = toCents(summary.expectedCash);
+    const counted = toCents(countedCash);
+    const claimed = await prisma.posTurn.updateMany({
+      where: { id: turn.id, closedAt: null },
+      data: {
+        closedAt,
+        closedByName: await actorName(req, staff),
+        expectedCash: fromCents(expected),
+        countedCash: fromCents(counted),
+        difference: fromCents(counted - expected),
+        notes: notes || null,
+        summary,
+      },
+    });
+    if (claimed.count !== 1) throw new HttpError(409, 'El turno ya estaba cerrado');
+    const closed = await prisma.posTurn.findUnique({ where: { id: turn.id } });
+    try {
+      if (location.posBillPrinterId) {
+        const printer = await prisma.posPrinter.findUnique({ where: { id: location.posBillPrinterId } });
+        if (printer) await queueJob(printer, 'Cierre de turno', turnTicket(printer, { place: location.name, turn: presentTurn(closed), summary, methodLabels: turnMethodLabels }));
+      }
+    } catch (error) {
+      console.error('No se pudo imprimir el cierre de turno', error);
+    }
+    res.json({ ok: true, turn: presentTurn(closed) });
   }),
 );
 
@@ -2082,6 +2236,7 @@ posRouter.post(
   posAuth,
   handler(async (req, res) => {
     const { row, location } = await requireWebOrder(req);
+    await requireOpenTurn(location.id);
     const data = row.payload;
     const staff = await staffFrom(req, location.businessId);
     const [products, stations] = await Promise.all([
@@ -2757,6 +2912,14 @@ posRouter.get(
     rejectedWeb.forEach((web) => {
       alerts.push({ orderId: null, folio: null, place: `Pedido web ${web.code}`, waiter: null, kind: 'PEDIDO_WEB_RECHAZADO', at: web.decidedAt || web.createdAt, by: null, reason: null, amount: fromCents(toCents(web.total)), detail: `A nombre de ${web.customerName}` });
     });
+    // Turnos abiertos ese día, con su arqueo.
+    const turns = await prisma.posTurn.findMany({ where: { locationId: location.id, openedAt: { gte: range.start, lt: range.end } }, orderBy: { openedAt: 'asc' } });
+    turns.forEach((turn) => {
+      if (turn.closedAt && Math.abs(toCents(turn.difference)) >= 100) {
+        const short = toCents(turn.difference) < 0;
+        alerts.push({ orderId: null, folio: null, place: 'Cierre de turno', waiter: null, kind: short ? 'FALTANTE_CAJA' : 'SOBRANTE_CAJA', at: turn.closedAt, by: turn.closedByName, reason: turn.notes, amount: fromCents(Math.abs(toCents(turn.difference))), detail: `Debía haber $${money2(turn.expectedCash)} y se contaron $${money2(turn.countedCash)}` });
+      }
+    });
     alerts.sort((a, b) => new Date(b.at) - new Date(a.at));
 
     const methods = new Map();
@@ -2825,6 +2988,7 @@ posRouter.get(
         .map((entry) => ({ name: entry.name, sales: entry.sales, total: fromCents(entry.total), tips: fromCents(entry.tips) })),
       orders: rows,
       alerts,
+      turns: turns.map(presentTurn),
     });
   }),
 );

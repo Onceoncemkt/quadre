@@ -218,4 +218,27 @@ function webOrderTicket(printer, { code, mode, name, total, lines, payment, addr
   return ticket.cut().toBase64();
 }
 
-module.exports = { Ticket, wrap, kitchenTicket, billTicket, testTicket, webOrderTicket };
+// Resumen que se imprime al cerrar el turno.
+function turnTicket(printer, { place, turn, summary, methodLabels }) {
+  const ticket = new Ticket(printer);
+  ticket.align('center').bold(true).size(2).line('CIERRE DE TURNO').size(1).line(place).bold(false).align('left').rule();
+  ticket.line(`Abrió: ${turn.openedByName}`).line(dayAndHour(new Date(turn.openedAt)));
+  ticket.line(`Cerró: ${turn.closedByName}`).line(dayAndHour(new Date(turn.closedAt))).rule();
+  ticket.row('Cuentas cobradas', String(summary.orders));
+  summary.methods.forEach((line) => ticket.row(methodLabels[line.method] || line.method, money(line.amount)));
+  ticket.bold(true).row('Total cobrado', money(summary.sales)).bold(false);
+  ticket.row('Propinas', money(summary.tips));
+  if (Number(summary.discounts) > 0) ticket.row('Descuentos', money(summary.discounts));
+  ticket.rule();
+  ticket.row('Fondo de caja', money(turn.openingCash));
+  ticket.row('Efectivo cobrado', money(summary.cash));
+  ticket.row('Gastos de caja', `-${money(summary.cashExpenses)}`);
+  ticket.bold(true).row('Efectivo esperado', money(turn.expectedCash));
+  ticket.row('Efectivo contado', money(turn.countedCash));
+  const difference = Number(turn.difference);
+  ticket.row(difference === 0 ? 'Cuadra' : difference > 0 ? 'Sobrante' : 'Faltante', money(Math.abs(difference))).bold(false);
+  if (turn.notes) ticket.rule().line(`Notas: ${turn.notes}`);
+  return ticket.cut().toBase64();
+}
+
+module.exports = { Ticket, wrap, kitchenTicket, billTicket, testTicket, webOrderTicket, turnTicket };

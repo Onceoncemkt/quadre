@@ -167,6 +167,7 @@ model Location {
   // Llave pública con la que el menú web manda pedidos a esta sucursal.
   webOrderKey      String?   @unique
   posWebOrders     PosWebOrder[]
+  posTurns         PosTurn[]
   posPrinters      PosPrinter[]
   posPrintJobs     PosPrintJob[]
 
@@ -838,6 +839,28 @@ model MenuProduct {
 
   @@unique([businessId, name])
   @@index([categoryId])
+}
+
+// Turno del punto de venta: se abre con el fondo de caja y se cierra contando
+// el efectivo. Sin turno abierto no se abren cuentas ni se cobra.
+model PosTurn {
+  id            String    @id @default(cuid())
+  locationId    String
+  openedAt      DateTime  @default(now())
+  openedByName  String
+  openingCash   Decimal   @db.Decimal(12, 2)
+  closedAt      DateTime?
+  closedByName  String?
+  expectedCash  Decimal?  @db.Decimal(12, 2) // fondo + efectivo cobrado - gastos de caja
+  countedCash   Decimal?  @db.Decimal(12, 2)
+  difference    Decimal?  @db.Decimal(12, 2) // sobrante (+) o faltante (-)
+  notes         String?
+  summary       Json?     // foto del turno al cerrarlo: ventas por forma de pago, propinas, etc.
+
+  location      Location  @relation(fields: [locationId], references: [id], onDelete: Cascade)
+
+  @@index([locationId, closedAt])
+  @@index([locationId, openedAt])
 }
 
 // Pedido que llega del menú web (para recoger o a domicilio). Espera a que
