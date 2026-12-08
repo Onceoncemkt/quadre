@@ -478,8 +478,25 @@ posRouter.post(
   handler(async (req, res) => {
     const { location } = await requireLocationAccess(req.userId, req.params.locationId, managerRoles);
     const data = areaSchema.parse(req.body);
-    const area = await prisma.posArea.create({ data: { ...data, locationId: location.id } });
+    // Una sala nueva entra al final de las pestañas.
+    const last = await prisma.posArea.aggregate({ where: { locationId: location.id, active: true }, _max: { sortOrder: true } });
+    const area = await prisma.posArea.create({ data: { sortOrder: (last._max.sortOrder || 0) + 1, ...data, locationId: location.id } });
     res.status(201).json({ ok: true, area });
+  }),
+);
+
+// Orden en que aparecen las salas. Se manda la lista completa, ya acomodada.
+posRouter.put(
+  '/locations/:locationId/pos/areas/order',
+  posAuth,
+  handler(async (req, res) => {
+    const { location } = await requireLocationAccess(req.userId, req.params.locationId, managerRoles);
+    const { areaIds } = z.object({ areaIds: z.array(z.string().min(1)).min(1).max(50) }).parse(req.body);
+    const ids = [...new Set(areaIds)];
+    const found = await prisma.posArea.count({ where: { id: { in: ids }, locationId: location.id, active: true } });
+    if (found !== ids.length) throw new HttpError(400, 'Alguna sala no pertenece a esta sucursal');
+    await prisma.$transaction(ids.map((id, index) => prisma.posArea.update({ where: { id }, data: { sortOrder: index + 1 } })));
+    res.json({ ok: true });
   }),
 );
 

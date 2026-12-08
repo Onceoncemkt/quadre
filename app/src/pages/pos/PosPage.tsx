@@ -452,6 +452,21 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
     })
   }
 
+  // Mueve la sala un lugar antes o después en las pestañas.
+  function moveArea(step: -1 | 1) {
+    if (!token || !location || !area) return
+    const ids = areas.map((item) => item.id)
+    const from = ids.indexOf(area.id)
+    const to = from + step
+    if (from < 0 || to < 0 || to >= ids.length) return
+    ids.splice(to, 0, ids.splice(from, 1)[0])
+    run(async () => {
+      await posApi.orderAreas(token, location.id, ids)
+      await loadFloor()
+      setNotice('Orden de las salas guardado')
+    })
+  }
+
   function renameArea() {
     if (!token || !area || !areaName.trim()) return
     run(async () => {
@@ -1154,6 +1169,12 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                   <button type="button" className="pos-btn" disabled={busy || !areaName.trim() || areaName.trim() === area.name} onClick={renameArea}>
                     Renombrar
                   </button>
+                  {areas.length > 1 && (
+                    <>
+                      <button type="button" className="pos-btn" disabled={busy || areas[0]?.id === area.id} onClick={() => moveArea(-1)}>Mover antes</button>
+                      <button type="button" className="pos-btn" disabled={busy || areas[areas.length - 1]?.id === area.id} onClick={() => moveArea(1)}>Mover después</button>
+                    </>
+                  )}
                   {!confirmDeleteArea && (
                     <button type="button" className="pos-btn pos-btn-danger" disabled={busy} onClick={() => setConfirmDeleteArea(true)}>
                       Eliminar sala

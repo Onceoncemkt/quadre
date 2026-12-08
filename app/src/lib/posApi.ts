@@ -411,6 +411,8 @@ export const posApi = {
     request<{ print: PrintSettings }>(token, 'PUT', `/locations/${locationId}/pos/print`, payload),
   createArea: (token: string, locationId: string, name: string) =>
     request<{ area: { id: string } }>(token, 'POST', `/locations/${locationId}/pos/areas`, { name }),
+  orderAreas: (token: string, locationId: string, areaIds: string[]) =>
+    request<{ ok: true }>(token, 'PUT', `/locations/${locationId}/pos/areas/order`, { areaIds }),
   renameArea: (token: string, areaId: string, name: string) =>
     request<{ area: { id: string } }>(token, 'PATCH', `/pos/areas/${areaId}`, { name }),
   deleteArea: (token: string, areaId: string) => request<{ deleted: boolean }>(token, 'DELETE', `/pos/areas/${areaId}`),
