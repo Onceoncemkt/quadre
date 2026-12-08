@@ -1749,3 +1749,66 @@ a.pos-link {
     grid-template-columns: 1fr auto;
   }
 }
+
+/* ---------- Agotados y para llevar ---------- */
+.pos-product.is-soldout {
+  background: repeating-linear-gradient(135deg, transparent 0 10px, color-mix(in srgb, var(--ink) 6%, transparent) 10px 20px);
+  color: var(--muted);
+}
+
+.pos-product.is-soldout .pos-product-name {
+  text-decoration: line-through;
+}
+
+.pos-product.is-soldout .pos-product-price {
+  color: var(--red);
+  font-weight: 700;
+}
+
+.pos-takeout {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.pos-takeout h3 {
+  margin: 0;
+}
+
+.pos-takeout-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.pos-takeout-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 150px;
+  min-height: 72px;
+  padding: 10px 14px;
+  border: 2px solid var(--ink);
+  border-radius: 10px;
+  background: var(--amber, #f5b63d);
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.pos-takeout-card.is-unsent {
+  background: #fff;
+  border-style: dashed;
+}
+
+.pos-takeout-card.is-selected {
+  outline: 3px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.pos-takeout-card:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}

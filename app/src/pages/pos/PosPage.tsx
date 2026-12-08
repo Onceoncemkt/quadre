@@ -12,6 +12,7 @@ import type {
   MenuProduct,
   ModifierGroup,
   Order,
+  OrderSummary,
   PayMethod,
   TableShape,
 } from '../../lib/posApi'
@@ -154,10 +155,34 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
   const [splitInto, setSplitInto] = useState(2)
   const [moving, setMoving] = useState(false)
   const [moveTo, setMoveTo] = useState('')
+  // Pedidos para llevar: cuentas abiertas sin mesa.
+  const [takeout, setTakeout] = useState<OrderSummary[]>([])
+  const [takeoutName, setTakeoutName] = useState('')
+  const [takeoutPhone, setTakeoutPhone] = useState('')
+  // Modo para marcar productos agotados (solo quien puede autorizar).
+  const [soldOutMode, setSoldOutMode] = useState(false)
 
   const area = areas.find((item) => item.id === areaId) || areas[0]
   const tables = useMemo(() => area?.tables || [], [area])
-  const selectedTable = tables.find((table) => table.id === selectedTableId) || null
+  // Un pedido para llevar se maneja como una mesa que no está en el mapa.
+  const takeoutTables = useMemo<FloorTable[]>(
+    () =>
+      takeout
+        .filter((item) => item.type === 'PARA_LLEVAR' || item.type === 'ENTREGA')
+        .map((item) => ({
+          id: `llevar:${item.id}`,
+          areaId: '',
+          name: `Para llevar: ${item.customerName || `cuenta ${item.folio}`}`,
+          seats: 0,
+          posX: null,
+          posY: null,
+          shape: 'CUADRADA',
+          order: item,
+        })),
+    [takeout],
+  )
+  const selectedTable = tables.find((table) => table.id === selectedTableId) || takeoutTables.find((table) => table.id === selectedTableId) || null
+  const isTakeout = selectedTableId.startsWith('llevar:')
   const activeCategory = categories.find((category) => category.id === categoryId) || categories[0]
   const selectedOrderId = selectedTable?.order?.id || ''
 
@@ -188,6 +213,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
     if (!token || !location) return
     const data = await posApi.floor(token, location.id)
     setAreas(data.areas)
+    setTakeout(data.ordersWithoutTable || [])
     setLoaded(true)
   }, [token, location])
 
@@ -261,6 +287,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
       .then(([floor, config]) => {
         if (cancelled) return
         setAreas(floor.areas)
+        setTakeout(floor.ordersWithoutTable || [])
         setCategories(config.categories)
         setModifierGroups(config.modifierGroups)
         setPrint(config.print)
@@ -319,6 +346,8 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
 
   function selectTable(tableId: string) {
     setSelectedTableId(tableId)
+    setSoldOutMode(false)
+    reloadMenu().catch(() => undefined)
     setSeat(1)
     setSeparateNew(false)
     setPicking(null)
@@ -454,7 +483,47 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
     })
   }
 
+  function openTakeout() {
+    if (!token || !location || !takeoutName.trim()) return
+    run(async () => {
+      const data = await posApi.openOrder(token, location.id, {
+        type: 'PARA_LLEVAR',
+        customerName: takeoutName.trim(),
+        ...(takeoutPhone.trim() ? { notes: `Tel. ${takeoutPhone.trim()}` } : {}),
+      })
+      setTakeoutName('')
+      setTakeoutPhone('')
+      await loadFloor()
+      setOrder(data.order)
+      setSelectedTableId(`llevar:${data.order.id}`)
+    })
+  }
+
+  // Vuelve a leer el menú: lo agotado cambia durante el turno.
+  const reloadMenu = useCallback(async () => {
+    if (!token || !location) return
+    const config = await posApi.config(token, location.id)
+    setCategories(config.categories)
+    setModifierGroups(config.modifierGroups)
+  }, [token, location])
+
+  function toggleSoldOut(product: MenuProduct) {
+    if (!token) return
+    run(async () => {
+      await posApi.setSoldOut(token, product.id, !product.soldOut)
+      await reloadMenu()
+    })
+  }
+
   function startPick(product: MenuProduct) {
+    if (soldOutMode) {
+      toggleSoldOut(product)
+      return
+    }
+    if (product.soldOut) {
+      setError(`${product.name} está agotado hoy`)
+      return
+    }
     if (!order) return
     if (!product.modifierGroups.length) {
       addProduct(product, 1, [], '')
@@ -1095,6 +1164,33 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                 <p className="pos-hint">Arrastra las mesas para acomodarlas como están en el restaurante y guarda el mapa.</p>
               </div>
             )}
+            {!editMode && (
+              <div className="pos-takeout">
+                <h3>Para llevar</h3>
+                {takeoutTables.length > 0 && (
+                  <div className="pos-takeout-list">
+                    {takeoutTables.map((table) => (
+                      <button
+                        key={table.id}
+                        type="button"
+                        className={`pos-takeout-card${table.id === selectedTableId ? ' is-selected' : ''}${table.order?.unsent ? ' is-unsent' : ''}`}
+                        disabled={Boolean(table.order?.locked)}
+                        onClick={() => selectTable(table.id)}
+                      >
+                        <strong>{table.order?.customerName || `Cuenta ${table.order?.folio}`}</strong>
+                        <span className="q-mono">{fmtShort(table.order?.total || 0)}</span>
+                        <span>{table.order?.locked ? table.order.waiter : table.order?.unsent ? 'Falta enviar' : table.order?.pendingInKitchen ? 'En cocina' : 'Listo para cobrar'}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <form className="pos-inline-form" onSubmit={(event) => { event.preventDefault(); openTakeout() }}>
+                  <input aria-label="Nombre del cliente" placeholder="Nombre del cliente" maxLength={60} value={takeoutName} onChange={(event) => setTakeoutName(event.target.value)} />
+                  <input aria-label="Teléfono, opcional" placeholder="Teléfono (opcional)" inputMode="tel" maxLength={20} value={takeoutPhone} onChange={(event) => setTakeoutPhone(event.target.value)} />
+                  <button type="submit" className="pos-btn pos-btn-primary" disabled={busy || !takeoutName.trim()}>Nuevo pedido para llevar</button>
+                </form>
+              </div>
+            )}
           </section>
         )}
 
@@ -1102,6 +1198,11 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
           <section className="pos-main" aria-label="Menú">
             <div className="pos-menu-head">
               <button type="button" className="pos-btn" onClick={() => tryLeave('map')}>Volver al mapa</button>
+              {canAuthorize && (
+                <button type="button" className={`pos-btn${soldOutMode ? ' is-active' : ''}`} aria-pressed={soldOutMode} onClick={() => setSoldOutMode(!soldOutMode)}>
+                  {soldOutMode ? 'Listo' : 'Agotados'}
+                </button>
+              )}
               <input
                 className="pos-search"
                 type="search"
@@ -1111,6 +1212,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                 onChange={(event) => setSearch(event.target.value)}
               />
             </div>
+            {soldOutMode && <p className="pos-alert" role="status">Toca un producto para marcarlo agotado por hoy, o para regresarlo. Mañana vuelven solos.</p>}
             {!categories.length && <p className="pos-empty">Aún no hay menú cargado. Agrégalo en Configuración.</p>}
             <div className="pos-menu-body">
               {!query && (
@@ -1130,10 +1232,17 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
               <div className="pos-products">
                 {query && !shown.length && <p className="pos-empty">Ningún producto coincide con "{search.trim()}".</p>}
                 {shown.map(({ product, category }) => (
-                  <button key={product.id} type="button" className="pos-product" disabled={busy} onClick={() => startPick(product)}>
+                  <button
+                    key={product.id}
+                    type="button"
+                    className={`pos-product${product.soldOut ? ' is-soldout' : ''}`}
+                    disabled={busy}
+                    aria-pressed={soldOutMode ? Boolean(product.soldOut) : undefined}
+                    onClick={() => startPick(product)}
+                  >
                     <span className="pos-product-name">{product.name}</span>
                     {category && <span className="pos-product-cat">{category}</span>}
-                    <span className="pos-product-price q-mono">{fmtShort(product.price)}</span>
+                    <span className="pos-product-price q-mono">{product.soldOut ? 'Agotado' : fmtShort(product.price)}</span>
                   </button>
                 ))}
               </div>
@@ -1237,7 +1346,8 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                   <h2>{selectedTable.name}</h2>
                   <dl className="pos-paper-meta">
                     <div><dt>Folio</dt><dd className="q-mono">{order.folio}</dd></div>
-                    <div><dt>Personas</dt><dd className="q-mono">{order.guests}</dd></div>
+                    {!isTakeout && <div><dt>Personas</dt><dd className="q-mono">{order.guests}</dd></div>}
+                    {isTakeout && order.notes && <div><dt>Contacto</dt><dd>{order.notes}</dd></div>}
                     {order.openedBy && <div><dt>Atiende</dt><dd>{order.openedBy.name}</dd></div>}
                   </dl>
                 </div>
@@ -1258,9 +1368,9 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                     </div>
                     <button type="button" className="pos-link" disabled={busy} onClick={() => changeOrder({ separate: false })}>Juntar en una sola cuenta</button>
                   </div>
-                ) : (
+                ) : !isTakeout ? (
                   <button type="button" className="pos-link pos-seats-toggle" disabled={busy} onClick={() => changeOrder({ separate: true })}>Separar cuentas por comensal</button>
-                )}
+                ) : null}
 
                 <ul className="pos-items">
                   {!visibleItems.length && <li className="pos-hint">Sin productos todavía. Agrégalos desde el menú.</li>}

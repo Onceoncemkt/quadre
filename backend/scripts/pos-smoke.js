@@ -658,6 +658,39 @@ async function main() {
     const sepRest = await call('POST', `/pos/orders/${sepId}/pay`, { payments: [{ method: 'EFECTIVO', amount: 244 }] });
     check('cerrar la mesa cobrando lo que falta', sepRest.status === 200 && sepRest.json.order?.status === 'PAGADA', why(sepRest));
 
+    console.log('\nAgotados y para llevar');
+    const soldUrl = `/pos/products/${cerveza.json.product?.id}/sold-out`;
+    const before = staffToken;
+    staffToken = waiterToken;
+    const waiterSold = await call('POST', soldUrl, { soldOut: true });
+    staffToken = bossToken;
+    const bossSold = await call('POST', soldUrl, { soldOut: true });
+    staffToken = before;
+    const soldMenu = await call('GET', `/locations/${location.id}/pos/config`);
+    const isOut = (config) => config.json.categories?.flatMap((c) => c.products).find((p) => p.name === 'Cerveza clara')?.soldOut;
+    const takeout = await call('POST', `/locations/${location.id}/pos/orders`, { type: 'PARA_LLEVAR', customerName: 'Ana' });
+    const takeoutId = takeout.json.order?.id;
+    const soldAdd = await call('POST', `/pos/orders/${takeoutId}/items`, { items: [{ productId: cerveza.json.product?.id, quantity: 1 }] });
+    const backIn = await call('POST', soldUrl, { soldOut: false });
+    const backMenu = await call('GET', `/locations/${location.id}/pos/config`);
+    check(
+      'un gerente marca un producto agotado: no se puede comandar hasta que lo regresa',
+      waiterSold.status === 403 && bossSold.status === 200 && isOut(soldMenu) === true && soldAdd.status === 409 && backIn.status === 200 && isOut(backMenu) === false,
+      why(soldAdd),
+    );
+    await call('POST', `/pos/orders/${takeoutId}/items`, { items: [{ productId: alitas.json.product?.id, quantity: 1 }] });
+    const takeoutFloor = await call('GET', `/locations/${location.id}/pos/floor`);
+    await agent('/pos/agent/poll', {}, agentKey).then((poll) => Promise.all((poll.json.jobs || []).map((job) => agent(`/pos/agent/jobs/${job.id}`, { ok: true }, agentKey))));
+    await call('POST', `/pos/orders/${takeoutId}/send`);
+    const takeoutPoll = await agent('/pos/agent/poll', {}, agentKey);
+    const takeoutPay = await call('POST', `/pos/orders/${takeoutId}/pay`, { payments: [{ method: 'EFECTIVO', amount: 189 }] });
+    check(
+      'un pedido para llevar no ocupa mesa y su comanda dice de quién es',
+      takeout.status === 201 && takeout.json.order?.type === 'PARA_LLEVAR' && takeoutFloor.json.ordersWithoutTable?.some((o) => o.id === takeoutId && o.customerName === 'Ana') &&
+        (takeoutPoll.json.jobs || []).some((job) => job.title === 'Comanda Para llevar: Ana' && ticketText(job).includes('Para llevar: Ana')) && takeoutPay.status === 200,
+      why(takeoutPoll),
+    );
+
     console.log('\nÁreas');
     const areaId = area.json.area?.id;
     const renamed = await call('PATCH', `/pos/areas/${areaId}`, { name: 'Salón principal' });

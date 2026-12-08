@@ -822,6 +822,8 @@ model MenuProduct {
   active     Boolean  @default(true)
   // Días en que se vende (0 domingo … 6 sábado). Vacío = todos los días. Sirve para promos por día.
   days       Int[]    @default([])
+  // Agotado: día (en México) en que se marcó. Solo cuenta ese día; al siguiente vuelve a venderse solo.
+  soldOutOn  DateTime? @db.Date
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
 

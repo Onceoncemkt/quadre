@@ -428,6 +428,9 @@ posRouter.get(
         category.products = category.products.filter(soldToday);
       });
     }
+    categories.forEach((category) => {
+      category.products = category.products.map((product) => ({ ...product, soldOut: isSoldOut(product) }));
+    });
     res.json({ ok: true, businessId: location.businessId, areas, stations, categories: req.query.all === 'true' ? categories : categories.filter((category) => category.products.length > 0), modifierGroups, print: printSettings(location), billPrinter: Boolean(location.posBillPrinterId) });
   }),
 );
@@ -626,6 +629,25 @@ posRouter.post(
       include: { options: true },
     });
     res.status(201).json({ ok: true, group });
+  }),
+);
+
+// Marca un producto como agotado por hoy (o lo regresa). Lo puede hacer un
+// gerente de piso con su PIN o la cuenta de gerente; mañana vuelve solo.
+posRouter.post(
+  '/pos/products/:productId/sold-out',
+  posAuth,
+  handler(async (req, res) => {
+    const { soldOut } = z.object({ soldOut: z.boolean() }).parse(req.body);
+    const product = await prisma.menuProduct.findUnique({ where: { id: req.params.productId } });
+    if (!product) throw new HttpError(404, 'Producto no encontrado');
+    const membership = await requireBusinessAccess(req.userId, product.businessId);
+    await requireAuthorizer(req, { businessId: product.businessId }, membership);
+    await prisma.menuProduct.update({
+      where: { id: product.id },
+      data: { soldOutOn: soldOut ? new Date(`${mexicoDate()}T00:00:00.000Z`) : null },
+    });
+    res.json({ ok: true, soldOut });
   }),
 );
 
@@ -1040,6 +1062,16 @@ async function queueJob(printer, title, data) {
   return prisma.posPrintJob.create({ data: { locationId: printer.locationId, printerId: printer.id, title, data } });
 }
 
+// Cómo se le dice a una cuenta en los tickets: su mesa, o "Para llevar" con el nombre del cliente.
+function placeName(order) {
+  if (order.table) return order.table.name;
+  if (order.type === 'PARA_LLEVAR' || order.type === 'ENTREGA') {
+    const label = order.type === 'ENTREGA' ? 'A domicilio' : 'Para llevar';
+    return order.customerName ? `${label}: ${order.customerName}` : label;
+  }
+  return null;
+}
+
 async function queueKitchenTickets(order, itemIds, stations) {
   const withPrinter = stations.filter((station) => station.printerId);
   if (!withPrinter.length) return;
@@ -1049,7 +1081,7 @@ async function queueKitchenTickets(order, itemIds, stations) {
     const printer = printers.find((candidate) => candidate.id === station.printerId);
     const items = sent.filter((item) => item.stationId === station.id);
     if (!printer || !items.length) continue;
-    const table = order.table ? order.table.name : null;
+    const table = placeName(order);
     await queueJob(
       printer,
       `Comanda ${table || `cuenta ${order.folio}`}`,
@@ -1204,7 +1236,7 @@ posRouter.post(
     if (!items.length) throw new HttpError(409, seat ? `El comensal ${seat} no tiene productos` : 'La cuenta no tiene productos');
     const discount = seat ? 0 : toCents(full.discount);
     const total = !seat && full.status === 'PAGADA' ? toCents(full.total) : Math.max(0, orderSubtotalCents(items) - discount);
-    const table = [full.table ? full.table.name : null, seat ? `comensal ${seat}` : null].filter(Boolean).join(', ') || null;
+    const table = [placeName(full), seat ? `comensal ${seat}` : null].filter(Boolean).join(', ') || null;
     await queueJob(
       printer,
       `Cuenta ${table || full.folio}`,
@@ -1404,6 +1436,8 @@ posRouter.post(
       include: { modifierGroups: { include: { group: { include: { options: { where: { active: true } } } } } } },
     });
     const productById = new Map(products.map((product) => [product.id, product]));
+    const gone = products.find(isSoldOut);
+    if (gone) throw new HttpError(409, `${gone.name} está agotado hoy`);
     const offDay = products.find((product) => !soldToday(product));
     if (offDay) {
       throw new HttpError(409, `${offDay.name} solo se vende los ${offDay.days.map((day) => weekdayNames[day]).join(', ')}`);
@@ -2295,6 +2329,8 @@ function mexicoWeekday(now = new Date()) {
   return new Date(now.getTime() - 6 * 60 * 60 * 1000).getUTCDay();
 }
 const weekdayNames = ['domingos', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábados'];
+const mexicoDate = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' });
+const isSoldOut = (product) => Boolean(product.soldOutOn && product.soldOutOn.toISOString().slice(0, 10) === mexicoDate());
 const soldToday = (product) => !product.days || product.days.length === 0 || product.days.includes(mexicoWeekday());
 
 function mexicoDayRange(dateString) {

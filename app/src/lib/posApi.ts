@@ -67,7 +67,7 @@ export type FloorArea = { id: string; name: string; tables: FloorTable[] }
 
 export type ModifierOption = { id: string; name: string; priceDelta: string }
 export type ModifierGroup = { id: string; name: string; minSelect: number; maxSelect: number; options: ModifierOption[] }
-export type MenuProduct = { id: string; name: string; price: string; modifierGroups: Array<{ groupId: string }> }
+export type MenuProduct = { id: string; name: string; price: string; soldOut?: boolean; modifierGroups: Array<{ groupId: string }> }
 export type MenuCategory = { id: string; name: string; products: MenuProduct[] }
 
 export type OrderItem = {
@@ -90,6 +90,8 @@ export type Order = {
   status: OrderStatus
   guests: number
   separate?: boolean
+  customerName?: string | null
+  notes?: string | null
   subtotal: string
   discount: string
   total: string
@@ -356,6 +358,8 @@ export const posApi = {
   testPrinter: (token: string, printerId: string) => request<{ ok: true }>(token, 'POST', `/pos/printers/${printerId}/test`),
   setBillPrinter: (token: string, locationId: string, printerId: string | null) =>
     request<{ billPrinterId: string | null }>(token, 'PUT', `/locations/${locationId}/pos/bill-printer`, { printerId }),
+  setSoldOut: (token: string, productId: string, soldOut: boolean) =>
+    request<{ soldOut: boolean }>(token, 'POST', `/pos/products/${productId}/sold-out`, { soldOut }),
   printBill: (token: string, orderId: string, seat?: number) =>
     request<{ printer: string }>(token, 'POST', `/pos/orders/${orderId}/print-bill`, seat ? { seat } : {}),
   patchOrder: (token: string, orderId: string, payload: { guests?: number; separate?: boolean }) =>
@@ -378,7 +382,7 @@ export const posApi = {
     request<{ table: FloorTable }>(token, 'PATCH', `/pos/tables/${tableId}`, payload),
   saveLayout: (token: string, areaId: string, tables: Array<{ id: string; posX: number; posY: number }>) =>
     request<{ saved: number }>(token, 'PUT', `/pos/areas/${areaId}/layout`, { tables }),
-  openOrder: (token: string, locationId: string, payload: { tableId: string; guests: number; separate?: boolean }) =>
+  openOrder: (token: string, locationId: string, payload: { tableId: string; guests: number; separate?: boolean } | { type: 'PARA_LLEVAR'; customerName: string; notes?: string }) =>
     request<{ order: Order }>(token, 'POST', `/locations/${locationId}/pos/orders`, payload),
   order: (token: string, orderId: string) => request<{ order: Order }>(token, 'GET', `/pos/orders/${orderId}`),
   addItems: (
