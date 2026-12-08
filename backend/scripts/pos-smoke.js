@@ -166,6 +166,19 @@ async function main() {
     });
     check('crear estación de cocina', station.status === 201, why(station));
 
+    const extraTable = await call('POST', `/pos/areas/${area.json.area?.id}/tables`, { name: 'Barra 1', seats: 2 });
+    const sameName = await call('PATCH', `/pos/tables/${extraTable.json.table?.id}`, { name: table.json.table?.name });
+    const renamedTable = await call('PATCH', `/pos/tables/${extraTable.json.table?.id}`, { name: 'Terraza A', seats: 6 });
+    await call('PATCH', `/pos/tables/${extraTable.json.table?.id}`, { active: false });
+    const reuseName = await call('POST', `/pos/areas/${area.json.area?.id}/tables`, { name: 'Barra 9', seats: 2 });
+    const takeOldName = await call('PATCH', `/pos/tables/${reuseName.json.table?.id}`, { name: 'Terraza A' });
+    await call('PATCH', `/pos/tables/${reuseName.json.table?.id}`, { active: false });
+    check(
+      'renombrar una mesa y cambiarle los lugares; no se repite un nombre en uso, pero sí el de una mesa quitada',
+      sameName.status === 409 && renamedTable.json.table?.name === 'Terraza A' && renamedTable.json.table?.seats === 6 && takeOldName.status === 200 && takeOldName.json.table?.name === 'Terraza A',
+      why(renamedTable),
+    );
+
     console.log('\nEquipo local e impresoras');
     const agent = async (path, body, key) => {
       const res = await fetch(base + path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Agent-Key': key }, body: JSON.stringify(body || {}) });
