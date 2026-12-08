@@ -124,6 +124,8 @@ const orderSchema = z.object({
   guests: z.coerce.number().int().min(1).max(99).optional(),
   separate: z.boolean().optional(),
   customerName: z.string().trim().min(1).optional(),
+  customerPhone: z.string().trim().max(30).optional(),
+  customerAddress: z.string().trim().max(300).optional(),
   externalRef: z.string().trim().min(1).optional(),
   notes: z.string().trim().min(1).optional(),
 });
@@ -1460,9 +1462,25 @@ posRouter.post(
   handler(async (req, res) => {
     const { location } = await requireLocationAccess(req.userId, req.params.locationId);
     await requireOpenTurn(location.id);
-    const data = orderSchema.parse(req.body);
+    const { customerPhone, customerAddress, ...data } = orderSchema.parse(req.body);
     const staff = await staffFrom(req, location.businessId);
     const type = data.type || (data.tableId ? 'MESA' : 'MOSTRADOR');
+    if (type === 'ENTREGA' && !customerAddress) throw new HttpError(400, 'Un pedido a domicilio necesita la dirección');
+    // Para llevar y a domicilio: el cliente queda en el directorio, por su teléfono.
+    const phone = phoneDigits(customerPhone);
+    if (customerPhone && !phone) throw new HttpError(400, 'El teléfono debe tener 10 dígitos');
+    if ((type === 'PARA_LLEVAR' || type === 'ENTREGA') && data.customerName) {
+      if (phone) {
+        const customer = await prisma.posCustomer.upsert({
+          where: { businessId_phone: { businessId: location.businessId, phone } },
+          create: { businessId: location.businessId, phone, name: data.customerName, address: customerAddress || null, source: 'QUADRE' },
+          update: { name: data.customerName, ...(customerAddress ? { address: customerAddress } : {}) },
+        });
+        data.customerId = customer.id;
+      }
+      const lines = [phone ? `Tel. ${phone}` : null, type === 'ENTREGA' ? `Dirección: ${customerAddress}` : null, data.notes || null].filter(Boolean);
+      if (lines.length) data.notes = lines.join('\n');
+    }
     if (type === 'MESA' && !data.tableId) throw new HttpError(400, 'Una orden de mesa necesita tableId');
 
     if (data.tableId) {
@@ -2021,6 +2039,97 @@ posRouter.post(
     });
     const updated = await prisma.posOrder.findUnique({ where: { id: order.id }, include: orderInclude });
     res.json({ ok: true, order: presentOrder(updated), closed: everythingPaid });
+  }),
+);
+
+// ---------- Directorio de clientes ----------
+
+// Un teléfono se guarda como sus últimos 10 dígitos; con menos no es válido.
+function phoneDigits(value) {
+  const digits = String(value || '').replace(/\D/g, '');
+  return digits.length >= 10 ? digits.slice(-10) : null;
+}
+
+const presentCustomer = (customer) => ({
+  id: customer.id,
+  name: customer.name,
+  phone: customer.phone,
+  email: customer.email,
+  address: customer.address,
+  notes: customer.notes,
+  orders: customer._count ? customer._count.orders : undefined,
+});
+
+// Buscar por teléfono o por nombre. Quien toma pedidos ve pocos resultados;
+// la administración puede pedir la lista completa.
+posRouter.get(
+  '/locations/:locationId/pos/customers',
+  posAuth,
+  handler(async (req, res) => {
+    const { location, membership } = await requireLocationAccess(req.userId, req.params.locationId);
+    const staff = await staffFrom(req, location.businessId);
+    const manager = !staff && managerRoles.includes(membership.role);
+    const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 60) : '';
+    const digits = q.replace(/\D/g, '');
+    const all = manager && req.query.all === '1';
+    if (!all && q.length < 3) {
+      res.json({ ok: true, customers: [], total: await prisma.posCustomer.count({ where: { businessId: location.businessId } }) });
+      return;
+    }
+    const where = {
+      businessId: location.businessId,
+      ...(q.length >= 3
+        ? digits.length >= 3 && !/[a-zñáéíóú]/i.test(q)
+          ? { phone: { contains: digits.slice(-10) } }
+          : { name: { contains: q, mode: 'insensitive' } }
+        : {}),
+    };
+    const [customers, total] = await Promise.all([
+      prisma.posCustomer.findMany({ where, orderBy: { name: 'asc' }, take: all ? 500 : 8, include: { _count: { select: { orders: true } } } }),
+      prisma.posCustomer.count({ where: { businessId: location.businessId } }),
+    ]);
+    res.json({ ok: true, customers: customers.map(presentCustomer), total });
+  }),
+);
+
+const customerSchema = z.object({
+  name: z.string().trim().min(1).max(80),
+  phone: z.string().trim().max(30).nullable().optional(),
+  email: z.string().trim().max(120).nullable().optional(),
+  address: z.string().trim().max(300).nullable().optional(),
+  notes: z.string().trim().max(300).nullable().optional(),
+});
+
+posRouter.patch(
+  '/pos/customers/:customerId',
+  posAuth,
+  handler(async (req, res) => {
+    const current = await prisma.posCustomer.findUnique({ where: { id: req.params.customerId } });
+    if (!current) throw new HttpError(404, 'Cliente no encontrado');
+    await requireBusinessAccess(req.userId, current.businessId, managerRoles);
+    const data = customerSchema.partial().parse(req.body);
+    if (data.phone !== undefined && data.phone !== null && data.phone !== '') {
+      data.phone = phoneDigits(data.phone);
+      if (!data.phone) throw new HttpError(400, 'El teléfono debe tener 10 dígitos');
+    } else if (data.phone === '') data.phone = null;
+    ['email', 'address', 'notes'].forEach((key) => {
+      if (data[key] === '') data[key] = null;
+    });
+    const customer = await prisma.posCustomer.update({ where: { id: current.id }, data, include: { _count: { select: { orders: true } } } });
+    res.json({ ok: true, customer: presentCustomer(customer) });
+  }),
+);
+
+// Borrar un cliente no borra sus pedidos: solo dejan de estar ligados a él.
+posRouter.delete(
+  '/pos/customers/:customerId',
+  posAuth,
+  handler(async (req, res) => {
+    const current = await prisma.posCustomer.findUnique({ where: { id: req.params.customerId } });
+    if (!current) throw new HttpError(404, 'Cliente no encontrado');
+    await requireBusinessAccess(req.userId, current.businessId, managerRoles);
+    await prisma.posCustomer.delete({ where: { id: current.id } });
+    res.json({ ok: true });
   }),
 );
 

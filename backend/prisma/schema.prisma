@@ -76,6 +76,7 @@ model Business {
   channelAccountMaps ChannelAccountMap[]
   menuCategories   MenuCategory[]
   menuProducts     MenuProduct[]
+  posCustomers     PosCustomer[]
   modifierGroups   ModifierGroup[]
   defaultMoneyAccount MoneyAccount? @relation("BusinessDefaultMoneyAccount", fields: [defaultMoneyAccountId], references: [id], onDelete: SetNull)
 }
@@ -841,6 +842,26 @@ model MenuProduct {
   @@index([categoryId])
 }
 
+// Directorio de clientes del negocio, para pedidos para llevar y a domicilio.
+model PosCustomer {
+  id         String   @id @default(cuid())
+  businessId String
+  name       String
+  phone      String?  // solo dígitos, los últimos 10
+  email      String?
+  address    String?
+  notes      String?
+  source     String?  // de dónde llegó: "FUDO", "QUADRE"
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  business   Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  orders     PosOrder[]
+
+  @@unique([businessId, phone])
+  @@index([businessId, name])
+}
+
 // Turno del punto de venta: se abre con el fondo de caja y se cierra contando
 // el efectivo. Sin turno abierto no se abren cuentas ni se cobra.
 model PosTurn {
@@ -956,6 +977,7 @@ model PosOrder {
   // Cuentas separadas: cada producto se anota a un comensal y cada quien paga lo suyo.
   separate    Boolean  @default(false)
   customerName String?
+  customerId  String?  // cliente del directorio, en pedidos para llevar y a domicilio
   externalRef String?  // folio de Rappi, Uber Eats, etc.
   notes       String?
   // Totales guardados al cobrar; mientras está abierta se calculan de los renglones
@@ -975,10 +997,12 @@ model PosOrder {
   table       PosTable? @relation(fields: [tableId], references: [id], onDelete: SetNull)
   openedBy    User?     @relation("PosOrderOpenedBy", fields: [openedById], references: [id], onDelete: SetNull)
   staff       Employee? @relation("PosOrderStaff", fields: [staffId], references: [id], onDelete: SetNull)
+  customer    PosCustomer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
   items       PosOrderItem[]
   payments    PosPayment[]
 
   @@unique([locationId, folio])
+  @@index([customerId])
   @@index([locationId, status])
   @@index([tableId, status])
   @@index([shiftId])

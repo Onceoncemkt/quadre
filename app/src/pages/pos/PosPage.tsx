@@ -6,6 +6,8 @@ import type { MySales, OrderItem, PrintSettings } from '../../lib/posApi'
 import { TicketFooter, TicketHeader, TicketStyle } from './ticket'
 import { CashExpenses } from './CashExpenses'
 import { TurnPanel } from './TurnPanel'
+import { TakeoutForm } from './TakeoutForm'
+import type { TakeoutRequest } from './TakeoutForm'
 import type {
   FloorArea,
   FloorTable,
@@ -173,8 +175,6 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
   // Pedidos del menú web que esperan a que alguien los acepte.
   const [webOrders, setWebOrders] = useState<WebOrder[]>([])
   const [webOpenId, setWebOpenId] = useState('')
-  const [takeoutName, setTakeoutName] = useState('')
-  const [takeoutPhone, setTakeoutPhone] = useState('')
   // Modo para marcar productos agotados (solo quien puede autorizar).
   const [soldOutMode, setSoldOutMode] = useState(false)
 
@@ -543,16 +543,10 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
     })
   }
 
-  function openTakeout() {
-    if (!token || !location || !takeoutName.trim()) return
+  function openTakeout(request: TakeoutRequest) {
+    if (!token || !location) return
     run(async () => {
-      const data = await posApi.openOrder(token, location.id, {
-        type: 'PARA_LLEVAR',
-        customerName: takeoutName.trim(),
-        ...(takeoutPhone.trim() ? { notes: `Tel. ${takeoutPhone.trim()}` } : {}),
-      })
-      setTakeoutName('')
-      setTakeoutPhone('')
+      const data = await posApi.openOrder(token, location.id, request)
       await loadFloor()
       setOrder(data.order)
       setSelectedTableId(`llevar:${data.order.id}`)
@@ -1330,7 +1324,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
             )}
             {!editMode && (
               <div className="pos-takeout">
-                <h3>Para llevar</h3>
+                <h3>Para llevar y a domicilio</h3>
                 {takeoutTables.length > 0 && (
                   <div className="pos-takeout-list">
                     {takeoutTables.map((table) => (
@@ -1348,11 +1342,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                     ))}
                   </div>
                 )}
-                <form className="pos-inline-form" onSubmit={(event) => { event.preventDefault(); openTakeout() }}>
-                  <input aria-label="Nombre del cliente" placeholder="Nombre del cliente" maxLength={60} value={takeoutName} onChange={(event) => setTakeoutName(event.target.value)} />
-                  <input aria-label="Teléfono, opcional" placeholder="Teléfono (opcional)" inputMode="tel" maxLength={20} value={takeoutPhone} onChange={(event) => setTakeoutPhone(event.target.value)} />
-                  <button type="submit" className="pos-btn pos-btn-primary" disabled={busy || !takeoutName.trim()}>Nuevo pedido para llevar</button>
-                </form>
+                {token && location && <TakeoutForm token={token} locationId={location.id} busy={busy} onOpen={openTakeout} />}
               </div>
             )}
           </section>

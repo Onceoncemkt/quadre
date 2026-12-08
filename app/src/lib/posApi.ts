@@ -153,6 +153,7 @@ export type Printing = {
 }
 export type AdminConfig = { businessId: string; stations: AdminStation[]; categories: AdminCategory[]; modifierGroups: ModifierGroup[]; print: PrintSettings }
 
+export type PosCustomer = { id: string; name: string; phone: string | null; email: string | null; address: string | null; notes: string | null; orders?: number }
 export type TurnInfo = { id: string; openedAt: string; openedByName: string; openingCash?: string }
 export type TurnRecord = TurnInfo & {
   closedAt: string | null
@@ -454,7 +455,16 @@ export const posApi = {
     request<{ table: FloorTable }>(token, 'PATCH', `/pos/tables/${tableId}`, payload),
   saveLayout: (token: string, areaId: string, tables: Array<{ id: string; posX: number; posY: number }>) =>
     request<{ saved: number }>(token, 'PUT', `/pos/areas/${areaId}/layout`, { tables }),
-  openOrder: (token: string, locationId: string, payload: { tableId: string; guests: number; separate?: boolean } | { type: 'PARA_LLEVAR'; customerName: string; notes?: string }) =>
+  customers: (token: string, locationId: string, q: string, all = false) =>
+    request<{ customers: PosCustomer[]; total: number }>(token, 'GET', `/locations/${locationId}/pos/customers?q=${encodeURIComponent(q)}${all ? '&all=1' : ''}`),
+  updateCustomer: (token: string, customerId: string, payload: { name?: string; phone?: string; address?: string; notes?: string }) =>
+    request<{ customer: PosCustomer }>(token, 'PATCH', `/pos/customers/${customerId}`, payload),
+  deleteCustomer: (token: string, customerId: string) => request<{ ok: true }>(token, 'DELETE', `/pos/customers/${customerId}`),
+  openOrder: (
+    token: string,
+    locationId: string,
+    payload: { tableId: string; guests: number; separate?: boolean } | { type: 'PARA_LLEVAR' | 'ENTREGA'; customerName: string; customerPhone?: string; customerAddress?: string },
+  ) =>
     request<{ order: Order }>(token, 'POST', `/locations/${locationId}/pos/orders`, payload),
   order: (token: string, orderId: string) => request<{ order: Order }>(token, 'GET', `/pos/orders/${orderId}`),
   addItems: (
