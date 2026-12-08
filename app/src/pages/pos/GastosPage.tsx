@@ -4,7 +4,6 @@ import { useAuth } from '../../state/auth'
 import { posApi } from '../../lib/posApi'
 import type { ExpenseHistory } from '../../lib/posApi'
 import { getPosStaff } from '../../lib/posStaff'
-import { CashExpenses } from './CashExpenses'
 import { PosNav } from './PosNav'
 import './pos.css'
 
@@ -54,7 +53,14 @@ export function GastosPage() {
   const [to, setTo] = useState(() => daysAgo(0))
   const [data, setData] = useState<ExpenseHistory | null>(null)
   const [error, setError] = useState('')
-  const [adding, setAdding] = useState(false)
+  // Barra para teclear un gasto nuevo sin salir de la página.
+  const [categories, setCategories] = useState<Array<{ id: string; name: string }>>([])
+  const [concept, setConcept] = useState('')
+  const [amount, setAmount] = useState('')
+  const [categoryId, setCategoryId] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [notice, setNotice] = useState('')
+  const [movingId, setMovingId] = useState('')
   const [reload, setReload] = useState(0)
 
   const currentLocationId = location?.id || ''
@@ -75,6 +81,47 @@ export function GastosPage() {
       cancelled = true
     }
   }, [token, currentLocationId, canManage, from, to, reload])
+
+  useEffect(() => {
+    if (!token || !currentLocationId || !canManage) return
+    let cancelled = false
+    posApi
+      .cashExpenses(token, currentLocationId)
+      .then((today) => {
+        if (!cancelled) setCategories(today.categories)
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [token, currentLocationId, canManage])
+
+  const ready = concept.trim().length >= 2 && Number(amount) > 0 && (categories.length === 0 || categoryId !== '')
+
+  async function act(action: () => Promise<string>) {
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      setNotice(await action())
+      setReload((value) => value + 1)
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Algo salió mal')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function addExpense() {
+    if (!token || !ready) return
+    act(async () => {
+      await posApi.addCashExpense(token, currentLocationId, { concept: concept.trim(), amount: Number(amount), ...(categoryId ? { categoryId } : {}) })
+      const saved = `Gasto registrado: ${concept.trim()}, ${fmt(amount)}`
+      setConcept('')
+      setAmount('')
+      return saved
+    })
+  }
 
   if (!location) {
     return (
@@ -106,15 +153,29 @@ export function GastosPage() {
               </select>
             </label>
           )}
-          {canManage && <button type="button" className="pos-btn pos-btn-primary" aria-expanded={adding} onClick={() => setAdding(!adding)}>Registrar gasto de hoy</button>}
         </div>
       </header>
 
       {!canManage && <p className="pos-alert pos-alert-error" role="alert">El histórico de gastos lo ve la administración, desde su cuenta y sin PIN.</p>}
       {error && <p className="pos-alert pos-alert-error" role="alert">{error}</p>}
 
-      {canManage && adding && token && (
-        <CashExpenses token={token} locationId={location.id} onClose={() => { setAdding(false); setReload((value) => value + 1) }} />
+      {notice && <p className="pos-alert" role="status">{notice}</p>}
+
+      {canManage && (
+        <form className="pos-expense-bar" aria-label="Gasto nuevo" onSubmit={(event) => { event.preventDefault(); addExpense() }}>
+          <input aria-label="En qué se gastó" placeholder="Gasto nuevo: en qué se gastó" maxLength={120} value={concept} onChange={(event) => setConcept(event.target.value)} />
+          <label className="pos-field">
+            $
+            <input aria-label="Cuánto" type="number" min={0} step="0.01" inputMode="decimal" placeholder="0.00" value={amount} onChange={(event) => setAmount(event.target.value)} />
+          </label>
+          <select aria-label="Categoría del gasto" value={categoryId} onChange={(event) => setCategoryId(event.target.value)}>
+            <option value="">{categories.length ? 'Elige la categoría' : 'Gastos de caja (general)'}</option>
+            {categories.map((category) => (
+              <option key={category.id} value={category.id}>{category.name}</option>
+            ))}
+          </select>
+          <button type="submit" className="pos-btn pos-btn-primary" disabled={busy || !ready}>Registrar gasto</button>
+        </form>
       )}
 
       {canManage && (
@@ -171,7 +232,7 @@ export function GastosPage() {
                 )}
               </section>
 
-              {data.count === 0 && <p className="pos-hint">No hay gastos de caja en estas fechas. Se registran desde Sala, con el botón Gasto de caja, o aquí arriba.</p>}
+              {data.count === 0 && <p className="pos-hint">No hay gastos de caja en estas fechas. Tecléalos en la barra de arriba, o desde Sala con el botón Gasto de caja.</p>}
 
               {days.map((day) => {
                 const rows = data.expenses.filter((expense) => expense.day === day)
@@ -188,7 +249,31 @@ export function GastosPage() {
                             {expense.concept}
                             <small>{[expense.category, expense.by ? `lo registró ${expense.by}` : '', clock.format(new Date(expense.at)), expense.closed ? 'ya en un corte' : 'aún sin corte'].filter(Boolean).join(', ')}</small>
                           </span>
-                          <span className="q-mono">{fmt(expense.amount)}</span>
+                          <span className="pos-expense-row-end">
+                            {movingId === expense.id ? (
+                              <select
+                                aria-label={`Categoría de ${expense.concept}`}
+                                autoFocus
+                                disabled={busy}
+                                value=""
+                                onBlur={() => setMovingId('')}
+                                onChange={(event) => {
+                                  const next = event.target.value
+                                  setMovingId('')
+                                  if (!token || !next) return
+                                  act(async () => `${expense.concept} ahora está en ${(await posApi.moveCashExpense(token, currentLocationId, expense.id, next)).category}`)
+                                }}
+                              >
+                                <option value="">Elige la categoría</option>
+                                {categories.map((category) => (
+                                  <option key={category.id} value={category.id}>{category.name}</option>
+                                ))}
+                              </select>
+                            ) : (
+                              categories.length > 1 && <button type="button" className="pos-link" onClick={() => setMovingId(expense.id)}>Cambiar categoría</button>
+                            )}
+                            <span className="q-mono">{fmt(expense.amount)}</span>
+                          </span>
                         </li>
                       ))}
                     </ul>

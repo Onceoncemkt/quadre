@@ -552,6 +552,20 @@ async function main() {
         expenseHistory.json.expenses?.[0]?.concept && historyForWaiter.status === 403,
       why(expenseHistory),
     );
+    staffToken = '';
+    const expNewCategory = await call('POST', `/businesses/${business.id}/expense-categories`, { name: 'Garrafones y hielo', kind: 'COSTO_VENTA' });
+    const expMoved = await call('PATCH', `/locations/${location.id}/pos/cash-expenses/${expenseHistory.json.expenses?.[0]?.id}`, { categoryId: expNewCategory.json.category?.id });
+    const expTyped = await call('POST', `/locations/${location.id}/pos/cash-expenses`, { concept: 'Bolsa de hielo extra', amount: 1, categoryId: expNewCategory.json.category?.id });
+    const expTypedId = expTyped.json.expenses?.find((expense) => expense.concept === 'Bolsa de hielo extra')?.id;
+    const expAfterMove = await call('GET', `/locations/${location.id}/pos/cash-expenses/history`);
+    await call('DELETE', `/locations/${location.id}/pos/cash-expenses/${expTypedId}`);
+    staffToken = tokenForHistory;
+    check(
+      'un gasto se registra con su categoría del catálogo y se le puede cambiar después',
+      expNewCategory.status === 201 && expMoved.status === 200 && expMoved.json.category === 'Garrafones y hielo' && expTyped.status === 201 &&
+        expAfterMove.json.byCategory?.length === 1 && expAfterMove.json.byCategory[0].name === 'Garrafones y hielo' && expAfterMove.json.count === 2,
+      why(expMoved),
+    );
     const stats = await call('GET', `/locations/${location.id}/pos/product-sales?from=${today}&to=${today}`);
     const wingsStat = stats.json.products?.find((row) => row.name === 'Alitas BBQ');
     const badRange = await call('GET', `/locations/${location.id}/pos/product-sales?from=${today}&to=2020-01-01`);

@@ -41,7 +41,9 @@ export function CashExpenses({ token, locationId, onClose }: { token: string; lo
     }
   }
 
-  const valid = concept.trim().length >= 2 && Number(amount) > 0
+  // Con catálogo cargado, todo gasto lleva categoría elegida.
+  const categories = data?.categories || []
+  const valid = concept.trim().length >= 2 && Number(amount) > 0 && (categories.length === 0 || categoryId !== '')
 
   return (
     <section className="pos-mine" aria-label="Gastos de caja de hoy">
@@ -69,9 +71,9 @@ export function CashExpenses({ token, locationId, onClose }: { token: string; lo
           $
           <input aria-label="Cuánto" type="number" min={0} step="0.01" inputMode="decimal" placeholder="0.00" value={amount} onChange={(event) => setAmount(event.target.value)} />
         </label>
-        <select aria-label="Categoría" value={categoryId} onChange={(event) => setCategoryId(event.target.value)}>
-          <option value="">Gastos de caja (general)</option>
-          {(data?.categories || []).filter((category) => category.name !== 'Gastos de caja').map((category) => (
+        <select aria-label="Categoría del gasto" required={categories.length > 0} value={categoryId} onChange={(event) => setCategoryId(event.target.value)}>
+          <option value="">{categories.length ? 'Elige la categoría' : 'Gastos de caja (general)'}</option>
+          {categories.map((category) => (
             <option key={category.id} value={category.id}>{category.name}</option>
           ))}
         </select>

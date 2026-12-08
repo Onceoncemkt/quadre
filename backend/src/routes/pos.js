@@ -2780,6 +2780,25 @@ posRouter.delete(
   }),
 );
 
+// Cambiar la categoría de un gasto de caja ya registrado. Solo la administración.
+posRouter.patch(
+  '/locations/:locationId/pos/cash-expenses/:expenseId',
+  posAuth,
+  handler(async (req, res) => {
+    const { location } = await requireLocationAccess(req.userId, req.params.locationId, managerRoles);
+    if (await staffFrom(req, location.businessId)) throw new HttpError(403, 'Esto se hace desde la cuenta de administración, sin PIN');
+    const { categoryId } = z.object({ categoryId: id }).parse(req.body);
+    const [expense, category] = await Promise.all([
+      prisma.expense.findFirst({ where: { id: req.params.expenseId, locationId: location.id, paidFromCash: true } }),
+      prisma.expenseCategory.findFirst({ where: { id: categoryId, businessId: location.businessId } }),
+    ]);
+    if (!expense) throw new HttpError(404, 'Gasto no encontrado');
+    if (!category) throw new HttpError(400, 'Esa categoría no es de este negocio');
+    await prisma.expense.update({ where: { id: expense.id }, data: { categoryId: category.id } });
+    res.json({ ok: true, category: category.name });
+  }),
+);
+
 // ---------- Estadísticas por producto ----------
 
 // Qué se vende, cuánto y cuándo, en un rango de fechas. Cuenta las cuentas
