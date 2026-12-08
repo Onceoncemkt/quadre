@@ -73,6 +73,8 @@ export type PosTerminalSession = {
   location: { id: string; name: string }
   staff: { id: string; name: string; manager: boolean }
   onLock: () => void
+  // Abre el monitor de cocina dentro del mismo enlace.
+  onMonitor?: () => void
 }
 
 export function PosPage({ session }: { session?: PosTerminalSession }) {
@@ -614,6 +616,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
   function go(destination: string) {
     setLeaveTo(null)
     if (destination === 'map') selectTable('')
+    else if (destination === '/pos/monitor' && session?.onMonitor) session.onMonitor()
     else navigate(destination)
   }
 
@@ -875,11 +878,9 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
           {session ? <span className="pos-back">Quadre</span> : <Link to="/app" className="pos-back">Quadre</Link>}
           <span className="pos-place">{location.name}</span>
         </div>
-        <nav className="pos-nav" aria-label="Secciones del punto de venta" hidden={viaLink}>
+        <nav className="pos-nav" aria-label="Secciones del punto de venta">
           <span className="pos-nav-item is-current" aria-current="page">Sala</span>
-          {(!staff || staff.manager) && (
-            <Link to="/pos/monitor" className="pos-nav-item" onClick={(event) => { event.preventDefault(); tryLeave('/pos/monitor') }}>Cocina</Link>
-          )}
+          <Link to="/pos/monitor" className="pos-nav-item" onClick={(event) => { event.preventDefault(); tryLeave('/pos/monitor') }}>Cocina</Link>
           {canManage && (
             <Link to="/pos/ventas" className="pos-nav-item" onClick={(event) => { event.preventDefault(); tryLeave('/pos/ventas') }}>Ventas</Link>
           )}

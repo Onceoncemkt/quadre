@@ -4,6 +4,7 @@ import { posApi } from '../../lib/posApi'
 import { getPosTerminal, setPosStaff, setPosTerminal, setTerminalCode } from '../../lib/posStaff'
 import type { PosTerminal } from '../../lib/posStaff'
 import { PinLock } from './PinLock'
+import { MonitorPage } from './MonitorPage'
 import { PosPage } from './PosPage'
 import './pos.css'
 
@@ -13,6 +14,8 @@ export function TerminalPage() {
   const [session, setSession] = useState<PosTerminal | null>(() => getPosTerminal(code))
   const [place, setPlace] = useState('')
   const [error, setError] = useState('')
+  // Dentro del enlace se puede pasar de la sala al monitor de cocina y regresar.
+  const [view, setView] = useState<'sala' | 'cocina'>('sala')
 
   useEffect(() => {
     // En este modo el pase del PIN es la única credencial.
@@ -69,6 +72,15 @@ export function TerminalPage() {
     )
   }
 
+  if (view === 'cocina') {
+    return <MonitorPage session={{ token: session.token, location: session.location, onBack: () => setView('sala') }} />
+  }
+
   // La llave obliga a montar la sala de nuevo cuando cambia de mesero.
-  return <PosPage key={session.staff.id} session={{ token: session.token, location: session.location, staff: session.staff, onLock: lock }} />
+  return (
+    <PosPage
+      key={session.staff.id}
+      session={{ token: session.token, location: session.location, staff: session.staff, onLock: () => { setView('sala'); lock() }, onMonitor: () => setView('cocina') }}
+    />
+  )
 }
