@@ -2213,3 +2213,57 @@ a.pos-link {
     grid-column: 1 / -1;
   }
 }
+
+/* ---------- Arqueo al momento ---------- */
+.pos-live {
+  padding: 16px 18px;
+  border: 2px solid var(--ink);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--lime) 18%, #fff);
+}
+
+.pos-live h3 {
+  margin: 0;
+}
+
+.pos-live-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 16px;
+  margin-bottom: 10px;
+}
+
+.pos-live-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 8px 40px;
+}
+
+.pos-live dl {
+  margin: 0;
+}
+
+.pos-live dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 6px 0;
+  border-bottom: 1px dotted var(--rule);
+}
+
+.pos-live dd {
+  margin: 0;
+}
+
+.pos-live dl > div.is-total {
+  border-bottom: 0;
+  border-top: 2px solid var(--ink);
+  font-weight: 800;
+  font-size: 19px;
+}
+
+.pos-live > p {
+  margin: 8px 0 0;
+}
