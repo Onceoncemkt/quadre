@@ -153,8 +153,31 @@ export type Printing = {
 }
 export type AdminConfig = { businessId: string; stations: AdminStation[]; categories: AdminCategory[]; modifierGroups: ModifierGroup[]; print: PrintSettings }
 
+export type TurnInfo = { id: string; openedAt: string; openedByName: string; openingCash?: string }
+export type TurnRecord = TurnInfo & {
+  closedAt: string | null
+  closedByName: string | null
+  expectedCash: string | null
+  countedCash: string | null
+  difference: string | null
+  notes: string | null
+}
+export type TurnSummary = {
+  orders: number
+  cancelled: number
+  openOrders: number
+  methods: Array<{ method: string; amount: string }>
+  sales: string
+  tips: string
+  discounts: string
+  cash: string
+  cashExpenses: string
+  expectedCash: string
+}
+export type TurnState = { turn: TurnInfo | null; summary: TurnSummary | null; last: TurnRecord | null }
+
 export type DayAlert = {
-  kind: 'CUENTA_CANCELADA' | 'TODO_CANCELADO' | 'PRODUCTO_CANCELADO' | 'DESCUENTO' | 'PEDIDO_WEB_RECHAZADO'
+  kind: 'CUENTA_CANCELADA' | 'TODO_CANCELADO' | 'PRODUCTO_CANCELADO' | 'DESCUENTO' | 'PEDIDO_WEB_RECHAZADO' | 'FALTANTE_CAJA' | 'SOBRANTE_CAJA'
   orderId: string | null
   folio: number | null
   place: string
@@ -168,6 +191,7 @@ export type DayAlert = {
 
 export type SalesDay = {
   alerts?: DayAlert[]
+  turns?: TurnRecord[]
   date: string
   summary: {
     sales: number
@@ -381,7 +405,12 @@ export const posApi = {
   itemDelivered: (token: string, itemId: string) =>
     request<{ item: { id: string } }>(token, 'POST', `/pos/order-items/${itemId}/delivered`),
   floor: (token: string, locationId: string) =>
-    request<{ areas: FloorArea[]; ordersWithoutTable: OrderSummary[] }>(token, 'GET', `/locations/${locationId}/pos/floor`),
+    request<{ areas: FloorArea[]; ordersWithoutTable: OrderSummary[]; turn?: TurnInfo | null }>(token, 'GET', `/locations/${locationId}/pos/floor`),
+  turn: (token: string, locationId: string) => request<TurnState>(token, 'GET', `/locations/${locationId}/pos/turn`),
+  openTurn: (token: string, locationId: string, openingCash: number) =>
+    request<{ turn: TurnRecord }>(token, 'POST', `/locations/${locationId}/pos/turn/open`, { openingCash }),
+  closeTurn: (token: string, locationId: string, countedCash: number, notes: string) =>
+    request<{ turn: TurnRecord }>(token, 'POST', `/locations/${locationId}/pos/turn/close`, { countedCash, ...(notes ? { notes } : {}) }),
   config: (token: string, locationId: string) =>
     request<{ categories: MenuCategory[]; modifierGroups: ModifierGroup[]; print: PrintSettings; billPrinter: boolean }>(token, 'GET', `/locations/${locationId}/pos/config`),
   printing: (token: string, locationId: string) => request<Printing>(token, 'GET', `/locations/${locationId}/pos/printing`),

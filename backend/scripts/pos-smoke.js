@@ -263,6 +263,40 @@ async function main() {
     const bossToken = bossLogin.json.token;
     staffToken = waiterToken;
 
+    console.log('\nTurno');
+    const tokenBeforeTurn = staffToken;
+    const noTurn = await call('POST', `/locations/${location.id}/pos/orders`, { tableId: table.json.table?.id });
+    staffToken = waiterToken;
+    const waiterOpens = await call('POST', `/locations/${location.id}/pos/turn/open`, { openingCash: 500 });
+    staffToken = bossToken;
+    const bossOpens = await call('POST', `/locations/${location.id}/pos/turn/open`, { openingCash: 500 });
+    const twice = await call('POST', `/locations/${location.id}/pos/turn/open`, { openingCash: 100 });
+    check(
+      'sin turno no se abren cuentas; lo abre un gerente con el fondo de caja, no un mesero',
+      noTurn.status === 409 && waiterOpens.status === 403 && bossOpens.status === 201 && bossOpens.json.turn?.openingCash === '500.00' && Boolean(bossOpens.json.turn?.openedByName) && twice.status === 409,
+      why(bossOpens),
+    );
+    const turnClosed = await call('POST', `/locations/${location.id}/pos/turn/close`, { countedCash: 480, notes: 'Prueba' });
+    const closeJobs = await agent('/pos/agent/poll', {}, agentKey);
+    await Promise.all((closeJobs.json.jobs || []).map((job) => agent(`/pos/agent/jobs/${job.id}`, { ok: true }, agentKey)));
+    const afterClose = await call('POST', `/locations/${location.id}/pos/orders`, { tableId: table.json.table?.id });
+    check(
+      'cerrar el turno compara lo contado con lo esperado, imprime el resumen y vuelve a bloquear',
+      turnClosed.status === 200 && turnClosed.json.turn?.expectedCash === '500.00' && turnClosed.json.turn?.difference === '-20.00' &&
+        (closeJobs.json.jobs || []).some((job) => job.title === 'Cierre de turno') && afterClose.status === 409,
+      why(turnClosed),
+    );
+    staffToken = '';
+    const adminOpens = await call('POST', `/locations/${location.id}/pos/turn/open`, { openingCash: 500 });
+    staffToken = waiterToken;
+    const turnForWaiter = await call('GET', `/locations/${location.id}/pos/turn`);
+    staffToken = tokenBeforeTurn;
+    check(
+      'la administración también abre turno; el mesero ve que está abierto pero no los montos',
+      adminOpens.status === 201 && Boolean(turnForWaiter.json.turn?.openedByName) && turnForWaiter.json.summary === null && turnForWaiter.json.turn?.openingCash === undefined,
+      why(adminOpens),
+    );
+
     console.log('\nOrden');
     const tableId = table.json.table?.id;
     const order = await call('POST', `/locations/${location.id}/pos/orders`, { tableId, guests: 2 });
@@ -749,6 +783,23 @@ async function main() {
       'las alertas del día traen la cuenta cancelada, con quién y por qué, y el pedido web rechazado',
       alertKinds.includes('CUENTA_CANCELADA') && alertKinds.includes('PEDIDO_WEB_RECHAZADO') && Boolean(cancelAlert?.by) && Boolean(cancelAlert?.reason) && Boolean(cancelAlert?.place),
       JSON.stringify(alertDay.json.alerts || alertDay.json).slice(0, 400),
+    );
+
+    console.log('\nTurno con ventas');
+    const tokenAtEnd = staffToken;
+    staffToken = '';
+    const turnNow = await call('GET', `/locations/${location.id}/pos/turn`);
+    const sum = turnNow.json.summary || {};
+    const pending = await call('GET', `/locations/${location.id}/pos/floor`);
+    const stillOpen = (pending.json.areas || []).flatMap((item) => item.tables).filter((table) => table.order).length + (pending.json.ordersWithoutTable || []).length;
+    const closeBusy = stillOpen ? await call('POST', `/locations/${location.id}/pos/turn/close`, { countedCash: 0 }) : null;
+    staffToken = tokenAtEnd;
+    check(
+      'el turno suma lo cobrado y calcula el efectivo esperado: fondo más efectivo menos gastos de caja',
+      Number(sum.sales) > 0 && Number(sum.cash) > 0 &&
+        Math.round(Number(sum.expectedCash) * 100) === Math.round((500 + Number(sum.cash) - Number(sum.cashExpenses)) * 100) &&
+        sum.openOrders === stillOpen && (!closeBusy || closeBusy.status === 409),
+      JSON.stringify(sum).slice(0, 300),
     );
 
     console.log('\nÁreas');

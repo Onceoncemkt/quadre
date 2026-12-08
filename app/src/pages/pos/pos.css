@@ -2022,3 +2022,38 @@ a.pos-link {
 .pos-alerts li > .q-mono:first-child {
   white-space: nowrap;
 }
+
+/* ---------- Turno ---------- */
+.pos-turn {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding: 10px 14px;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  color: var(--muted);
+}
+
+.pos-turn.is-closed {
+  border: 2px solid var(--red);
+  background: color-mix(in srgb, var(--red) 8%, #fff);
+  color: var(--ink);
+  font-size: 17px;
+}
+
+.pos-turn-gap {
+  margin: 0;
+  font-weight: 700;
+  color: var(--red);
+}
+
+.pos-turn-gap.is-even {
+  color: var(--ink);
+}
+
+.pos-turn-rows {
+  width: 100%;
+  border-collapse: collapse;
+}

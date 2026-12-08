@@ -5,6 +5,7 @@ import { posApi } from '../../lib/posApi'
 import type { MySales, OrderItem, PrintSettings } from '../../lib/posApi'
 import { TicketFooter, TicketHeader, TicketStyle } from './ticket'
 import { CashExpenses } from './CashExpenses'
+import { TurnPanel } from './TurnPanel'
 import type {
   FloorArea,
   FloorTable,
@@ -13,6 +14,7 @@ import type {
   ModifierGroup,
   Order,
   OrderSummary,
+  TurnInfo,
   WebOrder,
   PayMethod,
   TableShape,
@@ -217,6 +219,9 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
   const [mine, setMine] = useState<MySales | null>(null)
   const [billPrinter, setBillPrinter] = useState(false)
   const [cashOpen, setCashOpen] = useState(false)
+  // Turno: sin uno abierto no se abren mesas ni se cobra. undefined = aún no se sabe.
+  const [turn, setTurn] = useState<TurnInfo | null | undefined>(undefined)
+  const [turnOpen, setTurnOpen] = useState(false)
   const [print, setPrint] = useState<PrintSettings>({ paper: 80, textSize: 'NORMAL', title: '', header: '', footer: '', tips: [10, 15, 20] })
   function openMine() {
     if (!token || !location) return
@@ -228,6 +233,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
     const data = await posApi.floor(token, location.id)
     setAreas(data.areas)
     setTakeout(data.ordersWithoutTable || [])
+    setTurn(data.turn ?? null)
     posApi.webOrders(token, location.id).then((web) => setWebOrders(web.orders)).catch(() => undefined)
     setLoaded(true)
   }, [token, location])
@@ -303,6 +309,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
         if (cancelled) return
         setAreas(floor.areas)
         setTakeout(floor.ordersWithoutTable || [])
+        setTurn(floor.turn ?? null)
         setCategories(config.categories)
         setModifierGroups(config.modifierGroups)
         setPrint(config.print)
@@ -1001,6 +1008,33 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
             <button type="button" className="pos-btn" disabled={busy} onClick={() => setLeaveTo(null)}>Seguir comandando</button>
             <button type="button" className="pos-link" disabled={busy} onClick={() => go(leaveTo)}>Salir sin enviar</button>
           </div>
+        </div>
+      )}
+
+      {turnOpen && canAuthorize && token && location && (
+        <TurnPanel
+          token={token}
+          locationId={location.id}
+          onClose={() => setTurnOpen(false)}
+          onChanged={(message) => {
+            setTurnOpen(false)
+            setError('')
+            setNotice(message)
+            loadFloor().catch(() => undefined)
+          }}
+        />
+      )}
+
+      {!turnOpen && !ordering && !editMode && turn !== undefined && (
+        <div className={`pos-turn${turn ? '' : ' is-closed'}`} role="status">
+          {turn ? (
+            <span>Turno abierto por {turn.openedByName} desde las {clockTime.format(new Date(turn.openedAt))}.</span>
+          ) : (
+            <span><strong>No hay turno abierto.</strong> {canAuthorize ? 'Ábrelo para poder abrir mesas y cobrar.' : 'Pídele a un gerente que lo abra para poder abrir mesas y cobrar.'}</span>
+          )}
+          {canAuthorize && (
+            <button type="button" className={`pos-btn${turn ? '' : ' pos-btn-primary'}`} onClick={() => setTurnOpen(true)}>{turn ? 'Cerrar turno' : 'Abrir turno'}</button>
+          )}
         </div>
       )}
 
