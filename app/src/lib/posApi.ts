@@ -93,7 +93,7 @@ export type Order = {
   tableId: string | null
   type?: string
   // Cuenta de empleado: descuento de la semana que pone el sistema.
-  employeeDeal?: { discount: string; thisWeek: string; fullPrice: string; until: string }
+  employeeDeal?: { discount: string; thisWeek: string; fullPrice: string; promo?: string; until: string }
   status: OrderStatus
   guests: number
   separate?: boolean

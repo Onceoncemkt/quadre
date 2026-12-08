@@ -452,13 +452,16 @@ function mexicoWeekStart(now = new Date()) {
 }
 
 // El descuento de empleado lo calcula el sistema y nadie lo puede cambiar:
-// 50% de lo que se comandó esta semana; lo de semanas anteriores va a precio completo.
+// 50% de lo que se comandó esta semana; lo de semanas anteriores y las promociones van a precio completo.
 function employeeDeal(items, now = new Date()) {
   const weekStart = mexicoWeekStart(now);
   const live = items.filter((item) => item.status !== 'CANCELADO');
-  const thisWeek = live.filter((item) => item.createdAt >= weekStart).reduce((sum, item) => sum + lineCents(item), 0);
-  const late = live.filter((item) => item.createdAt < weekStart).reduce((sum, item) => sum + lineCents(item), 0);
-  return { discountCents: Math.floor(thisWeek / 2), thisWeekCents: thisWeek, lateCents: late, until: new Date(weekStart.getTime() + 7 * 24 * 60 * 60 * 1000) };
+  const cents = (rows) => rows.reduce((sum, item) => sum + lineCents(item), 0);
+  // Las promociones ya traen su precio especial: se pagan completas siempre.
+  const promo = cents(live.filter((item) => item.promo));
+  const thisWeek = cents(live.filter((item) => !item.promo && item.createdAt >= weekStart));
+  const late = cents(live.filter((item) => !item.promo && item.createdAt < weekStart));
+  return { discountCents: Math.floor(thisWeek / 2), thisWeekCents: thisWeek, lateCents: late, promoCents: promo, until: new Date(weekStart.getTime() + 7 * 24 * 60 * 60 * 1000) };
 }
 
 const isOpenEmployeeOrder = (order) => order.type === 'EMPLEADO' && openOrderStatuses.includes(order.status);
@@ -479,7 +482,7 @@ function presentOrder(order) {
     ...(deal
       ? {
           discount: fromCents(deal.discountCents),
-          employeeDeal: { discount: fromCents(deal.discountCents), thisWeek: fromCents(deal.thisWeekCents), fullPrice: fromCents(deal.lateCents), until: deal.until },
+          employeeDeal: { discount: fromCents(deal.discountCents), thisWeek: fromCents(deal.thisWeekCents), fullPrice: fromCents(deal.lateCents), promo: fromCents(deal.promoCents), until: deal.until },
         }
       : {}),
   };
@@ -1599,7 +1602,7 @@ posRouter.post(
 
     const products = await prisma.menuProduct.findMany({
       where: { id: { in: items.map((item) => item.productId) }, businessId: location.businessId, active: true },
-      include: { modifierGroups: { include: { group: { include: { options: { where: { active: true } } } } } } },
+      include: { category: { select: { name: true } }, modifierGroups: { include: { group: { include: { options: { where: { active: true } } } } } } },
     });
     const productById = new Map(products.map((product) => [product.id, product]));
     const gone = products.find(isSoldOut);
@@ -1628,6 +1631,8 @@ posRouter.post(
       return {
         orderId: order.id,
         productId: product.id,
+        // Promoción: se vende solo ciertos días o está en la categoría de promos.
+        promo: (product.days || []).length > 0 || /promo/i.test(product.category.name),
         name: product.name,
         unitPrice: product.price,
         quantity: item.quantity || 1,

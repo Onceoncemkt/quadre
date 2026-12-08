@@ -1270,7 +1270,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
             )}
             {showStaff && (
               <div className="pos-takeout">
-                <p className="pos-hint">Lo que cada quien se comanda para sí. Pagado dentro de la semana (lunes a domingo) se cobra a mitad de precio; lo que se pase de la semana se cobra completo. El descuento lo pone el sistema y no se puede cambiar.</p>
+                <p className="pos-hint">Lo que cada quien se comanda para sí. Pagado dentro de la semana (lunes a domingo) se cobra a mitad de precio; lo que se pase de la semana y las promociones se cobran completos. El descuento lo pone el sistema y no se puede cambiar.</p>
                 {staffTabs.length > 0 && (
                   <div className="pos-takeout-list">
                     {staffTabs.map((table) => (
@@ -1984,6 +1984,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                       <p className="pos-hint">
                         Cuenta de empleado. {Number(order.employeeDeal.thisWeek) > 0 ? `Lo de esta semana va a mitad de precio: se descuentan ${fmt(order.employeeDeal.discount)} si se paga a más tardar el domingo.` : ''}
                         {Number(order.employeeDeal.fullPrice) > 0 ? ` ${fmt(order.employeeDeal.fullPrice)} son de semanas anteriores y ya se cobran completos.` : ''}
+                        {Number(order.employeeDeal.promo || 0) > 0 ? ` ${fmt(order.employeeDeal.promo || 0)} son de promociones, que se pagan completas.` : ''}
                       </p>
                     )}
                     {pendingToSend > 0 && <p className="pos-hint">Envía a cocina lo pendiente antes de cobrar o imprimir.</p>}

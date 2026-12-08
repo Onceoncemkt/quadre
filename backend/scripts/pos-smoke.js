@@ -773,16 +773,21 @@ async function main() {
     const othersTab = await call('POST', tabUrl, { type: 'EMPLEADO', employeeId: boss.json.staff?.id });
     const ownTabId = ownTab.json.order?.id;
     await call('POST', `/pos/orders/${ownTabId}/items`, { items: [{ productId: alitas.json.product?.id, quantity: 1 }] });
+    // Una promo de hoy: se paga completa aunque sea empleado.
+    const tabPromo = await call('POST', `/businesses/${business.id}/menu/products`, { categoryId: catAlitas.json.category?.id, name: 'Promo de prueba para empleados', price: 100, days: [weekday] });
+    await call('POST', `/pos/orders/${ownTabId}/items`, { items: [{ productId: tabPromo.json.product?.id, quantity: 1 }] });
     await call('POST', `/pos/orders/${ownTabId}/send`);
     const ownTabNow = await call('GET', `/pos/orders/${ownTabId}`);
-    const half = Number(ownTabNow.json.order?.subtotal) / 2;
-    const tabByItems = await call('POST', `/pos/orders/${ownTabId}/pay-items`, { items: [{ itemId: ownTabNow.json.order?.items?.[0]?.id, quantity: 1 }], payments: [{ method: 'EFECTIVO', amount: half }] });
+    // Mitad de lo normal; la promo de 100 entra completa.
+    const half = (Number(ownTabNow.json.order?.subtotal) - 100) / 2;
+    const tabDue = half + 100;
+    const tabByItems = await call('POST', `/pos/orders/${ownTabId}/pay-items`, { items: [{ itemId: ownTabNow.json.order?.items?.[0]?.id, quantity: 1 }], payments: [{ method: 'EFECTIVO', amount: tabDue }] });
     const tabFullPrice = await call('POST', `/pos/orders/${ownTabId}/pay`, { discount: 0, payments: [{ method: 'EFECTIVO', amount: Number(ownTabNow.json.order?.subtotal) }] });
-    const tabPaid = await call('POST', `/pos/orders/${ownTabId}/pay`, { discount: 0, payments: [{ method: 'EFECTIVO', amount: half }] });
+    const tabPaid = await call('POST', `/pos/orders/${ownTabId}/pay`, { discount: 0, payments: [{ method: 'EFECTIVO', amount: tabDue }] });
     check(
-      'cada quien abre solo su cuenta de empleado, una sola, y esta semana paga la mitad sin que nadie mueva el descuento',
+      'cada quien abre solo su cuenta de empleado, una sola; esta semana paga la mitad, menos las promos, sin que nadie mueva el descuento',
       ownTab.status === 201 && ownTab.json.order?.type === 'EMPLEADO' && ownTab.json.order?.customerName === 'Mesero de prueba' && ownTabAgain.json.order?.id === ownTabId && othersTab.status === 403 &&
-        Number(ownTabNow.json.order?.total) === half && half > 0 && tabByItems.status === 409 && tabFullPrice.status === 400 &&
+        Number(ownTabNow.json.order?.total) === tabDue && half > 0 && ownTabNow.json.order?.employeeDeal?.promo === '100.00' && tabByItems.status === 409 && tabFullPrice.status === 400 &&
         tabPaid.status === 200 && tabPaid.json.order?.status === 'PAGADA' && Number(tabPaid.json.order?.discount) === half,
       why(tabPaid),
     );
