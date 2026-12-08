@@ -50,6 +50,7 @@ export type OrderSummary = {
   total: string
   pendingInKitchen: number
   unsent: number
+  employeeId?: string | null
 }
 
 export type FloorTable = {
@@ -90,6 +91,9 @@ export type Order = {
   id: string
   folio: number
   tableId: string | null
+  type?: string
+  // Cuenta de empleado: descuento de la semana que pone el sistema.
+  employeeDeal?: { discount: string; thisWeek: string; fullPrice: string; promo?: string; until: string }
   status: OrderStatus
   guests: number
   separate?: boolean
@@ -178,7 +182,7 @@ export type TurnSummary = {
 export type TurnState = { turn: TurnInfo | null; summary: TurnSummary | null; last: TurnRecord | null }
 
 export type DayAlert = {
-  kind: 'CUENTA_CANCELADA' | 'TODO_CANCELADO' | 'PRODUCTO_CANCELADO' | 'DESCUENTO' | 'PEDIDO_WEB_RECHAZADO' | 'FALTANTE_CAJA' | 'SOBRANTE_CAJA'
+  kind: 'CUENTA_CANCELADA' | 'TODO_CANCELADO' | 'PRODUCTO_CANCELADO' | 'DESCUENTO' | 'PEDIDO_WEB_RECHAZADO' | 'FALTANTE_CAJA' | 'SOBRANTE_CAJA' | 'EMPLEADO_VENCIDO'
   orderId: string | null
   folio: number | null
   place: string
@@ -477,9 +481,14 @@ export const posApi = {
   openOrder: (
     token: string,
     locationId: string,
-    payload: { tableId: string; guests: number; separate?: boolean } | { type: 'PARA_LLEVAR' | 'ENTREGA'; customerName: string; customerPhone?: string; customerAddress?: string },
+    payload:
+      | { tableId: string; guests: number; separate?: boolean }
+      | { type: 'PARA_LLEVAR' | 'ENTREGA'; customerName: string; customerPhone?: string; customerAddress?: string }
+      | { type: 'EMPLEADO'; employeeId: string },
   ) =>
     request<{ order: Order }>(token, 'POST', `/locations/${locationId}/pos/orders`, payload),
+  employees: (token: string, locationId: string) => request<{ employees: Array<{ id: string; name: string }> }>(token, 'GET', `/locations/${locationId}/pos/employees`),
+  deleteOrder: (token: string, orderId: string) => request<{ ok: true }>(token, 'DELETE', `/pos/orders/${orderId}`),
   order: (token: string, orderId: string) => request<{ order: Order }>(token, 'GET', `/pos/orders/${orderId}`),
   addItems: (
     token: string,

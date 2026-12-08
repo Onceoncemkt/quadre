@@ -199,7 +199,10 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
   const [webOrders, setWebOrders] = useState<WebOrder[]>([])
   const [webOpenId, setWebOpenId] = useState('')
   // Pestaña de pedidos para llevar y a domicilio, junto a las salas.
-  const [takeoutView, setTakeoutView] = useState(false)
+  const [sideView, setSideView] = useState<'' | 'takeout' | 'staff'>('')
+  // Equipo al que se le puede abrir cuenta de empleado.
+  const [employees, setEmployees] = useState<Array<{ id: string; name: string }>>([])
+  const [employeePick, setEmployeePick] = useState('')
   // Modo para marcar productos agotados (solo quien puede autorizar).
   const [soldOutMode, setSoldOutMode] = useState(false)
 
@@ -209,11 +212,11 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
   const takeoutTables = useMemo<FloorTable[]>(
     () =>
       takeout
-        .filter((item) => item.type === 'PARA_LLEVAR' || item.type === 'ENTREGA')
+        .filter((item) => item.type === 'PARA_LLEVAR' || item.type === 'ENTREGA' || item.type === 'EMPLEADO')
         .map((item) => ({
           id: `llevar:${item.id}`,
           areaId: '',
-          name: `${item.type === 'ENTREGA' ? 'A domicilio' : 'Para llevar'}: ${item.customerName || `cuenta ${item.folio}`}`,
+          name: `${item.type === 'EMPLEADO' ? 'Empleado' : item.type === 'ENTREGA' ? 'A domicilio' : 'Para llevar'}: ${item.customerName || `cuenta ${item.folio}`}`,
           seats: 0,
           posX: null,
           posY: null,
@@ -222,6 +225,8 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
         })),
     [takeout],
   )
+  const takeoutList = takeoutTables.filter((table) => table.order?.type !== 'EMPLEADO')
+  const staffTabs = takeoutTables.filter((table) => table.order?.type === 'EMPLEADO')
   const selectedTable = tables.find((table) => table.id === selectedTableId) || takeoutTables.find((table) => table.id === selectedTableId) || null
   const isTakeout = selectedTableId.startsWith('llevar:')
   const activeCategory = categories.find((category) => category.id === categoryId) || categories[0]
@@ -262,6 +267,20 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
     posApi.webOrders(token, location.id).then((web) => setWebOrders(web.orders)).catch(() => undefined)
     setLoaded(true)
   }, [token, location])
+
+  useEffect(() => {
+    if (!token || !location) return
+    let cancelled = false
+    posApi
+      .employees(token, location.id)
+      .then((data) => {
+        if (!cancelled) setEmployees(data.employees)
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [token, location, staff?.id])
 
   function lock() {
     if (session) {
@@ -584,6 +603,29 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
       await loadFloor()
       setOrder(data.order)
       setSelectedTableId(`llevar:${data.order.id}`)
+    })
+  }
+
+  function openStaffTab(employeeId: string) {
+    if (!token || !location || !employeeId) return
+    run(async () => {
+      const data = await posApi.openOrder(token, location.id, { type: 'EMPLEADO', employeeId })
+      setEmployeePick('')
+      await loadFloor()
+      setOrder(data.order)
+      setSelectedTableId(`llevar:${data.order.id}`)
+    })
+  }
+
+  // Borra una cuenta abierta por error, sin consumo.
+  function deleteEmptyOrder() {
+    if (!token || !order) return
+    run(async () => {
+      await posApi.deleteOrder(token, order.id)
+      setOrder(null)
+      setSelectedTableId('')
+      await loadFloor()
+      setNotice('Cuenta eliminada')
     })
   }
 
@@ -942,7 +984,9 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
     const count = group.options.filter((option) => pickOptions.includes(option.id)).length
     return count >= group.minSelect && count <= group.maxSelect
   })
-  const showTakeout = takeoutView && !editMode
+  const showTakeout = sideView === 'takeout' && !editMode
+  const showStaff = sideView === 'staff' && !editMode
+  const sideOpen = showTakeout || showStaff
   const ordering = Boolean(!editMode && selectedTable && order)
   const inKitchen = order ? order.items.filter((item) => item.status === 'ENVIADO').length : 0
   const freeTables = areas.flatMap((item) => item.tables.filter((table) => !table.order).map((table) => ({ id: table.id, label: `${item.name}: ${table.name}` })))
@@ -1167,8 +1211,8 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                   <button
                     key={item.id}
                     type="button"
-                    className={`pos-tab${item.id === area?.id && !showTakeout ? ' is-active' : ''}`}
-                    onClick={() => { setTakeoutView(false); setAreaId(item.id); selectTable(''); setAreaName(''); setConfirmDeleteArea(false) }}
+                    className={`pos-tab${item.id === area?.id && !sideOpen ? ' is-active' : ''}`}
+                    onClick={() => { setSideView(''); setAreaId(item.id); selectTable(''); setAreaName(''); setConfirmDeleteArea(false) }}
                   >
                     {item.name}
                     {open > 0 && <span className="pos-count" aria-label={`${open} mesas ocupadas`}>{open}</span>}
@@ -1176,10 +1220,16 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                 )
               })}
               {!editMode && (
-                <button type="button" className={`pos-tab pos-tab-takeout${showTakeout ? ' is-active' : ''}`} onClick={() => { setTakeoutView(true); selectTable('') }}>
-                  Para llevar y domicilio
-                  {takeoutTables.length > 0 && <span className="pos-count" aria-label={`${takeoutTables.length} pedidos abiertos`}>{takeoutTables.length}</span>}
-                </button>
+                <>
+                  <button type="button" className={`pos-tab pos-tab-takeout${showTakeout ? ' is-active' : ''}`} onClick={() => { setSideView('takeout'); selectTable('') }}>
+                    Para llevar y domicilio
+                    {takeoutList.length > 0 && <span className="pos-count" aria-label={`${takeoutList.length} pedidos abiertos`}>{takeoutList.length}</span>}
+                  </button>
+                  <button type="button" className={`pos-tab pos-tab-side${showStaff ? ' is-active' : ''}`} onClick={() => { setSideView('staff'); selectTable('') }}>
+                    Empleados
+                    {staffTabs.length > 0 && <span className="pos-count" aria-label={`${staffTabs.length} cuentas de empleados abiertas`}>{staffTabs.length}</span>}
+                  </button>
+                </>
               )}
               {editMode && (
                 <span className="pos-inline-form">
@@ -1198,9 +1248,9 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
 
             {showTakeout && (
               <div className="pos-takeout">
-                {takeoutTables.length > 0 && (
+                {takeoutList.length > 0 && (
                   <div className="pos-takeout-list">
-                    {takeoutTables.map((table) => (
+                    {takeoutList.map((table) => (
                       <button
                         key={table.id}
                         type="button"
@@ -1218,8 +1268,48 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                 {token && location && <TakeoutForm token={token} locationId={location.id} busy={busy} onOpen={openTakeout} />}
               </div>
             )}
+            {showStaff && (
+              <div className="pos-takeout">
+                <p className="pos-hint">Lo que cada quien se comanda para sí. Pagado dentro de la semana (lunes a domingo) se cobra a mitad de precio; lo que se pase de la semana y las promociones se cobran completos. El descuento lo pone el sistema y no se puede cambiar.</p>
+                {staffTabs.length > 0 && (
+                  <div className="pos-takeout-list">
+                    {staffTabs.map((table) => (
+                      <button
+                        key={table.id}
+                        type="button"
+                        className={`pos-takeout-card${table.id === selectedTableId ? ' is-selected' : ''}${table.order?.unsent ? ' is-unsent' : ''}`}
+                        disabled={Boolean(table.order?.locked)}
+                        onClick={() => selectTable(table.id)}
+                      >
+                        <strong>{table.order?.customerName || `Cuenta ${table.order?.folio}`}</strong>
+                        <span className="q-mono">{fmtShort(table.order?.total || 0)}</span>
+                        <span>{table.order?.locked ? 'Solo la ve su dueño o un gerente' : table.order?.unsent ? 'Falta enviar' : 'Por pagar'}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {!staffTabs.length && <p className="pos-hint">No hay cuentas de empleados abiertas.</p>}
+                <div className="pos-inline-form">
+                  {employees.length > 1 && (
+                    <select aria-label="De quién es la cuenta" value={employeePick} onChange={(event) => setEmployeePick(event.target.value)}>
+                      <option value="">Elige a la persona</option>
+                      {employees.map((person) => (
+                        <option key={person.id} value={person.id}>{person.name}</option>
+                      ))}
+                    </select>
+                  )}
+                  {employees.length > 0 ? (
+                    <button type="button" className="pos-btn pos-btn-primary" disabled={busy || (employees.length > 1 && !employeePick)} onClick={() => openStaffTab(employees.length === 1 ? employees[0].id : employeePick)}>
+                      {employees.length === 1 ? `Abrir la cuenta de ${employees[0].name}` : 'Abrir o seguir su cuenta'}
+                    </button>
+                  ) : (
+                    <span className="pos-hint">Para abrir una cuenta de empleado, entra con tu PIN o pídeselo a un gerente.</span>
+                  )}
+                </div>
+              </div>
+            )}
 
-            {loaded && !areas.length && !showTakeout && (
+            {loaded && !areas.length && !sideOpen && (
               <p className="pos-empty">
                 {canManage
                   ? 'Aún no hay áreas. Entra a "Editar mapa" para crear la primera, por ejemplo Salón.'
@@ -1227,7 +1317,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
               </p>
             )}
 
-            {area && !showTakeout && (
+            {area && !sideOpen && (
               <div className={`pos-map${editMode ? ' is-editing' : ''}`} ref={mapRef}>
                 {!tables.length && <p className="pos-map-hint">Esta área no tiene mesas todavía.</p>}
                 {tables.map((table, index) => {
@@ -1287,7 +1377,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
               </div>
             )}
 
-            {area && !editMode && !showTakeout && (
+            {area && !editMode && !sideOpen && (
               <ul className="pos-legend">
                 <li><span className="pos-dot is-unsent" /> Falta enviar a cocina</li>
                 <li><span className="pos-dot is-free" /> Libre</li>
@@ -1753,7 +1843,8 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                         {inKitchen === 1 ? 'Hay 1 producto que cocina aún no entrega.' : `Hay ${inKitchen} productos que cocina aún no entrega.`}
                       </p>
                     )}
-                    {canAuthorize && (
+                    {order.employeeDeal && <p className="pos-hint">Cuenta de empleado: el descuento de la semana ya está aplicado y no se puede cambiar.</p>}
+                    {canAuthorize && !order.employeeDeal && (
                       <div className="pos-inline-form">
                         <label className="pos-field">
                           Descuento
@@ -1779,7 +1870,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                       <strong className="q-mono">{splitInto}</strong>
                       <button type="button" className="pos-btn" aria-label="Una parte más" onClick={() => setSplitInto((value) => Math.min(20, value + 1))}>+</button>
                       <button type="button" className="pos-btn" onClick={splitEqually}>Partes iguales</button>
-                      <button type="button" className="pos-btn" onClick={() => setPicked({})}>Por producto</button>
+                      {!order.employeeDeal && <button type="button" className="pos-btn" onClick={() => setPicked({})}>Por producto</button>}
                     </div>
                     {payRows.map((row, index) => (
                       <div key={index} className="pos-pay-row">
@@ -1879,9 +1970,23 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                     >
                       Imprimir cuenta
                     </button>
-                    <button type="button" className="pos-link" onClick={() => { setMoving(true); setMoveTo('') }}>
-                      Cambiar de mesa
-                    </button>
+                    {!isTakeout && (
+                      <button type="button" className="pos-link" onClick={() => { setMoving(true); setMoveTo('') }}>
+                        Cambiar de mesa
+                      </button>
+                    )}
+                    {canAuthorize && !liveItems.length && !cancelledItems.some((item) => item.sentAt) && Number(order.paid || 0) === 0 && (
+                      <button type="button" className="pos-btn pos-btn-danger pos-btn-block" disabled={busy} onClick={deleteEmptyOrder}>
+                        Eliminar esta cuenta sin consumo
+                      </button>
+                    )}
+                    {order.employeeDeal && (
+                      <p className="pos-hint">
+                        Cuenta de empleado. {Number(order.employeeDeal.thisWeek) > 0 ? `Lo de esta semana va a mitad de precio: se descuentan ${fmt(order.employeeDeal.discount)} si se paga a más tardar el domingo.` : ''}
+                        {Number(order.employeeDeal.fullPrice) > 0 ? ` ${fmt(order.employeeDeal.fullPrice)} son de semanas anteriores y ya se cobran completos.` : ''}
+                        {Number(order.employeeDeal.promo || 0) > 0 ? ` ${fmt(order.employeeDeal.promo || 0)} son de promociones, que se pagan completas.` : ''}
+                      </p>
+                    )}
                     {pendingToSend > 0 && <p className="pos-hint">Envía a cocina lo pendiente antes de cobrar o imprimir.</p>}
                   </div>
                 )}

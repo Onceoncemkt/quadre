@@ -2273,3 +2273,7 @@ a.pos-link {
   margin-left: auto;
   border: 2px solid var(--ink);
 }
+
+.pos-tab-side {
+  border: 2px solid var(--ink);
+}
