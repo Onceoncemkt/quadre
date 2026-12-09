@@ -2582,7 +2582,7 @@ posRouter.get(
     const last = turn ? null : await prisma.posTurn.findFirst({ where: { locationId: location.id, closedAt: { not: null } }, orderBy: { closedAt: 'desc' } });
     res.json({
       ok: true,
-      turn: turn ? { id: turn.id, openedAt: turn.openedAt, openedByName: turn.openedByName, ...(canSee ? { openingCash: money2(turn.openingCash) } : {}) } : null,
+      turn: turn ? { id: turn.id, openedAt: turn.openedAt, stale: turnIsStale(turn), openedByName: turn.openedByName, ...(canSee ? { openingCash: money2(turn.openingCash) } : {}) } : null,
       summary: turn && canSee ? await turnSummary(turn) : null,
       last: last && canSee ? presentTurn(last) : null,
     });
