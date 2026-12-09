@@ -1558,11 +1558,19 @@ posRouter.get(
       ready: order.items.filter((item) => item.status === 'LISTO').length,
     }));
     const byTable = new Map(summaries.filter((s) => s.tableId).map((s) => [s.tableId, s]));
+    // Reservaciones confirmadas de hoy que todavía no llegan, por mesa.
+    const todayRange = mexicoDayRange(mexicoToday());
+    const reserved = await prisma.posReservation.findMany({
+      where: { locationId: location.id, status: 'CONFIRMADA', tableId: { not: null }, at: { gte: new Date(Math.max(todayRange.start.getTime(), Date.now() - 45 * 60 * 1000)), lt: todayRange.end } },
+      orderBy: { at: 'desc' },
+      select: { tableId: true, name: true, at: true, guests: true },
+    });
+    const reservedByTable = new Map(reserved.map((row) => [row.tableId, { name: row.name, at: row.at, time: reservationClock(row.at).time, guests: row.guests }]));
     res.json({
       ok: true,
       areas: areas.map((area) => ({
         ...area,
-        tables: area.tables.map((table) => ({ ...table, order: byTable.get(table.id) || null })),
+        tables: area.tables.map((table) => ({ ...table, order: byTable.get(table.id) || null, reservation: reservedByTable.get(table.id) || null })),
       })),
       ordersWithoutTable: summaries.filter((s) => !s.tableId),
       turn: await openTurnOf(location.id).then((turn) => (turn ? { id: turn.id, openedAt: turn.openedAt, openedByName: turn.openedByName } : null)),
@@ -2736,6 +2744,168 @@ posRouter.delete(
     await prisma.posOrder.delete({ where: { id: order.id } });
     await audit(req, location, 'CUENTA_ELIMINADA', `Cuenta ${order.folio} sin consumo${where ? `, ${where.name}` : order.customerName ? `, ${order.customerName}` : ''}`);
     res.json({ ok: true });
+  }),
+);
+
+// ---------- Reservaciones ----------
+
+const reservationFields = {
+  name: z.string().trim().min(2).max(60),
+  phone: z.string().trim().max(20).optional(),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+  guests: z.coerce.number().int().min(1).max(60),
+  notes: z.string().trim().max(300).optional(),
+};
+const reservationSchema = z.object({ ...reservationFields, tableId: id.nullable().optional() });
+const reservationPatchSchema = z
+  .object({
+    name: reservationFields.name.optional(),
+    phone: reservationFields.phone,
+    date: reservationFields.date.optional(),
+    time: reservationFields.time.optional(),
+    guests: reservationFields.guests.optional(),
+    notes: reservationFields.notes,
+    tableId: id.nullable().optional(),
+    status: z.enum(['CONFIRMADA', 'RECHAZADA', 'CANCELADA', 'LLEGO', 'NO_LLEGO']).optional(),
+  })
+  .refine((value) => Object.keys(value).length > 0, atLeastOne);
+const liveReservation = ['PENDIENTE', 'CONFIRMADA'];
+// Hora del restaurante (centro de México, sin horario de verano).
+const reservationAt = (date, time) => new Date(`${date}T${time}:00.000-06:00`);
+const reservationClock = (value) => {
+  const local = new Date(new Date(value).getTime() - 6 * 60 * 60 * 1000);
+  return { date: local.toISOString().slice(0, 10), time: local.toISOString().slice(11, 16) };
+};
+const presentReservation = (row) => ({
+  id: row.id,
+  name: row.name,
+  phone: row.phone,
+  at: row.at,
+  ...reservationClock(row.at),
+  guests: row.guests,
+  notes: row.notes,
+  tableId: row.tableId,
+  table: row.table ? row.table.name : null,
+  status: row.status,
+  source: row.source,
+  createdAt: row.createdAt,
+  createdBy: row.createdByName,
+  decidedBy: row.decidedByName,
+});
+
+async function reservationTable(tableId, locationId) {
+  if (!tableId) return null;
+  const table = await prisma.posTable.findFirst({ where: { id: tableId, active: true, area: { locationId, active: true } } });
+  if (!table) throw new HttpError(400, 'La mesa no pertenece a esta sucursal');
+  return table;
+}
+
+// Lo llama el sitio cuando alguien pide una mesa. Es público: lo protegen la
+// llave de la sucursal y el límite de intentos. Entra por confirmar.
+posRouter.post(
+  '/pos/web/:key/reservations',
+  rateLimit({ windowMs: 10 * 60 * 1000, limit: 8, standardHeaders: true, legacyHeaders: false }),
+  express.text({ type: 'text/plain', limit: '20kb' }),
+  handler(async (req, res) => {
+    const location = await prisma.location.findUnique({ where: { webOrderKey: req.params.key } });
+    if (!location) throw new HttpError(404, 'Este restaurante no está recibiendo reservaciones en línea');
+    let body = req.body;
+    if (typeof body === 'string') {
+      try {
+        body = JSON.parse(body);
+      } catch {
+        throw new HttpError(400, 'La reservación llegó incompleta');
+      }
+    }
+    const data = z.object(reservationFields).parse(body);
+    const phone = phoneDigits(data.phone);
+    if (!phone) throw new HttpError(400, 'Escribe un teléfono de 10 dígitos para confirmarte la reservación');
+    const at = reservationAt(data.date, data.time);
+    if (at.getTime() < Date.now() + 30 * 60 * 1000) throw new HttpError(400, 'Elige una hora con al menos 30 minutos de anticipación');
+    if (at.getTime() > Date.now() + 90 * 24 * 60 * 60 * 1000) throw new HttpError(400, 'Solo se reserva con hasta 90 días de anticipación');
+    // Doble toque: la misma persona a la misma hora no se duplica.
+    const existing = await prisma.posReservation.findFirst({ where: { locationId: location.id, phone, at, status: { in: liveReservation } } });
+    if (existing) {
+      res.json({ ok: true, id: existing.id, repeated: true });
+      return;
+    }
+    const row = await prisma.posReservation.create({
+      data: { locationId: location.id, name: data.name, phone, at, guests: data.guests, notes: data.notes || null, source: 'WEB', status: 'PENDIENTE' },
+    });
+    res.status(201).json({ ok: true, id: row.id });
+  }),
+);
+
+// Las del día elegido y, aparte, todas las que siguen por confirmar.
+posRouter.get(
+  '/locations/:locationId/pos/reservations',
+  posAuth,
+  handler(async (req, res) => {
+    const { location } = await requireLocationAccess(req.userId, req.params.locationId);
+    const date = typeof req.query.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.date) ? req.query.date : mexicoToday();
+    const range = mexicoDayRange(date);
+    if (!range) throw new HttpError(400, 'Fecha inválida');
+    const [day, pending] = await Promise.all([
+      prisma.posReservation.findMany({ where: { locationId: location.id, at: { gte: range.start, lt: range.end }, status: { not: 'RECHAZADA' } }, orderBy: { at: 'asc' }, include: { table: { select: { name: true } } } }),
+      prisma.posReservation.findMany({ where: { locationId: location.id, status: 'PENDIENTE', at: { gte: new Date(Date.now() - 2 * 60 * 60 * 1000) } }, orderBy: { at: 'asc' }, include: { table: { select: { name: true } } } }),
+    ]);
+    res.json({ ok: true, date, day: day.map(presentReservation), pending: pending.map(presentReservation) });
+  }),
+);
+
+posRouter.post(
+  '/locations/:locationId/pos/reservations',
+  posAuth,
+  handler(async (req, res) => {
+    const { location, membership } = await requireLocationAccess(req.userId, req.params.locationId);
+    const staff = await requireAuthorizer(req, location, membership);
+    const data = reservationSchema.parse(req.body);
+    const phone = data.phone ? phoneDigits(data.phone) : null;
+    if (data.phone && !phone) throw new HttpError(400, 'El teléfono debe tener 10 dígitos');
+    const table = await reservationTable(data.tableId, location.id);
+    const by = await actorName(req, staff);
+    const row = await prisma.posReservation.create({
+      data: { locationId: location.id, name: data.name, phone, at: reservationAt(data.date, data.time), guests: data.guests, notes: data.notes || null, tableId: table ? table.id : null, source: 'POS', status: 'CONFIRMADA', createdByName: by, decidedAt: new Date(), decidedByName: by },
+      include: { table: { select: { name: true } } },
+    });
+    res.status(201).json({ ok: true, reservation: presentReservation(row) });
+  }),
+);
+
+posRouter.patch(
+  '/pos/reservations/:reservationId',
+  posAuth,
+  handler(async (req, res) => {
+    const current = await prisma.posReservation.findUnique({ where: { id: req.params.reservationId } });
+    if (!current) throw new HttpError(404, 'Reservación no encontrada');
+    const { location, membership } = await requireLocationAccess(req.userId, current.locationId);
+    const staff = await requireAuthorizer(req, location, membership);
+    const data = reservationPatchSchema.parse(req.body);
+    const change = {};
+    if (data.name !== undefined) change.name = data.name;
+    if (data.guests !== undefined) change.guests = data.guests;
+    if (data.notes !== undefined) change.notes = data.notes || null;
+    if (data.phone !== undefined) {
+      const phone = data.phone ? phoneDigits(data.phone) : null;
+      if (data.phone && !phone) throw new HttpError(400, 'El teléfono debe tener 10 dígitos');
+      change.phone = phone;
+    }
+    if (data.date !== undefined || data.time !== undefined) {
+      const clock = reservationClock(current.at);
+      change.at = reservationAt(data.date || clock.date, data.time || clock.time);
+    }
+    if (data.tableId !== undefined) {
+      const table = await reservationTable(data.tableId, location.id);
+      change.tableId = table ? table.id : null;
+    }
+    if (data.status !== undefined && data.status !== current.status) {
+      change.status = data.status;
+      change.decidedAt = new Date();
+      change.decidedByName = await actorName(req, staff);
+    }
+    const row = await prisma.posReservation.update({ where: { id: current.id }, data: change, include: { table: { select: { name: true } } } });
+    res.json({ ok: true, reservation: presentReservation(row) });
   }),
 );
 

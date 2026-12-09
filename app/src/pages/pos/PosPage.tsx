@@ -6,6 +6,8 @@ import type { MySales, OrderItem, PrintSettings } from '../../lib/posApi'
 import { TicketFooter, TicketHeader, TicketStyle } from './ticket'
 import { CashExpenses } from './CashExpenses'
 import { TurnPanel } from './TurnPanel'
+import { ReservationsPanel } from './ReservationsPanel'
+import { clockLabel } from '../../lib/clock'
 import { CashMoves } from './CashMoves'
 import { TakeoutForm } from './TakeoutForm'
 import type { TakeoutRequest } from './TakeoutForm'
@@ -19,6 +21,7 @@ import type {
   OrderSummary,
   TurnInfo,
   ReadyTicket,
+  Reservation,
   WebOrder,
   PayMethod,
   TableShape,
@@ -201,6 +204,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
   // Pedidos del menú web que esperan a que alguien los acepte.
   const [webOrders, setWebOrders] = useState<WebOrder[]>([])
   const [ready, setReady] = useState<ReadyTicket[]>([])
+  const [bookings, setBookings] = useState<Reservation[]>([])
   const [passing, setPassing] = useState(false)
   // Tiempo con el que entra lo que se agregue: 1 entrada, 2 fuerte, 3 postre.
   const [course, setCourse] = useState(1)
@@ -462,6 +466,25 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
     knownReady.current = new Set(ids)
     if (fresh) chime()
   }, [readyForMe, chime])
+  // Reservaciones que llegaron del sitio y esperan confirmación.
+  useEffect(() => {
+    if (!token || !location) return
+    let cancelled = false
+    const refresh = () => posApi.reservations(token, location.id).then((data) => { if (!cancelled) setBookings(data.pending) }).catch(() => undefined)
+    refresh()
+    const timer = window.setInterval(refresh, 30000)
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+    }
+  }, [token, location])
+  const knownBookings = useRef<Set<string> | null>(null)
+  useEffect(() => {
+    const seen = knownBookings.current
+    const fresh = bookings.some((row) => !seen || !seen.has(row.id))
+    knownBookings.current = new Set(bookings.map((row) => row.id))
+    if (fresh) chime()
+  }, [bookings, chime])
   const webPending = webOrders.length
   useEffect(() => {
     if (!webPending) return
@@ -1195,7 +1218,8 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
   const showStaff = sideView === 'staff' && !editMode
   const shownAccount = editMode ? undefined : accounts.find((item) => sideView === `account:${item.id}`)
   const showReady = sideView === 'ready' && !editMode
-  const sideOpen = showTakeout || showStaff || showReady || Boolean(shownAccount)
+  const showBookings = sideView === 'bookings' && !editMode
+  const sideOpen = showTakeout || showStaff || showReady || showBookings || Boolean(shownAccount)
   const ordering = Boolean(!editMode && selectedTable && order)
   const inKitchen = order ? order.items.filter((item) => item.status === 'ENVIADO').length : 0
   // Destinos para pasar productos: cualquier mesa menos esta y las de otro mesero.
@@ -1382,6 +1406,13 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
         </div>
       )}
 
+      {!editMode && bookings.length > 0 && !showBookings && (
+        <div className="pos-web-alert" role="status">
+          <strong>{bookings.length === 1 ? `Reservación por confirmar: ${bookings[0].name}, ${bookings[0].guests} personas` : `${bookings.length} reservaciones por confirmar`}</strong>
+          <button type="button" className="pos-btn" onClick={() => (ordering ? tryLeave('map') : selectTable(''), setSideView('bookings'))}>Ver reservaciones</button>
+        </div>
+      )}
+
       {!editMode && readyForMe.length > 0 && !showReady && (
         <div className="pos-web-alert is-ready" role="status">
           <strong>Listo para llevar: {readyForMe.map((ticket) => `${ticket.place} (${ticket.items.length})`).join(', ')}</strong>
@@ -1455,6 +1486,10 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
               })}
               {!editMode && (
                 <>
+                  <button type="button" className={`pos-tab pos-tab-takeout${showBookings ? ' is-active' : ''}`} onClick={() => { setSideView('bookings'); selectTable('') }}>
+                    Reservaciones
+                    {bookings.length > 0 && <span className="pos-count" aria-label={`${bookings.length} por confirmar`}>{bookings.length}</span>}
+                  </button>
                   <button type="button" className={`pos-tab pos-tab-takeout${showReady ? ' is-active' : ''}`} onClick={() => { setSideView('ready'); selectTable('') }}>
                     Entregas
                     {readyForMe.length > 0 && <span className="pos-count" aria-label={`${readyForMe.length} mesas con algo listo`}>{readyForMe.length}</span>}
@@ -1492,6 +1527,20 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                 </span>
               )}
             </div>
+
+            {showBookings && token && location && (
+              <ReservationsPanel
+                token={token}
+                locationId={location.id}
+                place={location.name}
+                canManage={canAuthorize}
+                tables={areas.flatMap((item) => item.tables.map((table) => ({ id: table.id, label: `${item.name}: ${table.name} (${table.seats} lugares)` })))}
+                onChanged={() => {
+                  loadFloor().catch(() => undefined)
+                  posApi.reservations(token, location.id).then((data) => setBookings(data.pending)).catch(() => undefined)
+                }}
+              />
+            )}
 
             {showReady && (
               <section className="pos-ready" aria-label="Entregas pendientes">
@@ -1638,6 +1687,8 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                       : table.order.pendingInKitchen > 0
                         ? 'kitchen'
                         : 'busy'
+                    : table.reservation
+                    ? 'reserved'
                     : 'free'
                   return (
                     <button
@@ -1674,6 +1725,11 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                             {table.order.unsent > 0 && table.order.unsent === (table.order.held || 0) ? `${table.order.held} en espera` : table.order.unsent > 0 ? `${table.order.unsent} sin enviar` : (table.order.ready || 0) > 0 ? `${table.order.ready} por llevar` : `${minutesSince(table.order.openedAt)} min`}
                           </span>
                         </>
+                      ) : table.reservation ? (
+                        <>
+                          <span className="pos-table-meta">{clockLabel(table.reservation.time)}</span>
+                          <span className="pos-table-meta">{table.reservation.name.split(' ')[0]}, {table.reservation.guests}</span>
+                        </>
                       ) : (
                         <span className="pos-table-meta">{table.seats} lugares</span>
                       )}
@@ -1689,6 +1745,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                 <li><span className="pos-dot is-ready"><TableIcon state="ready" /></span> Listo para llevar</li>
                 <li><span className="pos-dot is-held"><TableIcon state="held" /></span> Tiempo en espera</li>
                 <li><span className="pos-dot is-free" /> Libre</li>
+                <li><span className="pos-dot is-reserved"><TableIcon state="reserved" /></span> Reservada hoy</li>
                 <li><span className="pos-dot is-busy"><TableIcon state="busy" /></span> Ocupada</li>
                 <li><span className="pos-dot is-kitchen"><TableIcon state="kitchen" /></span> Esperando cocina</li>
                 <li><span className="pos-dot is-bill"><TableIcon state="bill" /></span> Pidió la cuenta</li>
@@ -2493,6 +2550,8 @@ const tableIcons: Record<string, { label: string; paths: string[] }> = {
   kitchen: { label: 'Esperando cocina', paths: ['M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z', 'M12 7v5l3 2'] },
   // Impresora: ya se imprimió la cuenta.
   bill: { label: 'Pidió la cuenta', paths: ['M7 8V3h10v5', 'M7 17H4V8h16v9h-3', 'M7 14h10v7H7z'] },
+  // Calendario: tiene reservación confirmada para hoy.
+  reserved: { label: 'Reservada hoy', paths: ['M5 6h14v14H5z', 'M5 10h14', 'M9 3v4', 'M15 3v4'] },
   // Pausa: hay fuerte o postre esperando a que el mesero lo mande.
   held: { label: 'Tiempo en espera', paths: ['M9 5v14', 'M15 5v14'] },
   // Campanilla de servicio: ya salió de cocina o barra y falta llevarlo.

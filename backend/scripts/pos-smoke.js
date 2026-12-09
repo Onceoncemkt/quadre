@@ -1126,6 +1126,42 @@ async function main() {
     await call('POST', `/pos/orders/${courseId}/cancel`, { reason: 'Prueba' });
     staffToken = tokenForCourses;
 
+    console.log('\nReservaciones');
+    const tokenForBooking = staffToken;
+    staffToken = '';
+    const rsvMxNow = new Date(Date.now() - 6 * 60 * 60 * 1000);
+    const rsvTodayMx = rsvMxNow.toISOString().slice(0, 10);
+    const rsvTomorrowMx = new Date(rsvMxNow.getTime() + 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const rsvPublicPost = (path, body) => fetch(`${base}${path}`, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(body) }).then(async (response) => ({ status: response.status, json: await response.json().catch(() => ({})) }));
+    const rsvWebBooking = await rsvPublicPost(`/pos/web/${webKey}/reservations`, { name: 'Clienta de prueba', phone: '775 123 4567', date: rsvTomorrowMx, time: '20:30', guests: 4, notes: 'Cumpleaños' });
+    const rsvWebAgain = await rsvPublicPost(`/pos/web/${webKey}/reservations`, { name: 'Clienta de prueba', phone: '7751234567', date: rsvTomorrowMx, time: '20:30', guests: 4 });
+    const rsvWebNoPhone = await rsvPublicPost(`/pos/web/${webKey}/reservations`, { name: 'Sin teléfono', date: rsvTomorrowMx, time: '20:30', guests: 2 });
+    const rsvWebPast = await rsvPublicPost(`/pos/web/${webKey}/reservations`, { name: 'Ayer', phone: '7751234567', date: '2020-01-01', time: '20:30', guests: 2 });
+    const rsvWebBadKey = await rsvPublicPost('/pos/web/llave-inventada/reservations', { name: 'Nadie', phone: '7751234567', date: rsvTomorrowMx, time: '20:30', guests: 2 });
+    const rsvBookingList = await call('GET', `/locations/${location.id}/pos/reservations?date=${rsvTomorrowMx}`);
+    const rsvPendingBooking = (rsvBookingList.json.pending || []).find((row) => row.id === rsvWebBooking.json.id);
+    staffToken = waiterToken;
+    const rsvWaiterConfirms = await call('PATCH', `/pos/reservations/${rsvWebBooking.json.id}`, { status: 'CONFIRMADA' });
+    const rsvWaiterSees = await call('GET', `/locations/${location.id}/pos/reservations?date=${rsvTomorrowMx}`);
+    staffToken = bossToken;
+    const rsvConfirmed = await call('PATCH', `/pos/reservations/${rsvWebBooking.json.id}`, { status: 'CONFIRMADA', tableId: tableId0 });
+    // Una para hoy, anotada en el punto de venta, lo más tarde posible para que siga vigente.
+    const rsvTodayBooking = await call('POST', `/locations/${location.id}/pos/reservations`, { name: 'Mesa de hoy', date: rsvTodayMx, time: '23:59', guests: 2, tableId: tableId0 });
+    const rsvBookingFloor = await call('GET', `/locations/${location.id}/pos/floor`);
+    const rsvReservedTable = (rsvBookingFloor.json.areas || []).flatMap((item) => item.tables).find((item) => item.id === tableId0);
+    const rsvArrived = await call('PATCH', `/pos/reservations/${rsvTodayBooking.json.reservation?.id}`, { status: 'LLEGO' });
+    const rsvFloorAfterArrival = await call('GET', `/locations/${location.id}/pos/floor`);
+    staffToken = tokenForBooking;
+    check(
+      'reservaciones: la del sitio entra por confirmar con teléfono y sin duplicarse, la confirma un gerente con su mesa, y la de hoy marca la mesa hasta que llegan',
+      rsvWebBooking.status === 201 && rsvWebAgain.status === 200 && rsvWebAgain.json.repeated === true && rsvWebNoPhone.status === 400 && rsvWebPast.status === 400 && rsvWebBadKey.status === 404 &&
+        rsvPendingBooking?.status === 'PENDIENTE' && rsvPendingBooking?.source === 'WEB' && rsvPendingBooking?.time === '20:30' && rsvPendingBooking?.phone === '7751234567' &&
+        rsvWaiterConfirms.status === 403 && rsvWaiterSees.status === 200 && rsvConfirmed.status === 200 && rsvConfirmed.json.reservation?.status === 'CONFIRMADA' && Boolean(rsvConfirmed.json.reservation?.decidedBy) && Boolean(rsvConfirmed.json.reservation?.table) &&
+        rsvTodayBooking.status === 201 && rsvTodayBooking.json.reservation?.status === 'CONFIRMADA' && rsvReservedTable?.reservation?.name === 'Mesa de hoy' && rsvReservedTable?.reservation?.time === '23:59' &&
+        rsvArrived.status === 200 && (rsvFloorAfterArrival.json.areas || []).flatMap((item) => item.tables).find((item) => item.id === tableId0)?.reservation === null,
+      JSON.stringify({ web: rsvWebBooking.status, again: rsvWebAgain.status, noPhone: rsvWebNoPhone.status, past: rsvWebPast.status, badKey: rsvWebBadKey.status, pending: rsvPendingBooking?.status, waiter: rsvWaiterConfirms.status, rsvConfirmed: rsvConfirmed.status, today: rsvTodayBooking.status, reserved: rsvReservedTable?.reservation, rsvArrived: rsvArrived.status, why: why(rsvWebBooking) }),
+    );
+
     console.log('\nReportes');
     const tokenForReport = staffToken;
     staffToken = bossToken;

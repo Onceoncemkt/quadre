@@ -67,7 +67,28 @@ export type FloorTable = {
   posY: number | null
   shape: TableShape
   order: OrderSummary | null
+  // Reservación confirmada de hoy que todavía no llega.
+  reservation?: { name: string; at: string; time: string; guests: number } | null
 }
+
+export type ReservationStatus = 'PENDIENTE' | 'CONFIRMADA' | 'RECHAZADA' | 'CANCELADA' | 'LLEGO' | 'NO_LLEGO'
+export type Reservation = {
+  id: string
+  name: string
+  phone: string | null
+  at: string
+  date: string
+  time: string
+  guests: number
+  notes: string | null
+  tableId: string | null
+  table: string | null
+  status: ReservationStatus
+  source: 'POS' | 'WEB'
+  createdBy: string | null
+  decidedBy: string | null
+}
+export type ReservationInput = { name: string; phone?: string; date: string; time: string; guests: number; notes?: string; tableId?: string | null }
 
 export type FloorArea = { id: string; name: string; tables: FloorTable[] }
 
@@ -556,6 +577,12 @@ export const posApi = {
     request<{ item: OrderItem }>(token, 'POST', `/pos/order-items/${itemId}/cancel`, { reason }),
   moveOrder: (token: string, orderId: string, tableId: string) =>
     request<{ order: Order }>(token, 'POST', `/pos/orders/${orderId}/move`, { tableId }),
+  reservations: (token: string, locationId: string, date?: string) =>
+    request<{ date: string; day: Reservation[]; pending: Reservation[] }>(token, 'GET', `/locations/${locationId}/pos/reservations${date ? `?date=${date}` : ''}`),
+  createReservation: (token: string, locationId: string, data: ReservationInput) =>
+    request<{ reservation: Reservation }>(token, 'POST', `/locations/${locationId}/pos/reservations`, data),
+  updateReservation: (token: string, reservationId: string, data: Partial<ReservationInput> & { status?: ReservationStatus }) =>
+    request<{ reservation: Reservation }>(token, 'PATCH', `/pos/reservations/${reservationId}`, data),
   mergeOrder: (token: string, orderId: string, tableId: string) =>
     request<{ order: Order }>(token, 'POST', `/pos/orders/${orderId}/merge`, { tableId }),
   moveItems: (token: string, orderId: string, tableId: string, itemIds: string[]) =>

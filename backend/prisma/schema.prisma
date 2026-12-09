@@ -168,6 +168,7 @@ model Location {
   // Llave pública con la que el menú web manda pedidos a esta sucursal.
   webOrderKey      String?   @unique
   posWebOrders     PosWebOrder[]
+  posReservations  PosReservation[]
   posTurns         PosTurn[]
   posAccounts      PosAccount[]
   posCashMoves     PosCashMove[]
@@ -718,6 +719,7 @@ model PosTable {
 
   area      PosArea  @relation(fields: [areaId], references: [id], onDelete: Cascade)
   orders    PosOrder[]
+  reservations PosReservation[]
 
   @@unique([areaId, name])
 }
@@ -958,6 +960,40 @@ model PosWebOrder {
 
   @@unique([locationId, code])
   @@index([locationId, status, createdAt])
+}
+
+// Reservación de mesa. Las que llegan del sitio entran por confirmar; las que
+// anota el equipo en el punto de venta nacen confirmadas.
+model PosReservation {
+  id            String   @id @default(cuid())
+  locationId    String
+  name          String
+  phone         String?
+  at            DateTime // día y hora de llegada
+  guests        Int      @default(2)
+  notes         String?
+  tableId       String?
+  status        PosReservationStatus @default(PENDIENTE)
+  source        String   @default("POS") // POS o WEB
+  createdAt     DateTime @default(now())
+  createdByName String?
+  decidedAt     DateTime?
+  decidedByName String?
+
+  location      Location  @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  table         PosTable? @relation(fields: [tableId], references: [id], onDelete: SetNull)
+
+  @@index([locationId, at])
+  @@index([locationId, status])
+}
+
+enum PosReservationStatus {
+  PENDIENTE
+  CONFIRMADA
+  RECHAZADA
+  CANCELADA
+  LLEGO
+  NO_LLEGO
 }
 
 enum PosWebOrderStatus {
