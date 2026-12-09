@@ -6,6 +6,7 @@ import { getPosStaff } from '../../lib/posStaff'
 import { useAuth } from '../../state/auth'
 import { ProductStats } from './ProductStats'
 import { LiveCash } from './LiveCash'
+import { TurnPanel } from './TurnPanel'
 import { PosNav } from './PosNav'
 import './pos.css'
 
@@ -60,6 +61,10 @@ export function VentasPage() {
   // Administrar (ventas, corte, configuración, mapa) es solo de la cuenta; quien entra con PIN no.
   const canManage = !staff && Boolean(location && managerRoles.includes(location.role))
   const [view, setView] = useState<'day' | 'cuts' | 'report' | 'tips' | 'alerts' | 'log' | 'products'>('day')
+  // El corte de caja también se puede hacer desde aquí, sin ir a Sala.
+  const [cutOpen, setCutOpen] = useState(false)
+  const [cutNotice, setCutNotice] = useState('')
+  const [cutKey, setCutKey] = useState(0)
   const [date, setDate] = useState(todayInMexico)
   const [day, setDay] = useState<SalesDay | null>(null)
   const [error, setError] = useState('')
@@ -145,6 +150,7 @@ export function VentasPage() {
             Alertas{alerts.length > 0 && <span className="pos-alert-count">{alerts.length}</span>}
           </button>
           <button type="button" className={`pos-tab${view === 'cuts' ? ' is-active' : ''}`} aria-pressed={view === 'cuts'} onClick={() => setView('cuts')}>Cortes</button>
+          <button type="button" className="pos-btn pos-btn-primary" onClick={() => { setCutNotice(''); setCutOpen(true) }}>Corte de caja</button>
           <button type="button" className={`pos-tab${view === 'report' ? ' is-active' : ''}`} aria-pressed={view === 'report'} onClick={() => { setView('report') }}>Reporte</button>
           <button type="button" className={`pos-tab${view === 'tips' ? ' is-active' : ''}`} aria-pressed={view === 'tips'} onClick={() => { setView('tips') }}>Propinas</button>
           <button type="button" className={`pos-tab${view === 'log' ? ' is-active' : ''}`} aria-pressed={view === 'log'} onClick={() => { setView('log') }}>Bitácora</button>
@@ -168,7 +174,21 @@ export function VentasPage() {
 
       {view === 'report' && token && <DayReportView token={token} locationId={currentLocationId} date={date} />}
 
-      {view === 'cuts' && token && <TurnHistory token={token} locationId={currentLocationId} />}
+      {cutNotice && <p className="pos-alert" role="status">{cutNotice}</p>}
+      {cutOpen && token && (
+        <TurnPanel
+          token={token}
+          locationId={currentLocationId}
+          onClose={() => setCutOpen(false)}
+          onChanged={(message) => {
+            setCutOpen(false)
+            setCutNotice(message)
+            setCutKey((value) => value + 1)
+            setView('cuts')
+          }}
+        />
+      )}
+      {view === 'cuts' && token && <TurnHistory key={cutKey} token={token} locationId={currentLocationId} />}
 
       {view === 'tips' && token && <TipsView token={token} locationId={currentLocationId} date={date} />}
 
@@ -200,7 +220,7 @@ export function VentasPage() {
 
       {view === 'day' && day && summary && (
         <>
-          {token && date === todayInMexico() && <LiveCash token={token} locationId={currentLocationId} refreshKey={0} />}
+          {token && date === todayInMexico() && <LiveCash token={token} locationId={currentLocationId} refreshKey={cutKey} />}
           <section className="pos-sales-top" aria-label="Resumen del día">
             <div className="pos-sales-total">
               <span className="pos-hint">Vendido y cobrado</span>
@@ -875,7 +895,7 @@ function TurnHistory({ token, locationId }: { token: string; locationId: string 
   return (
     <section className="pos-report" aria-label="Cortes de caja">
       <h3>Cortes de caja</h3>
-      <p className="pos-hint">Un corte por cada turno cerrado. El corte se hace en Sala, con "Corte de caja", al terminar el turno.</p>
+      <p className="pos-hint">Un corte por cada turno cerrado. El corte se hace al terminar el turno con el botón "Corte de caja", aquí arriba o en Sala.</p>
       {error && <p className="pos-alert pos-alert-error" role="alert">{error}</p>}
       {turns && !turns.length && <p className="pos-hint">Todavía no hay turnos cerrados.</p>}
       {turns && turns.length > 0 && (
@@ -912,17 +932,7 @@ function TurnHistory({ token, locationId }: { token: string; locationId: string 
                   open && (
                     <tr key={`${turn.id}-detail`}>
                       <td colSpan={7} style={{ textAlign: 'left', whiteSpace: 'normal' }}>
-                        <p className="pos-hint">
-                          Abrió {turn.openedByName || 'sin nombre'} con fondo de {fmt(turn.openingCash || 0)}.
-                          {(turn.summary?.methods || []).map((entry) => ` ${methodNames[entry.method] || entry.method}: ${fmt(entry.amount)}.`).join('')}
-                          {` Propinas: ${fmt(turn.summary?.tips || 0)}.`}
-                          {(turn.summary?.discountDetail || []).length
-                            ? (turn.summary?.discountDetail || []).map((entry) => ` ${entry.label || 'Descuentos'}: ${fmt(entry.amount)} en ${entry.count} ${entry.count === 1 ? 'cuenta' : 'cuentas'}${entry.percent !== null && entry.percent !== undefined ? ` (${entry.percent}%)` : ''}.`).join('')
-                            : ` Descuentos: ${fmt(turn.summary?.discounts || 0)}.`}
-                          {` Canceladas: ${turn.summary?.cancelled ?? 0}.`}
-                          {` Gastos de caja: ${fmt(turn.summary?.cashExpenses || 0)}. Retiros: ${fmt(turn.summary?.cashWithdrawn || 0)}. Ingresos: ${fmt(turn.summary?.cashAdded || 0)}.`}
-                          {turn.notes ? ` Nota: ${turn.notes}` : ''}
-                        </p>
+                        <CutDetail turn={turn} />
                       </td>
                     </tr>
                   ),
@@ -933,6 +943,67 @@ function TurnHistory({ token, locationId }: { token: string; locationId: string 
         </div>
       )}
     </section>
+  )
+}
+
+// El detalle de un corte, en tres bloques: cómo se cobró, la cuenta de la caja y los descuentos.
+function CutDetail({ turn }: { turn: ClosedTurn }) {
+  const sum = turn.summary
+  const gap = Number(turn.difference || 0)
+  const discounts = sum?.discountDetail || []
+  const cashIn = (sum?.methods || []).find((entry) => entry.method === 'EFECTIVO')
+  const row = (label: string, value: string, extra = '') => (
+    <li className={extra}><span>{label}</span><strong className="q-mono">{value}</strong></li>
+  )
+  return (
+    <div className="pos-cut">
+      <section>
+        <h4>Cómo se cobró</h4>
+        <ul>
+          {(sum?.methods || []).map((entry) => <li key={entry.method}><span>{methodNames[entry.method] || entry.method}</span><strong className="q-mono">{fmt(entry.amount)}</strong></li>)}
+          {row('Venta del turno', fmt(sum?.sales || 0), 'is-total')}
+          {row('Propinas (aparte)', fmt(sum?.tips || 0))}
+          {row('Cuentas cobradas', String(sum?.orders ?? 0))}
+          {row('Cuentas canceladas', String(sum?.cancelled ?? 0))}
+        </ul>
+      </section>
+      <section>
+        <h4>Caja</h4>
+        <ul>
+          {row('Fondo con que abrió', fmt(turn.openingCash || 0))}
+          {row('Más cobrado en efectivo', fmt(cashIn?.amount || 0))}
+          {Number(sum?.cashAdded || 0) > 0 && row('Más ingresos a caja', fmt(sum?.cashAdded || 0))}
+          {row('Menos gastos pagados de la caja', fmt(-Number(sum?.cashExpenses || 0)))}
+          {Number(sum?.cashWithdrawn || 0) > 0 && row('Menos retiros', fmt(-Number(sum?.cashWithdrawn || 0)))}
+          {row('Debía haber', fmt(turn.expectedCash || 0), 'is-total')}
+          {row('Se contó', fmt(turn.countedCash || 0))}
+          {row(gap === 0 ? 'Cuadró' : gap < 0 ? 'Faltan' : 'Sobran', fmt(Math.abs(gap)), gap < 0 ? 'is-total is-short' : 'is-total')}
+        </ul>
+      </section>
+      <section>
+        <h4>Descuentos</h4>
+        {discounts.length ? (
+          <table className="pos-cut-table">
+            <thead><tr><th>Tipo</th><th>Cuentas</th><th>Consumo</th><th>%</th><th>Descontado</th></tr></thead>
+            <tbody>
+              {discounts.map((entry) => (
+                <tr key={entry.kind}>
+                  <th>{(entry.label || 'Descuentos').replace(' (100%)', '')}</th>
+                  <td className="q-mono">{entry.count}</td>
+                  <td className="q-mono">{fmt(entry.consumed)}</td>
+                  <td className="q-mono">{entry.percent !== null && entry.percent !== undefined ? `${entry.percent}%` : ''}</td>
+                  <td className="q-mono">{fmt(entry.amount)}</td>
+                </tr>
+              ))}
+              <tr className="is-total"><th>Total</th><td /><td /><td /><td className="q-mono">{fmt(sum?.discounts || 0)}</td></tr>
+            </tbody>
+          </table>
+        ) : (
+          <ul>{row('Total descontado', fmt(sum?.discounts || 0))}</ul>
+        )}
+      </section>
+      <p className="pos-cut-foot">Abrió {turn.openedByName || 'sin nombre'}, cerró {turn.closedByName || 'sin nombre'}.{turn.notes ? ` Nota: ${turn.notes}` : ''}</p>
+    </div>
   )
 }
 
