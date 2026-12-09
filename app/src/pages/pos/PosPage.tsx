@@ -2519,6 +2519,11 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                         Enviar todo junto ({pendingToSend})
                       </button>
                     )}
+                    {canAuthorize && !order.employeeDeal && storedDiscount === 0 && Number(order.paid || 0) === 0 && visibleItems.length > 0 && (
+                      <button type="button" className="pos-btn pos-btn-block" disabled={busy} onClick={() => setEarly({ value: '', percent: false, reason: '' })}>
+                        Poner descuento
+                      </button>
+                    )}
                     <button
                       type="button"
                       className="pos-btn pos-btn-block pos-btn-print"
@@ -2527,11 +2532,6 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                     >
                       Imprimir cuenta
                     </button>
-                    {canAuthorize && !order.employeeDeal && storedDiscount === 0 && Number(order.paid || 0) === 0 && visibleItems.length > 0 && (
-                      <button type="button" className="pos-link" onClick={() => setEarly({ value: '', percent: false, reason: '' })}>
-                        Poner descuento
-                      </button>
-                    )}
                     {!isTakeout && Number(order.paid || 0) === 0 && busyTables.length > 0 && (
                       <button type="button" className="pos-link" onClick={() => { setJoining(true); setJoinTo('') }}>
                         Juntar con otra mesa
