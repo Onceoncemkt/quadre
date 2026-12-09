@@ -2453,6 +2453,53 @@ posRouter.patch(
   }),
 );
 
+// Historial de un cliente: cuánto ha pedido, cuándo fue la última vez y qué pide más.
+posRouter.get(
+  '/pos/customers/:customerId/history',
+  posAuth,
+  handler(async (req, res) => {
+    const customer = await prisma.posCustomer.findUnique({ where: { id: req.params.customerId } });
+    if (!customer) throw new HttpError(404, 'Cliente no encontrado');
+    await requireCustomerAdmin(req, customer.businessId);
+    const orders = await prisma.posOrder.findMany({
+      where: { customerId: customer.id },
+      orderBy: { openedAt: 'desc' },
+      include: { items: { include: { modifiers: true } } },
+    });
+    const paid = orders.filter((order) => order.status === 'PAGADA');
+    const spent = paid.reduce((sum, order) => sum + toCents(order.total), 0);
+    const counts = new Map();
+    paid.forEach((order) => {
+      order.items.filter((item) => item.status !== 'CANCELADO').forEach((item) => counts.set(item.name, (counts.get(item.name) || 0) + item.quantity));
+    });
+    const typeNames = { ENTREGA: 'A domicilio', PARA_LLEVAR: 'Para llevar', MESA: 'En mesa', MOSTRADOR: 'Mostrador' };
+    res.json({
+      ok: true,
+      stats: {
+        orders: paid.length,
+        spent: fromCents(spent),
+        averageTicket: fromCents(paid.length ? Math.round(spent / paid.length) : 0),
+        lastAt: paid.length ? paid[0].openedAt : null,
+        firstAt: paid.length ? paid[paid.length - 1].openedAt : null,
+        cancelled: orders.filter((order) => order.status === 'CANCELADA').length,
+      },
+      favorites: [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([name, quantity]) => ({ name, quantity })),
+      orders: orders.slice(0, 30).map((order) => {
+        const live = order.items.filter((item) => item.status !== 'CANCELADO');
+        return {
+          id: order.id,
+          folio: order.folio,
+          at: order.openedAt,
+          type: typeNames[order.type] || order.type,
+          status: order.status,
+          total: fromCents(order.status === 'PAGADA' ? toCents(order.total) : orderSubtotalCents(order.items)),
+          detail: live.map((item) => `${item.quantity} ${item.name}`).join(', '),
+        };
+      }),
+    });
+  }),
+);
+
 // Borrar un cliente no borra sus pedidos: solo dejan de estar ligados a él.
 posRouter.delete(
   '/pos/customers/:customerId',

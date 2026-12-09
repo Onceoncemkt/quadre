@@ -1968,7 +1968,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
         )}
 
         {!editMode && (
-          <aside className="pos-paper" aria-label="Cuenta">
+          <aside className="pos-paper" id="pos-cuenta" aria-label="Cuenta">
             {!selectedTable && (
               <div className="pos-paper-empty">
                 <h2>Elige una mesa</h2>
@@ -2532,6 +2532,12 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
           <div className="pos-print-rule" />
           <TicketFooter print={print} total={Number(order.total)} />
         </section>
+      )}
+      {ordering && order && !payRows && (
+        <button type="button" className="pos-jump" onClick={() => document.getElementById('pos-cuenta')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
+          <span>Ver cuenta{pendingToSend ? `, ${pendingToSend} sin enviar` : ''}</span>
+          <strong className="q-mono">{fmt(Number(order.due ?? order.total))}</strong>
+        </button>
       )}
     </div>
   )

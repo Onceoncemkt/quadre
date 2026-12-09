@@ -214,6 +214,11 @@ export type Printing = {
 export type AdminConfig = { businessId: string; stations: AdminStation[]; categories: AdminCategory[]; modifierGroups: ModifierGroup[]; print: PrintSettings }
 
 export type PosCustomer = { id: string; name: string; phone: string | null; email: string | null; address: string | null; notes: string | null; orders?: number }
+export type CustomerHistory = {
+  stats: { orders: number; spent: string; averageTicket: string; lastAt: string | null; firstAt: string | null; cancelled: number }
+  favorites: Array<{ name: string; quantity: number }>
+  orders: Array<{ id: string; folio: number; at: string; type: string; status: string; total: string; detail: string }>
+}
 export type CashMoves = { turnOpen: boolean; total: string; moves: Array<{ id: string; amount: string; reason: string; by: string; at: string }> }
 export type LogEntry = { id: string; at: string; by: string; action: string; detail: string; amount: string | null }
 export type PosAccountInfo = { id: string; name: string; discountPct?: number }
@@ -539,6 +544,7 @@ export const posApi = {
     request<{ customers: PosCustomer[]; total: number }>(token, 'GET', `/locations/${locationId}/pos/customers?q=${encodeURIComponent(q)}${all ? '&all=1' : ''}`),
   updateCustomer: (token: string, customerId: string, payload: { name?: string; phone?: string; address?: string; notes?: string }) =>
     request<{ customer: PosCustomer }>(token, 'PATCH', `/pos/customers/${customerId}`, payload),
+  customerHistory: (token: string, customerId: string) => request<CustomerHistory>(token, 'GET', `/pos/customers/${customerId}/history`),
   deleteCustomer: (token: string, customerId: string) => request<{ ok: true }>(token, 'DELETE', `/pos/customers/${customerId}`),
   openOrder: (
     token: string,

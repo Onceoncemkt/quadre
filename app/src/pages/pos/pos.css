@@ -2776,3 +2776,220 @@ a.pos-link {
   width: 100%;
   max-width: none;
 }
+
+/* Historial de un cliente. */
+.pos-customer-history {
+  flex-basis: 100%;
+  width: 100%;
+  padding: 10px 14px;
+  border-left: 4px solid var(--ink);
+  background: var(--sheet);
+}
+
+.pos-customer-history p {
+  margin: 0 0 6px;
+}
+
+.pos-customer-history ul {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+
+.pos-customer-history li {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr) auto;
+  gap: 12px;
+  padding: 6px 0;
+  border-top: 1px dotted var(--rule);
+}
+
+.pos-customer-history li.is-cancelled span {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+/* ---------- Ajustes por tamaño de pantalla ---------- */
+/* De las pestañas de la derecha, solo la primera empuja al resto. */
+.pos-tab-takeout ~ .pos-tab-takeout {
+  margin-left: 0;
+}
+
+.pos-jump {
+  display: none;
+}
+
+/* Tableta en vertical y pantallas medianas. */
+@media (max-width: 1100px) {
+  .pos-main {
+    flex-basis: 380px;
+  }
+
+  .pos-paper {
+    flex: 1 1 320px;
+    max-width: 400px;
+  }
+
+  /* Sin mesa elegida, el mapa usa todo el ancho. */
+  .pos-paper:has(> .pos-paper-empty) {
+    display: none;
+  }
+
+  /* Categorías en una fila que se desliza, arriba de los productos. */
+  .pos-menu-body {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+  }
+
+  .pos-cats {
+    flex: none;
+    flex-direction: row;
+    flex-wrap: nowrap;
+    gap: 6px;
+    border-top: 0;
+    padding-bottom: 6px;
+    overflow-x: auto;
+    scrollbar-width: thin;
+    overscroll-behavior-x: contain;
+  }
+
+  .pos-cat {
+    flex: none;
+    min-height: 44px;
+    padding: 0 16px;
+    border: 1.5px solid var(--rule);
+    border-radius: 999px;
+    white-space: nowrap;
+  }
+
+  .pos-products {
+    flex: none;
+  }
+}
+
+/* Teléfono. */
+@media (max-width: 640px) {
+  .pos-top {
+    gap: 8px 16px;
+  }
+
+  /* Menú principal y pestañas en una sola fila que se desliza. */
+  .pos-nav,
+  .pos-tabs {
+    flex-wrap: nowrap;
+    width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+    overscroll-behavior-x: contain;
+  }
+
+  .pos-nav::-webkit-scrollbar,
+  .pos-tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .pos-nav-item,
+  .pos-tabs > .pos-tab,
+  .pos-tabs > .pos-field {
+    flex: none;
+    white-space: nowrap;
+  }
+
+  .pos-tab-takeout {
+    margin-left: 0;
+  }
+
+  .pos-top-actions {
+    margin-left: 0;
+    width: 100%;
+  }
+
+  .pos-top-actions .pos-btn {
+    flex: 1 1 auto;
+  }
+
+  .pos-paper {
+    max-width: none;
+    scroll-margin-top: 8px;
+  }
+
+  .pos-table-icon {
+    top: 5%;
+    right: 5%;
+    width: 16px;
+  }
+
+  .pos-web-alert {
+    flex-wrap: wrap;
+  }
+
+  /* Acceso fijo a la cuenta mientras se comanda. */
+  .pos-jump {
+    position: fixed;
+    left: 12px;
+    right: 12px;
+    bottom: max(12px, env(safe-area-inset-bottom));
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 52px;
+    padding: 10px 18px;
+    border: 2px solid var(--ink);
+    border-radius: 999px;
+    background: var(--ink);
+    color: #fff;
+    font: inherit;
+    font-weight: 700;
+    box-shadow: 0 6px 18px rgb(0 0 0 / 25%);
+  }
+
+  .pos-shell:has(.pos-jump) {
+    padding-bottom: 96px;
+  }
+
+  /* Gastos: cada renglón en dos pisos para que no se salga. */
+  .pos-detail-list li {
+    flex-wrap: wrap;
+  }
+
+  .pos-expense-row-end {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 6px 14px;
+    width: 100%;
+    white-space: normal;
+  }
+
+  .pos-book-list .pos-book-card {
+    grid-template-columns: 1fr;
+  }
+
+  .pos-book-list .pos-actions {
+    grid-column: 1;
+  }
+
+  .pos-book select,
+  .pos-ready-list {
+    max-width: none;
+  }
+
+  .pos-customer-history li {
+    grid-template-columns: 1fr auto;
+  }
+
+  .pos-customer-history li span:first-child {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 640px) {
+  /* El importe a la izquierda y las acciones a la derecha, en el mismo renglón. */
+  .pos-expense-row-end > .q-mono {
+    order: -1;
+    margin-right: auto;
+    font-weight: 700;
+  }
+}

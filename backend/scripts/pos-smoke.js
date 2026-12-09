@@ -923,6 +923,21 @@ async function main() {
     const custFullList = await call('GET', `/locations/${location.id}/pos/customers?all=1`);
     const custOne = custFullList.json.customers?.[0];
     const custEdited = await call('PATCH', `/pos/customers/${custOne?.id}`, { notes: 'Tocar el timbre' });
+    const custPaid = await call('POST', `/locations/${location.id}/pos/orders`, { type: 'PARA_LLEVAR', customerName: 'Rosa P. de López', customerPhone: '7751234567' });
+    await call('POST', `/pos/orders/${custPaid.json.order?.id}/items`, { items: [{ productId: cerveza.json.product?.id, quantity: 2 }] });
+    await call('POST', `/pos/orders/${custPaid.json.order?.id}/send`);
+    const custToPay = (await call('GET', `/pos/orders/${custPaid.json.order?.id}`)).json.order;
+    const custPay = await call('POST', `/pos/orders/${custPaid.json.order?.id}/pay`, { payments: [{ method: 'EFECTIVO', amount: Number(custToPay?.total) }] });
+    const custHistory = await call('GET', `/pos/customers/${custOne?.id}/history`);
+    staffToken = waiterToken;
+    const custWaiterHistory = await call('GET', `/pos/customers/${custOne?.id}/history`);
+    staffToken = '';
+    check(
+      'el historial del cliente dice cuánto ha pedido, qué pide más y lista sus pedidos, cancelados incluidos; un mesero no lo ve',
+      custPay.status === 200 && custHistory.status === 200 && custHistory.json.stats?.orders === 1 && Math.round(Number(custHistory.json.stats?.spent) * 100) === Math.round(Number(custToPay?.total) * 100) &&
+        custHistory.json.stats?.cancelled === 2 && custHistory.json.favorites?.[0]?.quantity === 2 && custHistory.json.orders?.length === 3 && custWaiterHistory.status === 403,
+      JSON.stringify({ pay: custPay.status, history: custHistory.status, stats: custHistory.json.stats, favorites: custHistory.json.favorites, orders: custHistory.json.orders?.length, waiter: custWaiterHistory.status }),
+    );
     staffToken = waiterToken;
     const custWaiterEdits = await call('PATCH', `/pos/customers/${custOne?.id}`, { name: 'Otro' });
     const custWaiterList = await call('GET', `/locations/${location.id}/pos/customers?all=1`);

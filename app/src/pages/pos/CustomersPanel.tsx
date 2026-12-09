@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react'
 import { posApi } from '../../lib/posApi'
-import type { PosCustomer } from '../../lib/posApi'
+import type { CustomerHistory, PosCustomer } from '../../lib/posApi'
+
+const money = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' })
+const day = new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'America/Mexico_City' })
 
 // Directorio de clientes: se llena solo con los pedidos para llevar y a domicilio.
 export function CustomersPanel({ token, locationId }: { token: string; locationId: string }) {
@@ -9,6 +12,8 @@ export function CustomersPanel({ token, locationId }: { token: string; locationI
   const [query, setQuery] = useState('')
   const [editing, setEditing] = useState<PosCustomer | null>(null)
   const [confirmId, setConfirmId] = useState('')
+  const [historyOf, setHistoryOf] = useState('')
+  const [history, setHistory] = useState<CustomerHistory | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [version, setVersion] = useState(0)
@@ -89,8 +94,48 @@ export function CustomersPanel({ token, locationId }: { token: string; locationI
                   </div>
                 ) : (
                   <div className="pos-inline-form">
+                    <button
+                      type="button"
+                      className="pos-link"
+                      onClick={() => {
+                        if (historyOf === customer.id) {
+                          setHistoryOf('')
+                          return
+                        }
+                        setHistoryOf(customer.id)
+                        setHistory(null)
+                        posApi.customerHistory(token, customer.id).then(setHistory).catch((caught) => setError(caught instanceof Error ? caught.message : 'No se pudo leer el historial'))
+                      }}
+                    >
+                      {historyOf === customer.id ? 'Ocultar historial' : 'Historial'}
+                    </button>
                     <button type="button" className="pos-link" onClick={() => setEditing(customer)}>Editar</button>
                     <button type="button" className="pos-link" onClick={() => setConfirmId(customer.id)}>Borrar</button>
+                  </div>
+                )}
+                {historyOf === customer.id && (
+                  <div className="pos-customer-history">
+                    {!history && <p className="pos-hint">Buscando sus pedidos…</p>}
+                    {history && !history.orders.length && <p className="pos-hint">Todavía no tiene pedidos en Quadre.</p>}
+                    {history && history.orders.length > 0 && (
+                      <>
+                        <p>
+                          <strong>{history.stats.orders} {history.stats.orders === 1 ? 'pedido cobrado' : 'pedidos cobrados'}</strong>, {money.format(Number(history.stats.spent))} en total, ticket promedio {money.format(Number(history.stats.averageTicket))}.
+                          {history.stats.lastAt ? ` Último: ${day.format(new Date(history.stats.lastAt))}.` : ''}
+                          {history.stats.cancelled ? ` ${history.stats.cancelled} ${history.stats.cancelled === 1 ? 'cancelado' : 'cancelados'}.` : ''}
+                        </p>
+                        {history.favorites.length > 0 && <p className="pos-hint">Lo que más pide: {history.favorites.map((item) => `${item.name} (${item.quantity})`).join(', ')}</p>}
+                        <ul>
+                          {history.orders.map((order) => (
+                            <li key={order.id} className={order.status === 'CANCELADA' ? 'is-cancelled' : ''}>
+                              <span className="q-mono">{day.format(new Date(order.at))}</span>
+                              <span>{order.type}{order.status === 'CANCELADA' ? ', cancelado' : order.status !== 'PAGADA' ? ', abierto' : ''}: {order.detail || 'sin productos'}</span>
+                              <strong className="q-mono">{money.format(Number(order.total))}</strong>
+                            </li>
+                          ))}
+                        </ul>
+                      </>
+                    )}
                   </div>
                 )}
               </>
