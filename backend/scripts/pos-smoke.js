@@ -1177,6 +1177,34 @@ async function main() {
       JSON.stringify({ web: rsvWebBooking.status, again: rsvWebAgain.status, noPhone: rsvWebNoPhone.status, past: rsvWebPast.status, badKey: rsvWebBadKey.status, pending: rsvPendingBooking?.status, waiter: rsvWaiterConfirms.status, rsvConfirmed: rsvConfirmed.status, today: rsvTodayBooking.status, reserved: rsvReservedTable?.reservation, rsvArrived: rsvArrived.status, why: why(rsvWebBooking) }),
     );
 
+    console.log('\nPedido desde la mesa');
+    const tokenForQr = staffToken;
+    staffToken = '';
+    const qrPost = (body) => fetch(`${base}/pos/web/${webKey}/orders`, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(body) }).then(async (response) => ({ status: response.status, json: await response.json().catch(() => ({})) }));
+    const qrLines = [{ name: 'Alitas BBQ', section: 'Alitas', quantity: 1, unitPrice: 1 }, { name: 'Cerveza clara', section: 'Bebidas', quantity: 2, unitPrice: 45 }];
+    const qrNoTable = await qrPost({ code: 'QR0001', mode: 'MESA', tableId: 'no-existe', lines: qrLines });
+    const qrSent = await qrPost({ code: 'QR0002', mode: 'MESA', tableId: tableId0, name: 'Lupita', notes: 'Sin picante', lines: qrLines });
+    const qrSecond = await qrPost({ code: 'QR0003', mode: 'MESA', tableId: tableId0, lines: qrLines });
+    staffToken = waiterToken;
+    const qrList = await call('GET', `/locations/${location.id}/pos/web-orders`);
+    const qrRow = (qrList.json.orders || []).find((row) => row.code === 'QR0002');
+    const qrAccepted = await call('POST', `/pos/web-orders/${qrRow?.id}/accept`);
+    const qrAlitas = qrAccepted.json.order?.items?.find((item) => item.name === 'Alitas BBQ');
+    const qrMore = await qrPost({ code: 'QR0004', mode: 'MESA', tableId: tableId0, lines: [{ name: 'Cerveza clara', section: 'Bebidas', quantity: 1, unitPrice: 45 }] });
+    const qrMoreRow = ((await call('GET', `/locations/${location.id}/pos/web-orders`)).json.orders || []).find((row) => row.code === 'QR0004');
+    const qrAdded = await call('POST', `/pos/web-orders/${qrMoreRow?.id}/accept`);
+    staffToken = '';
+    check(
+      'pedido desde la mesa: llega al mesero con el nombre de la mesa, uno a la vez; al aceptarlo se suma a la cuenta de esa mesa y nunca cobra menos que el menú',
+      qrNoTable.status === 404 && qrSent.status === 201 && qrSecond.status === 409 && qrRow?.mode === 'MESA' && Boolean(qrRow?.tableName) && qrRow?.guest === 'Lupita' &&
+        qrAccepted.status === 201 && qrAccepted.json.order?.tableId === tableId0 && qrAccepted.json.order?.type === 'MESA' && qrAccepted.json.order?.items?.length === 2 &&
+        Number(qrAlitas?.unitPrice) >= 100 && String(qrAlitas?.notes || '').includes('Lupita') &&
+        qrMore.status === 201 && qrAdded.status === 201 && qrAdded.json.order?.id === qrAccepted.json.order?.id && qrAdded.json.order?.items?.length === 3,
+      JSON.stringify({ noTable: qrNoTable.status, sent: qrSent.status, second: qrSecond.status, row: qrRow?.mode, accepted: qrAccepted.status, price: qrAlitas?.unitPrice, menu: alitas.json.product?.price, more: qrMore.status, added: qrAdded.status, items: qrAdded.json.order?.items?.length, why: why(qrAccepted) }),
+    );
+    await call('POST', `/pos/orders/${qrAccepted.json.order?.id}/cancel`, { reason: 'Prueba' });
+    staffToken = tokenForQr;
+
     console.log('\nReparto de propinas');
     const tokenForTips = staffToken;
     staffToken = '';

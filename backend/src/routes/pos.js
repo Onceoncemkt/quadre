@@ -2962,8 +2962,10 @@ const webLimiter = rateLimit({ windowMs: 10 * 60 * 1000, limit: 12, standardHead
 const webText = (max) => z.string().trim().max(max).optional();
 const webOrderSchema = z.object({
   code: z.string().trim().regex(/^[A-Z0-9]{4,8}$/),
-  mode: z.enum(['RECOGER', 'DOMICILIO']),
-  name: z.string().trim().min(1).max(60),
+  // MESA: lo pide el cliente desde el código QR de su mesa.
+  mode: z.enum(['RECOGER', 'DOMICILIO', 'MESA']),
+  name: z.string().trim().max(60).optional(),
+  tableId: id.optional(),
   address: webText(300),
   reference: webText(300),
   location: z.object({ lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180) }).nullable().optional(),
@@ -3026,7 +3028,25 @@ posRouter.post(
       }
     }
     const data = webOrderSchema.parse(body);
-    const { code, mode, name, ...payload } = data;
+    const { code, mode, ...payload } = data;
+    let name = data.name || '';
+    delete payload.name;
+    if (mode === 'MESA') {
+      const table = data.tableId ? await prisma.posTable.findFirst({ where: { id: data.tableId, active: true, area: { locationId: location.id, active: true } } }) : null;
+      if (!table) throw new HttpError(404, 'No encontramos esa mesa. Pídele ayuda a tu mesero.');
+      // Solo con el restaurante abierto, y un pedido a la vez por mesa: así nadie llena de pedidos una mesa ajena.
+      if (!(await openTurnOf(location.id))) throw new HttpError(409, 'En este momento no estamos recibiendo pedidos desde la mesa. Llama a tu mesero.');
+      const waiting = await prisma.posWebOrder.findFirst({ where: { locationId: location.id, status: 'PENDIENTE', mode: 'MESA', payload: { path: ['tableId'], equals: table.id } }, select: { id: true } });
+      if (waiting) throw new HttpError(409, 'Ya hay un pedido de esta mesa esperando a tu mesero. En cuanto lo acepte puedes mandar otro.');
+      payload.tableName = table.name;
+      payload.guest = name || null;
+      name = table.name;
+      // En mesa no hay envío ni contenedores, aunque el sitio los mande.
+      delete payload.containers;
+      delete payload.deliveryFee;
+      delete payload.deliveryKm;
+      data.containers = undefined;
+    } else if (!name) throw new HttpError(400, 'Falta el nombre de quien pide');
     // El mismo pedido puede llegar dos veces (doble toque): se queda el primero.
     const existing = await prisma.posWebOrder.findUnique({ where: { locationId_code: { locationId: location.id, code } } });
     if (existing) {
@@ -3039,7 +3059,7 @@ posRouter.post(
     });
     // Aviso impreso en caja, para que nadie tenga que estar viendo la pantalla.
     try {
-      if (location.posBillPrinterId) {
+      if (location.posBillPrinterId && mode !== 'MESA') {
         const printer = await prisma.posPrinter.findUnique({ where: { id: location.posBillPrinterId } });
         if (printer) {
           await queueJob(
@@ -3076,7 +3096,8 @@ async function requireWebOrder(req) {
   const row = await prisma.posWebOrder.findUnique({ where: { id: req.params.webOrderId } });
   if (!row) throw new HttpError(404, 'Pedido no encontrado');
   const { location, membership } = await requireLocationAccess(req.userId, row.locationId);
-  await requireAuthorizer(req, location, membership);
+  // Lo que pide una mesa lo atiende su mesero; los pedidos para llevar y a domicilio, un gerente.
+  if (row.mode !== 'MESA') await requireAuthorizer(req, location, membership);
   if (row.status !== 'PENDIENTE') throw new HttpError(409, row.status === 'ACEPTADO' ? 'Ese pedido ya fue aceptado' : 'Ese pedido ya fue rechazado');
   return { row, location };
 }
@@ -3119,11 +3140,13 @@ posRouter.post(
       const product = findProduct(line);
       const categoryId = product ? product.category.id : categoryByName.get(plainText(line.section));
       const stationId = (categoryId && stationByCategory.get(categoryId)) || null;
+      // El precio viene del teléfono del cliente: nunca se cobra menos que el del menú.
+      const priceCents = Math.max(toCents(line.unitPrice), product && row.mode === 'MESA' ? toCents(product.price) : 0);
       return {
         productId: product ? product.id : null,
         stationId,
         name: line.name,
-        unitPrice: fromCents(toCents(line.unitPrice)),
+        unitPrice: fromCents(priceCents),
         quantity: line.quantity,
         // Sin estación no hay quien lo prepare en un monitor: queda como entregado.
         status: stationId ? 'ENVIADO' : 'ENTREGADO',
@@ -3136,6 +3159,40 @@ posRouter.post(
     if (row.mode === 'DOMICILIO' && data.deliveryFee) items.push(extra('Envío a domicilio', data.deliveryFee));
 
     let order = null;
+    if (row.mode === 'MESA') {
+      // Se suma a la cuenta de la mesa; si no tiene, se le abre una a nombre de quien acepta.
+      const table = await prisma.posTable.findFirst({ where: { id: data.tableId || '', active: true, area: { locationId: location.id, active: true } } });
+      if (!table) throw new HttpError(409, 'Esa mesa ya no existe; rechaza el pedido y tómalo a mano');
+      const open = await prisma.posOrder.findFirst({ where: { tableId: table.id, status: { in: openOrderStatuses } } });
+      if (open) await requireOwnOrder(req, open, location.businessId);
+      const tableItems = items.map((item) => ({ ...item, notes: [data.guest ? `Pidió ${data.guest}` : null, data.notes || null].filter(Boolean).join('. ') || null }));
+      for (let attempt = 0; attempt < 3 && !order; attempt += 1) {
+        const last = await prisma.posOrder.aggregate({ where: { locationId: location.id }, _max: { folio: true } });
+        try {
+          order = await prisma.$transaction(async (tx) => {
+            const claimed = await tx.posWebOrder.updateMany({ where: { id: row.id, status: 'PENDIENTE' }, data: { status: 'ACEPTADO', decidedAt: sentAt } });
+            if (claimed.count !== 1) throw new HttpError(409, 'Ese pedido ya fue atendido');
+            const target = open
+              ? await tx.posOrder.update({ where: { id: open.id }, data: { status: 'ABIERTA' } })
+              : await tx.posOrder.create({ data: { locationId: location.id, folio: (last._max.folio || 0) + 1, type: 'MESA', tableId: table.id, openedById: accountId(req), staffId: staff ? staff.id : null } });
+            const made = [];
+            for (const item of tableItems) made.push(await tx.posOrderItem.create({ data: { ...item, orderId: target.id }, select: { id: true, status: true } }));
+            await tx.posWebOrder.update({ where: { id: row.id }, data: { orderId: target.id } });
+            return { id: target.id, made };
+          });
+        } catch (error) {
+          if (!error || error.code !== 'P2002' || attempt === 2) throw error;
+        }
+      }
+      const full = await prisma.posOrder.findUnique({ where: { id: order.id }, include: orderInclude });
+      try {
+        await queueKitchenTickets(full, order.made.filter((item) => item.status === 'ENVIADO').map((item) => item.id), stations);
+      } catch (error) {
+        console.error('No se pudo encolar la comanda del pedido de mesa', error);
+      }
+      res.status(201).json({ ok: true, order: presentOrder(full) });
+      return;
+    }
     for (let attempt = 0; attempt < 3 && !order; attempt += 1) {
       const last = await prisma.posOrder.aggregate({ where: { locationId: location.id }, _max: { folio: true } });
       try {

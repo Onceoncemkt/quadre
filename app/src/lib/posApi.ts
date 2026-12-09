@@ -342,7 +342,11 @@ export type CashExpenses = {
 export type WebOrder = {
   id: string
   code: string
-  mode: 'RECOGER' | 'DOMICILIO'
+  // MESA: lo pidió un cliente desde el código QR de su mesa.
+  mode: 'RECOGER' | 'DOMICILIO' | 'MESA'
+  tableId?: string
+  tableName?: string
+  guest?: string | null
   customerName: string
   total: string
   createdAt: string

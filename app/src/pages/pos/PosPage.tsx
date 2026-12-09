@@ -798,6 +798,14 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
       const data = await posApi.acceptWebOrder(token, webOrder.id)
       await loadFloor()
       setOrder(data.order)
+      if (webOrder.mode === 'MESA' && data.order.tableId) {
+        const target = areas.find((item) => item.tables.some((table) => table.id === data.order.tableId))
+        if (target) setAreaId(target.id)
+        setSideView('')
+        setSelectedTableId(data.order.tableId)
+        setNotice(`Pedido de ${webOrder.customerName} aceptado y enviado a cocina`)
+        return
+      }
       setSelectedTableId(`llevar:${data.order.id}`)
       setNotice(`Pedido web ${webOrder.code} aceptado y enviado a cocina`)
     })
@@ -1403,7 +1411,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
       {!editMode && webOrders.length > 0 && (ordering || sideOpen) && (
         <div className="pos-web-alert" role="alert">
           <strong>
-            {webOrders.length === 1 ? `Pedido web nuevo de ${webOrders[0].customerName}` : `${webOrders.length} pedidos web por aceptar`}
+            {webOrders.length === 1 ? (webOrders[0].mode === 'MESA' ? `${webOrders[0].customerName} pidió desde su celular` : `Pedido web nuevo de ${webOrders[0].customerName}`) : `${webOrders.length} pedidos por aceptar`}
           </strong>
           <button type="button" className="pos-btn" onClick={() => (ordering ? tryLeave('map') : (setSideView(''), selectTable('')))}>Ver en el mapa</button>
         </div>
@@ -1428,12 +1436,12 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
           <section className="pos-main" aria-label="Mapa de mesas">
             {!editMode && webOrders.length > 0 && (
               <div className="pos-web">
-                <h3>Pedidos web por aceptar ({webOrders.length})</h3>
+                <h3>Pedidos por aceptar ({webOrders.length})</h3>
                 {webOrders.map((web) => (
                   <div key={web.id} className="pos-web-card">
                     <div className="pos-web-head">
                       <strong>{web.customerName}</strong>
-                      <span className="pos-chip is-enviado">{web.mode === 'DOMICILIO' ? 'A domicilio' : 'Para recoger'}</span>
+                      <span className="pos-chip is-enviado">{web.mode === 'MESA' ? 'Pidió desde su mesa' : web.mode === 'DOMICILIO' ? 'A domicilio' : 'Para recoger'}</span>
                       <span className="pos-hint">Clave {web.code}, {clockTime.format(new Date(web.createdAt))}</span>
                       <strong className="q-mono">{fmt(web.total)}</strong>
                     </div>
@@ -1454,12 +1462,13 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                         {web.mode === 'DOMICILIO' && web.location && (
                           <p><a href={`https://maps.google.com/?q=${web.location.lat.toFixed(6)},${web.location.lng.toFixed(6)}`} target="_blank" rel="noreferrer">Ver ubicación en el mapa</a></p>
                         )}
+                        {web.guest && <p>Lo pidió {web.guest}</p>}
                         {web.notes && <p>Notas: {web.notes}</p>}
                       </div>
                     )}
                     <div className="pos-inline-form">
                       <button type="button" className="pos-btn" onClick={() => setWebOpenId(webOpenId === web.id ? '' : web.id)}>{webOpenId === web.id ? 'Ocultar' : 'Ver pedido'}</button>
-                      {canAuthorize ? (
+                      {canAuthorize || web.mode === 'MESA' ? (
                         <>
                           <button type="button" className="pos-btn pos-btn-primary" disabled={busy} onClick={() => acceptWeb(web)}>Aceptar y enviar a cocina</button>
                           <button type="button" className="pos-btn pos-btn-danger" disabled={busy} onClick={() => rejectWeb(web)}>Rechazar</button>
