@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { posApi } from '../../lib/posApi'
 import type { TurnState } from '../../lib/posApi'
+import { turnSince } from '../../lib/turnAge'
 
 const money = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' })
 const fmt = (value: string | number) => money.format(Number(value || 0))
@@ -52,8 +53,13 @@ export function LiveCash({ token, locationId, refreshKey = 0 }: { token: string;
     <section className="pos-live" aria-label="Arqueo al momento">
       <div className="pos-live-head">
         <h3>Arqueo al momento</h3>
-        <span className="pos-hint">Turno de {state.turn.openedByName}, desde las {clock.format(new Date(state.turn.openedAt))}{readAt ? `, actualizado a las ${clock.format(readAt)}` : ''}</span>
+        <span className="pos-hint">Turno de {state.turn.openedByName}, desde {turnSince(state.turn.openedAt).text}{readAt ? `, actualizado a las ${clock.format(readAt)}` : ''}</span>
       </div>
+      {turnSince(state.turn.openedAt).stale && (
+        <p className="pos-alert pos-alert-error" role="alert">
+          Este turno sigue abierto desde {turnSince(state.turn.openedAt).text}: por eso junta las ventas y los gastos de varios días. Ciérralo en Sala y abre uno nuevo para que el arqueo sea solo de hoy.
+        </p>
+      )}
       <div className="pos-live-grid">
         <dl>
           <div><dt>Vendido en el turno</dt><dd className="q-mono">{fmt(summary.sales)}</dd></div>
