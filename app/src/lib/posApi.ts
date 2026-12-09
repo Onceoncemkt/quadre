@@ -550,6 +550,8 @@ export const posApi = {
     request<{ item: OrderItem }>(token, 'POST', `/pos/order-items/${itemId}/cancel`, { reason }),
   moveOrder: (token: string, orderId: string, tableId: string) =>
     request<{ order: Order }>(token, 'POST', `/pos/orders/${orderId}/move`, { tableId }),
+  mergeOrder: (token: string, orderId: string, tableId: string) =>
+    request<{ order: Order }>(token, 'POST', `/pos/orders/${orderId}/merge`, { tableId }),
   moveItems: (token: string, orderId: string, tableId: string, itemIds: string[]) =>
     request<{ order: Order; target: Order }>(token, 'POST', `/pos/orders/${orderId}/move-items`, { tableId, itemIds }),
   ready: (token: string, locationId: string) => request<{ tickets: ReadyTicket[]; total: number }>(token, 'GET', `/locations/${locationId}/pos/ready`),

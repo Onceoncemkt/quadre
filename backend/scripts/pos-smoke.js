@@ -1081,7 +1081,23 @@ async function main() {
         Number(passedAgain.json.order?.subtotal) === 0 && (passLog.json.entries || []).some((entry) => entry.action === 'PRODUCTOS_MOVIDOS'),
       JSON.stringify({ same: sameTable.status, strange: strangeItem.status, passed: passedItems.status, left: passedItems.json.order?.items?.length, target: passedItems.json.target?.items?.length, again: passedAgain.status, why: why(passedItems) }),
     );
-    await call('DELETE', `/pos/orders/${runId}`);
+    // La primera mesa quedó sin productos: se le comanda algo y se junta con la otra.
+    await call('POST', `/pos/orders/${runId}/items`, { items: [{ productId: cerveza.json.product?.id, quantity: 1 }] });
+    await call('POST', `/pos/orders/${runId}/send`);
+    const joinFree = await call('POST', `/pos/orders/${runId}/merge`, { tableId: table2.json.table?.id });
+    const joinSame = await call('POST', `/pos/orders/${runId}/merge`, { tableId: tableId0 });
+    const joined = await call('POST', `/pos/orders/${runId}/merge`, { tableId: passTableId });
+    const joinFloor = await call('GET', `/locations/${location.id}/pos/floor`);
+    const joinTables = (joinFloor.json.areas || []).flatMap((item) => item.tables);
+    const goneOrder = await call('GET', `/pos/orders/${runId}`);
+    const joinLog = await call('GET', `/locations/${location.id}/pos/log`);
+    check(
+      'juntar mesas: todo pasa a la otra cuenta, la mesa queda libre y queda en la bitácora; con una mesa libre no se junta',
+      joinSame.status === 400 && joined.status === 200 && joined.json.order?.id === passTarget?.id && joined.json.order?.items?.filter((item) => item.status !== 'CANCELADO').length === 3 &&
+        joined.json.order?.guests === 2 && joinTables.find((item) => item.id === tableId0)?.order === null && goneOrder.status === 404 &&
+        (joinLog.json.entries || []).some((entry) => entry.action === 'MESAS_JUNTAS'),
+      JSON.stringify({ free: joinFree.status, same: joinSame.status, joined: joined.status, items: joined.json.order?.items?.length, guests: joined.json.order?.guests, gone: goneOrder.status, why: why(joined) }),
+    );
     await call('POST', `/pos/orders/${passedAgain.json.target?.id}/cancel`, { reason: 'Prueba' });
     await call('PATCH', `/pos/tables/${passTableId}`, { active: false });
     staffToken = tokenForRunner;

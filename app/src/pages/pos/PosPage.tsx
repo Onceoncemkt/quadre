@@ -202,6 +202,8 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
   const [webOrders, setWebOrders] = useState<WebOrder[]>([])
   const [ready, setReady] = useState<ReadyTicket[]>([])
   const [passing, setPassing] = useState(false)
+  const [joining, setJoining] = useState(false)
+  const [joinTo, setJoinTo] = useState('')
   const [passIds, setPassIds] = useState<string[]>([])
   const [passTo, setPassTo] = useState('')
   const [webOpenId, setWebOpenId] = useState('')
@@ -519,6 +521,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
     setNoteId('')
     setMoving(false)
     setPassing(false)
+    setJoining(false)
     setSearch('')
     setError('')
     setNotice('')
@@ -1093,6 +1096,21 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
     })
   }
 
+  function joinTables() {
+    if (!token || !order || !joinTo) return
+    run(async () => {
+      const data = await posApi.mergeOrder(token, order.id, joinTo)
+      await loadFloor()
+      const target = areas.find((item) => item.tables.some((table) => table.id === joinTo))
+      if (target) setAreaId(target.id)
+      setSelectedTableId(joinTo)
+      setOrder(data.order)
+      setJoining(false)
+      setJoinTo('')
+      setNotice('Mesas juntas: todo quedó en una sola cuenta')
+    })
+  }
+
   function passItems() {
     if (!token || !order || !passTo || !passIds.length) return
     run(async () => {
@@ -1163,6 +1181,8 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
   const inKitchen = order ? order.items.filter((item) => item.status === 'ENVIADO').length : 0
   // Destinos para pasar productos: cualquier mesa menos esta y las de otro mesero.
   const passTables = areas.flatMap((item) => item.tables.filter((table) => table.id !== selectedTableId && !table.order?.locked).map((table) => ({ id: table.id, label: `${item.name}: ${table.name}${table.order ? ' (con cuenta abierta)' : ''}` })))
+  // Mesas con cuenta abierta con las que esta se puede juntar.
+  const busyTables = areas.flatMap((item) => item.tables.filter((table) => table.id !== selectedTableId && table.order && !table.order.locked).map((table) => ({ id: table.id, label: `${item.name}: ${table.name} (${fmtShort(table.order ? table.order.total : 0)})` })))
   const freeTables = areas.flatMap((item) => item.tables.filter((table) => !table.order).map((table) => ({ id: table.id, label: `${item.name}: ${table.name}` })))
   const query = plain(search.trim())
   const found = query
@@ -2271,7 +2291,27 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                   </div>
                 )}
 
-                {!payRows && !moving && !passing && (
+                {!payRows && joining && (
+                  <div className="pos-sheet">
+                    <h3>Juntar con otra mesa</h3>
+                    <p className="pos-hint">Todo lo de esta cuenta se pasa a la cuenta de la otra mesa y esta mesa queda libre. No se puede deshacer; si te equivocas, usa "Pasar productos a otra mesa".</p>
+                    {!busyTables.length && <p className="pos-hint">No hay otra mesa con cuenta abierta.</p>}
+                    {busyTables.length > 0 && (
+                      <select aria-label="Mesa con la que se junta" value={joinTo} onChange={(event) => setJoinTo(event.target.value)}>
+                        <option value="">Elige la mesa</option>
+                        {busyTables.map((table) => (
+                          <option key={table.id} value={table.id}>{table.label}</option>
+                        ))}
+                      </select>
+                    )}
+                    <div className="pos-actions">
+                      <button type="button" className="pos-btn" onClick={() => setJoining(false)}>Regresar</button>
+                      <button type="button" className="pos-btn pos-btn-primary" disabled={busy || !joinTo} onClick={joinTables}>Juntar</button>
+                    </div>
+                  </div>
+                )}
+
+                {!payRows && !moving && !passing && !joining && (
                   <div className="pos-foot">
                     <div className="pos-total">
                       <span>{Number(order.paid || 0) > 0 ? 'Falta por cobrar' : 'Total'}</span>
@@ -2299,6 +2339,11 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                     >
                       Imprimir cuenta
                     </button>
+                    {!isTakeout && Number(order.paid || 0) === 0 && busyTables.length > 0 && (
+                      <button type="button" className="pos-link" onClick={() => { setJoining(true); setJoinTo('') }}>
+                        Juntar con otra mesa
+                      </button>
+                    )}
                     {!isTakeout && liveItems.some((item) => !item.paidAt) && (
                       <button type="button" className="pos-link" onClick={() => { setPassing(true); setPassIds([]); setPassTo('') }}>
                         Pasar productos a otra mesa
