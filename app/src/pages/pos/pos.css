@@ -2993,3 +2993,28 @@ a.pos-link {
     font-weight: 700;
   }
 }
+
+/* Propinas entregadas. */
+.pos-tip-input {
+  width: 110px;
+  min-height: 40px;
+  text-align: right;
+}
+
+.pos-report-table tfoot th,
+.pos-report-table tfoot td {
+  border-top: 2px solid var(--ink);
+  border-bottom: 0;
+  font-weight: 700;
+}
+
+.pos-report-table .is-short {
+  color: var(--red);
+  font-weight: 700;
+}
+
+.pos-report-table th small {
+  display: block;
+  font-weight: 500;
+  color: var(--muted);
+}

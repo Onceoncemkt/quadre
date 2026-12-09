@@ -109,13 +109,21 @@ export type ReadyTicket = {
   items: Array<{ id: string; name: string; quantity: number; notes: string | null; details: string[]; station: string | null; readyAt: string | null }>
 }
 
+export type TipLog = {
+  from: string
+  to: string
+  totals: { tips: string; due: string; delivered: string; difference: string }
+  byWaiter: Array<{ waiter: string; days: number; tips: string; due: string; delivered: string; difference: string }>
+  rows: Array<{ day: string; waiter: string; percent: number; tips: string; due: string; delivered: string; difference: string; by: string | null }>
+}
+
 // Reporte del día para la administración.
 export type DayReport = {
   date: string
   summary: { total: string; orders: number; averageTicket: string; tips: string; discounts: string; cancelledItems: number; cancelledAmount: string; cancelledOrders: number; open: number }
   lastWeek: { total: string; orders: number; change: number | null }
   byHour: Array<{ hour: number; total: string; orders: number; lastWeek: string }>
-  byWaiter: Array<{ name: string; sales: string; orders: number; averageTicket: string; tips: string; discounts: string; cancelled: number; cancelledAmount: string; deliveryMinutes: number | null; delivered: number; tipsNotCash: string; tipShare: string; tipKeeps: string }>
+  byWaiter: Array<{ name: string; sales: string; orders: number; averageTicket: string; tips: string; discounts: string; cancelled: number; cancelledAmount: string; deliveryMinutes: number | null; delivered: number; tipsNotCash: string; tipShare: string; tipKeeps: string; tipDelivered: string; tipDeliveredBy: string | null }>
   tipShare: { percent: number; pool: string }
   kitchen: {
     byStation: Array<{ name: string; items: number; averageMinutes: number | null; late: number; lateAfter: number }>
@@ -622,6 +630,9 @@ export const posApi = {
     request<CashMoves>(token, 'POST', `/locations/${locationId}/pos/cash-moves`, { amount, reason }),
   tipShare: (token: string, locationId: string) => request<{ days: number[]; today: number }>(token, 'GET', `/locations/${locationId}/pos/tip-share`),
   saveTipShare: (token: string, locationId: string, days: number[]) => request<{ days: number[] }>(token, 'PUT', `/locations/${locationId}/pos/tip-share`, { days }),
+  tipHandover: (token: string, locationId: string, date: string, waiter: string, amount: number) =>
+    request<{ waiter: string; delivered: string; by: string }>(token, 'PUT', `/locations/${locationId}/pos/tip-handover`, { date, waiter, amount }),
+  tipLog: (token: string, locationId: string, from: string, to: string) => request<TipLog>(token, 'GET', `/locations/${locationId}/pos/tip-log?from=${from}&to=${to}`),
   report: (token: string, locationId: string, date: string) => request<DayReport>(token, 'GET', `/locations/${locationId}/pos/report?date=${date}`),
   log: (token: string, locationId: string, date: string) => request<{ entries: LogEntry[] }>(token, 'GET', `/locations/${locationId}/pos/log?date=${date}`),
   updateAccount: (token: string, locationId: string, accountId: string, discountPct: number) =>

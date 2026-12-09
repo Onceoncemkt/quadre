@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { posApi } from '../../lib/posApi'
-import type { ClosingDraft, DayAlert, DayReport, LogEntry, Order, OrderStatus, PayMethod, SalesDay } from '../../lib/posApi'
+import type { ClosingDraft, DayAlert, DayReport, LogEntry, TipLog, Order, OrderStatus, PayMethod, SalesDay } from '../../lib/posApi'
 import { getPosStaff } from '../../lib/posStaff'
 import { useAuth } from '../../state/auth'
 import { ProductStats } from './ProductStats'
@@ -59,7 +59,7 @@ export function VentasPage() {
   const staff = getPosStaff()
   // Administrar (ventas, corte, configuración, mapa) es solo de la cuenta; quien entra con PIN no.
   const canManage = !staff && Boolean(location && managerRoles.includes(location.role))
-  const [view, setView] = useState<'day' | 'report' | 'alerts' | 'log' | 'products'>('day')
+  const [view, setView] = useState<'day' | 'report' | 'tips' | 'alerts' | 'log' | 'products'>('day')
   const [date, setDate] = useState(todayInMexico)
   const [day, setDay] = useState<SalesDay | null>(null)
   const [error, setError] = useState('')
@@ -223,6 +223,7 @@ export function VentasPage() {
             Alertas{alerts.length > 0 && <span className="pos-alert-count">{alerts.length}</span>}
           </button>
           <button type="button" className={`pos-tab${view === 'report' ? ' is-active' : ''}`} aria-pressed={view === 'report'} onClick={() => { setView('report'); setDraft(null) }}>Reporte</button>
+          <button type="button" className={`pos-tab${view === 'tips' ? ' is-active' : ''}`} aria-pressed={view === 'tips'} onClick={() => { setView('tips'); setDraft(null) }}>Propinas</button>
           <button type="button" className={`pos-tab${view === 'log' ? ' is-active' : ''}`} aria-pressed={view === 'log'} onClick={() => { setView('log'); setDraft(null) }}>Bitácora</button>
           <button type="button" className={`pos-tab${view === 'products' ? ' is-active' : ''}`} aria-pressed={view === 'products'} onClick={() => { setView('products'); setDraft(null) }}>Por producto</button>
           <label className="pos-field" hidden={view === 'products'}>
@@ -248,6 +249,8 @@ export function VentasPage() {
       {view === 'products' && token && <ProductStats token={token} locationId={location.id} />}
 
       {view === 'report' && token && <DayReportView token={token} locationId={currentLocationId} date={date} />}
+
+      {view === 'tips' && token && <TipsView token={token} locationId={currentLocationId} date={date} />}
 
       {view === 'log' && token && <DayLog token={token} locationId={currentLocationId} date={date} />}
 
@@ -590,6 +593,7 @@ const logLabels: Record<string, string> = {
   CUENTA_DE_LA_CASA: 'Cambió una cuenta de la casa',
   DESCUENTO_DE_CUENTA: 'Cambió el descuento de una cuenta común',
   REPARTO_PROPINAS: 'Cambió el reparto de propinas',
+  PROPINA_ENTREGADA: 'Anotó una propina entregada',
   PRODUCTOS_MOVIDOS: 'Pasó productos a otra mesa',
   MESAS_JUNTAS: 'Juntó dos mesas',
 }
@@ -768,33 +772,7 @@ function DayReportView({ token, locationId, date }: { token: string; locationId:
       <p className="pos-hint">
         Cada mesero se queda sus propinas y este día entrega el {tipShare.percent}% a barra y cocina. En total les toca {fmt(tipShare.pool)}. El porcentaje de cada día se cambia en Configuración, en Equipo.
       </p>
-      {byWaiter.some((row) => Number(row.tips) > 0) && (
-        <div className="pos-report-scroll">
-          <table className="pos-report-table">
-            <thead>
-              <tr>
-                <th>Mesero</th>
-                <th>Propinas</th>
-                <th>Entrega a barra y cocina</th>
-                <th>Se queda</th>
-                <th>De eso, no fue en efectivo</th>
-              </tr>
-            </thead>
-            <tbody>
-              {byWaiter.filter((row) => Number(row.tips) > 0).map((row) => (
-                <tr key={row.name}>
-                  <th>{row.name}</th>
-                  <td className="q-mono">{fmt(row.tips)}</td>
-                  <td className="q-mono">{fmt(row.tipShare)}</td>
-                  <td className="q-mono">{fmt(row.tipKeeps)}</td>
-                  <td className="q-mono">{fmt(row.tipsNotCash)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-      <p className="pos-hint">Las propinas que no fueron en efectivo (tarjeta o transferencia) las tiene la caja: hay que dárselas al mesero.</p>
+      <p className="pos-hint">El detalle por mesero y lo que cada quien entregó está en la pestaña Propinas.</p>
 
       <h3>Cocina y barra</h3>
       {!kitchen.byStation.length && <p className="pos-hint">Sin dato: aparece cuando cocina o barra marcan "listo" en su monitor.</p>}
@@ -819,6 +797,217 @@ function DayReportView({ token, locationId, date }: { token: string; locationId:
               </li>
             ))}
           </ol>
+        </>
+      )}
+    </section>
+  )
+}
+
+const shortDay = new Intl.DateTimeFormat('es-MX', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'America/Mexico_City' })
+const shiftDate = (date: string, days: number) => new Date(new Date(`${date}T12:00:00-06:00`).getTime() + days * 86400000).toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' })
+
+// Propinas: lo que cada mesero recibió, lo que le toca entregar a barra y cocina
+// y lo que de verdad entregó, anotado a mano. Abajo, el registro por fechas.
+function TipsView({ token, locationId, date }: { token: string; locationId: string; date: string }) {
+  const [report, setReport] = useState<DayReport | null>(null)
+  const [given, setGiven] = useState<Record<string, string>>({})
+  const [range, setRange] = useState<'week' | 'month'>('week')
+  const [log, setLog] = useState<TipLog | null>(null)
+  const [saving, setSaving] = useState('')
+  const [error, setError] = useState('')
+  const [version, setVersion] = useState(0)
+
+  useEffect(() => {
+    let cancelled = false
+    posApi
+      .report(token, locationId, date)
+      .then((data) => {
+        if (cancelled) return
+        setReport(data)
+        setGiven(Object.fromEntries(data.byWaiter.map((row) => [row.name, Number(row.tipDelivered) > 0 ? String(Number(row.tipDelivered)) : ''])))
+        setError('')
+      })
+      .catch((caught) => {
+        if (!cancelled) setError(caught instanceof Error ? caught.message : 'No se pudieron leer las propinas')
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [token, locationId, date])
+
+  useEffect(() => {
+    let cancelled = false
+    posApi
+      .tipLog(token, locationId, shiftDate(date, range === 'week' ? -6 : -29), date)
+      .then((data) => {
+        if (!cancelled) setLog(data)
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [token, locationId, date, range, version])
+
+  async function save(name: string) {
+    if (!report) return
+    const row = report.byWaiter.find((item) => item.name === name)
+    const amount = Math.max(0, Number(given[name] || 0))
+    if (!row || !Number.isFinite(amount) || Math.round(amount * 100) === Math.round(Number(row.tipDelivered) * 100)) return
+    setSaving(name)
+    setError('')
+    try {
+      const data = await posApi.tipHandover(token, locationId, date, name, amount)
+      setReport({ ...report, byWaiter: report.byWaiter.map((item) => (item.name === name ? { ...item, tipDelivered: data.delivered, tipDeliveredBy: data.by } : item)) })
+      setVersion((value) => value + 1)
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'No se pudo guardar')
+    } finally {
+      setSaving('')
+    }
+  }
+
+  if (error && !report) return <p className="pos-alert pos-alert-error" role="alert">{error}</p>
+  if (!report) return <p className="pos-hint">Leyendo las propinas…</p>
+  const delivered = report.byWaiter.reduce((sum, row) => sum + Number(row.tipDelivered), 0)
+  const missing = Number(report.tipShare.pool) - delivered
+  return (
+    <section className="pos-report" aria-label="Propinas">
+      <h3>Propinas del día</h3>
+      <p className="pos-hint">
+        Cada mesero se queda sus propinas y este día entrega el {report.tipShare.percent}% a barra y cocina. Anota en "Entregó" lo que cada quien dejó; se guarda al salir de la casilla.
+      </p>
+      {error && <p className="pos-alert pos-alert-error" role="alert">{error}</p>}
+      {!report.byWaiter.length && <p className="pos-hint">Nadie tuvo cuentas este día.</p>}
+      {report.byWaiter.length > 0 && (
+        <div className="pos-report-scroll">
+          <table className="pos-report-table">
+            <thead>
+              <tr>
+                <th>Mesero</th>
+                <th>Propinas</th>
+                <th>No fue en efectivo</th>
+                <th>Le toca entregar</th>
+                <th>Entregó</th>
+                <th>Diferencia</th>
+              </tr>
+            </thead>
+            <tbody>
+              {report.byWaiter.map((row) => {
+                const difference = Number(row.tipDelivered) - Number(row.tipShare)
+                return (
+                  <tr key={row.name}>
+                    <th>{row.name}{row.tipDeliveredBy ? <small> anotó {row.tipDeliveredBy}</small> : null}</th>
+                    <td className="q-mono">{fmt(row.tips)}</td>
+                    <td className="q-mono">{fmt(row.tipsNotCash)}</td>
+                    <td className="q-mono">{fmt(row.tipShare)}</td>
+                    <td>
+                      <input
+                        aria-label={`Lo que entregó ${row.name}`}
+                        className="pos-tip-input q-mono"
+                        type="number"
+                        min={0}
+                        step="0.5"
+                        inputMode="decimal"
+                        placeholder="0"
+                        disabled={saving === row.name}
+                        value={given[row.name] ?? ''}
+                        onChange={(event) => setGiven({ ...given, [row.name]: event.target.value })}
+                        onBlur={() => save(row.name)}
+                        onKeyDown={(event) => { if (event.key === 'Enter') (event.target as HTMLInputElement).blur() }}
+                      />
+                    </td>
+                    <td className={`q-mono${Math.round(difference * 100) < 0 ? ' is-short' : ''}`}>{Math.round(difference * 100) === 0 ? 'Completo' : `${difference > 0 ? '+' : '-'}${fmt(Math.abs(difference))}`}</td>
+                  </tr>
+                )
+              })}
+            </tbody>
+            <tfoot>
+              <tr>
+                <th>Total para barra y cocina</th>
+                <td className="q-mono">{fmt(report.summary.tips)}</td>
+                <td />
+                <td className="q-mono">{fmt(report.tipShare.pool)}</td>
+                <td className="q-mono">{fmt(delivered)}</td>
+                <td className={`q-mono${Math.round(missing * 100) > 0 ? ' is-short' : ''}`}>{Math.round(missing * 100) > 0 ? `Faltan ${fmt(missing)}` : 'Completo'}</td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      )}
+      <p className="pos-hint">Las propinas que no fueron en efectivo (tarjeta o transferencia) las tiene la caja: hay que dárselas al mesero.</p>
+
+      <h3>Registro de propinas</h3>
+      <div className="pos-inline-form">
+        <button type="button" className={`pos-tab${range === 'week' ? ' is-active' : ''}`} aria-pressed={range === 'week'} onClick={() => setRange('week')}>Últimos 7 días</button>
+        <button type="button" className={`pos-tab${range === 'month' ? ' is-active' : ''}`} aria-pressed={range === 'month'} onClick={() => setRange('month')}>Últimos 30 días</button>
+        <span className="pos-hint">Hasta el día elegido arriba.</span>
+      </div>
+      {log && !log.rows.length && <p className="pos-hint">Sin propinas en esas fechas.</p>}
+      {log && log.rows.length > 0 && (
+        <>
+          <div className="pos-report-scroll">
+            <table className="pos-report-table">
+              <thead>
+                <tr>
+                  <th>Mesero</th>
+                  <th>Días</th>
+                  <th>Propinas</th>
+                  <th>Le tocaba entregar</th>
+                  <th>Entregó</th>
+                  <th>Diferencia</th>
+                </tr>
+              </thead>
+              <tbody>
+                {log.byWaiter.map((row) => (
+                  <tr key={row.waiter}>
+                    <th>{row.waiter}</th>
+                    <td className="q-mono">{row.days}</td>
+                    <td className="q-mono">{fmt(row.tips)}</td>
+                    <td className="q-mono">{fmt(row.due)}</td>
+                    <td className="q-mono">{fmt(row.delivered)}</td>
+                    <td className={`q-mono${Number(row.difference) < 0 ? ' is-short' : ''}`}>{Number(row.difference) === 0 ? 'Completo' : `${Number(row.difference) > 0 ? '+' : '-'}${fmt(Math.abs(Number(row.difference)))}`}</td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr>
+                  <th>Total</th>
+                  <td />
+                  <td className="q-mono">{fmt(log.totals.tips)}</td>
+                  <td className="q-mono">{fmt(log.totals.due)}</td>
+                  <td className="q-mono">{fmt(log.totals.delivered)}</td>
+                  <td className={`q-mono${Number(log.totals.difference) < 0 ? ' is-short' : ''}`}>{Number(log.totals.difference) === 0 ? 'Completo' : `${Number(log.totals.difference) > 0 ? '+' : '-'}${fmt(Math.abs(Number(log.totals.difference)))}`}</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+          <h4>Día por día</h4>
+          <div className="pos-report-scroll">
+            <table className="pos-report-table">
+              <thead>
+                <tr>
+                  <th>Día</th>
+                  <th>Mesero</th>
+                  <th>Propinas</th>
+                  <th>Le tocaba</th>
+                  <th>Entregó</th>
+                  <th>Diferencia</th>
+                </tr>
+              </thead>
+              <tbody>
+                {log.rows.map((row) => (
+                  <tr key={`${row.day}-${row.waiter}`}>
+                    <th>{shortDay.format(new Date(`${row.day}T12:00:00-06:00`))}</th>
+                    <td style={{ textAlign: 'left' }}>{row.waiter}</td>
+                    <td className="q-mono">{fmt(row.tips)}</td>
+                    <td className="q-mono">{fmt(row.due)} <small>({row.percent}%)</small></td>
+                    <td className="q-mono">{fmt(row.delivered)}</td>
+                    <td className={`q-mono${Number(row.difference) < 0 ? ' is-short' : ''}`}>{Number(row.difference) === 0 ? 'Completo' : `${Number(row.difference) > 0 ? '+' : '-'}${fmt(Math.abs(Number(row.difference)))}`}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </>
       )}
     </section>
