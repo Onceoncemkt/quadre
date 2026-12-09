@@ -2649,14 +2649,15 @@ posRouter.post(
   handler(async (req, res) => {
     const { location, membership } = await requireLocationAccess(req.userId, req.params.locationId);
     const staff = await requireAuthorizer(req, location, membership);
-    const { countedCash, notes } = z
-      .object({ countedCash: z.coerce.number().min(0).max(10000000), notes: z.string().trim().max(500).optional() })
+    const { countedCash, notes, carryOpen } = z
+      .object({ countedCash: z.coerce.number().min(0).max(10000000), notes: z.string().trim().max(500).optional(), carryOpen: z.boolean().optional() })
       .parse(req.body);
     const turn = await requireOpenTurn(location.id);
     const closedAt = new Date();
     const summary = await turnSummary(turn, closedAt);
-    if (summary.openOrders > 0) {
-      throw new HttpError(409, `Hay ${summary.openOrders} ${summary.openOrders === 1 ? 'cuenta abierta' : 'cuentas abiertas'}. Cóbralas o cancélalas antes de cerrar el turno.`);
+    // Con mesas todavía comiendo se puede hacer el corte: esas cuentas pasan al siguiente turno y se cobran ahí.
+    if (summary.openOrders > 0 && !carryOpen) {
+      throw new HttpError(409, `Hay ${summary.openOrders} ${summary.openOrders === 1 ? 'cuenta abierta' : 'cuentas abiertas'}. Cóbralas o cancélalas, o cierra el turno pasándolas al siguiente.`);
     }
     const expected = toCents(summary.expectedCash);
     const counted = toCents(countedCash);

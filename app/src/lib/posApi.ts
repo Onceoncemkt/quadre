@@ -533,8 +533,8 @@ export const posApi = {
   turn: (token: string, locationId: string) => request<TurnState>(token, 'GET', `/locations/${locationId}/pos/turn`),
   openTurn: (token: string, locationId: string, openingCash: number) =>
     request<{ turn: TurnRecord }>(token, 'POST', `/locations/${locationId}/pos/turn/open`, { openingCash }),
-  closeTurn: (token: string, locationId: string, countedCash: number, notes: string) =>
-    request<{ turn: TurnRecord }>(token, 'POST', `/locations/${locationId}/pos/turn/close`, { countedCash, ...(notes ? { notes } : {}) }),
+  closeTurn: (token: string, locationId: string, countedCash: number, notes: string, carryOpen = false) =>
+    request<{ turn: TurnRecord }>(token, 'POST', `/locations/${locationId}/pos/turn/close`, { countedCash, ...(notes ? { notes } : {}), ...(carryOpen ? { carryOpen: true } : {}) }),
   config: (token: string, locationId: string) =>
     request<{ categories: MenuCategory[]; modifierGroups: ModifierGroup[]; print: PrintSettings; billPrinter: boolean }>(token, 'GET', `/locations/${locationId}/pos/config`),
   printing: (token: string, locationId: string) => request<Printing>(token, 'GET', `/locations/${locationId}/pos/printing`),
