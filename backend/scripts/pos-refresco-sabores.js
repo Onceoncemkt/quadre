@@ -16,7 +16,7 @@ const flavors = [
   ['Delaware', 0],
   ['Sidral', 0],
   ['Sprite', 0],
-  ['Topo Chico', 0],
+  ['Topo Chico', 7],
 ];
 
 const plain = (value) => String(value || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
