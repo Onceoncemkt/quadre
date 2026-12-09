@@ -382,7 +382,7 @@ async function turnSummary(turn, until = new Date()) {
   const during = { gte: turn.openedAt, lt: until };
   const [payments, paidOrders, cancelled, expenses, openOrders, withdrawals, deposits] = await Promise.all([
     prisma.posPayment.findMany({ where: { createdAt: during, order: { locationId: turn.locationId } }, select: { method: true, amount: true, tip: true } }),
-    prisma.posOrder.findMany({ where: { locationId: turn.locationId, status: 'PAGADA', closedAt: during }, select: { discount: true } }),
+    prisma.posOrder.findMany({ where: { locationId: turn.locationId, status: 'PAGADA', closedAt: during }, select: { discount: true, type: true, discountKind: true } }),
     prisma.posOrder.count({ where: { locationId: turn.locationId, status: 'CANCELADA', cancelledAt: during } }),
     prisma.expense.aggregate({ where: { locationId: turn.locationId, paidFromCash: true, createdAt: during }, _sum: { amount: true } }),
     // Las cuentas de empleado duran toda la semana: no impiden cerrar el turno.
@@ -409,6 +409,11 @@ async function turnSummary(turn, until = new Date()) {
     sales: fromCents(sales),
     tips: fromCents(tips),
     discounts: fromCents(paidOrders.reduce((sum, order) => sum + toCents(order.discount), 0)),
+    // El mismo total, separado: lo que autorizó alguien, las cortesías y lo que rebaja el sistema a empleados y cuentas comunes.
+    discountDetail: ['given', 'courtesy', 'tabs'].map((kind) => {
+      const own = paidOrders.filter((order) => toCents(order.discount) > 0 && (tabTypes.includes(order.type) ? 'tabs' : order.discountKind === 'CORTESIA' ? 'courtesy' : 'given') === kind);
+      return { kind, count: own.length, amount: fromCents(own.reduce((sum, order) => sum + toCents(order.discount), 0)) };
+    }),
     cash: fromCents(cash),
     cashExpenses: fromCents(cashExpenses),
     cashWithdrawn: fromCents(cashWithdrawn),
@@ -2687,6 +2692,7 @@ function summaryUrl(value) {
   return url.toString();
 }
 
+const discountLabels = { given: 'Descuentos autorizados', courtesy: 'Cortesías', tabs: 'Rebaja a empleados y cuentas comunes' };
 const peso = (value) => `$${Number(value || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 // Arma el resumen del turno: los números y un texto listo para WhatsApp.
@@ -2703,7 +2709,9 @@ function turnDigest(location, turn, summary) {
     `Ticket promedio: ${peso(average)}`,
     ...(summary.methods || []).map((entry) => `  ${turnMethodLabels[entry.method] || entry.method}: ${peso(entry.amount)}`),
     `Propinas: ${peso(summary.tips)}`,
-    `Descuentos y cortesías: ${peso(summary.discounts)}`,
+    ...((summary.discountDetail || []).some((entry) => entry.count > 0)
+      ? summary.discountDetail.filter((entry) => entry.count > 0).map((entry) => `${discountLabels[entry.kind]}: ${peso(entry.amount)} en ${entry.count} ${entry.count === 1 ? 'cuenta' : 'cuentas'}`)
+      : [`Descuentos y cortesías: ${peso(summary.discounts)}`]),
     `Cuentas canceladas: ${summary.cancelled}`,
     '',
     `Gastos de caja: ${peso(summary.cashExpenses)}`,

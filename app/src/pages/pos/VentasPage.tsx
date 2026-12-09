@@ -915,7 +915,7 @@ function TurnHistory({ token, locationId }: { token: string; locationId: string 
                         <p className="pos-hint">
                           Abrió {turn.openedByName || 'sin nombre'} con fondo de {fmt(turn.openingCash || 0)}.
                           {(turn.summary?.methods || []).map((entry) => ` ${methodNames[entry.method] || entry.method}: ${fmt(entry.amount)}.`).join('')}
-                          {` Propinas: ${fmt(turn.summary?.tips || 0)}. Descuentos y cortesías: ${fmt(turn.summary?.discounts || 0)}. Canceladas: ${turn.summary?.cancelled ?? 0}.`}
+                          {` Propinas: ${fmt(turn.summary?.tips || 0)}. Descuentos, cortesías y rebajas a empleados: ${fmt(turn.summary?.discounts || 0)}. Canceladas: ${turn.summary?.cancelled ?? 0}.`}
                           {` Gastos de caja: ${fmt(turn.summary?.cashExpenses || 0)}. Retiros: ${fmt(turn.summary?.cashWithdrawn || 0)}. Ingresos: ${fmt(turn.summary?.cashAdded || 0)}.`}
                           {turn.notes ? ` Nota: ${turn.notes}` : ''}
                         </p>

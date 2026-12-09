@@ -229,7 +229,10 @@ function turnTicket(printer, { place, turn, summary, methodLabels }) {
   summary.methods.forEach((line) => ticket.row(methodLabels[line.method] || line.method, money(line.amount)));
   ticket.bold(true).row('Total cobrado', money(summary.sales)).bold(false);
   ticket.row('Propinas', money(summary.tips));
-  if (Number(summary.discounts) > 0) ticket.row('Descuentos', money(summary.discounts));
+  const discountNames = { given: 'Descuentos autorizados', courtesy: 'Cortesias', tabs: 'Empleados y cuentas' };
+  const discountRows = (summary.discountDetail || []).filter((entry) => entry.count > 0);
+  if (discountRows.length) discountRows.forEach((entry) => ticket.row(`${discountNames[entry.kind]} (${entry.count})`, money(entry.amount)));
+  else if (Number(summary.discounts) > 0) ticket.row('Descuentos', money(summary.discounts));
   ticket.rule();
   ticket.row('Fondo de caja', money(turn.openingCash));
   ticket.row('Efectivo cobrado', money(summary.cash));

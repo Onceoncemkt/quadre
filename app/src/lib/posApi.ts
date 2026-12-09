@@ -266,6 +266,8 @@ export type TurnSummary = {
   sales: string
   tips: string
   discounts: string
+  // El total de descuentos, separado por tipo.
+  discountDetail?: Array<{ kind: 'given' | 'courtesy' | 'tabs'; count: number; amount: string }>
   cash: string
   cashExpenses: string
   cashWithdrawn?: string
