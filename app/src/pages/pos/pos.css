@@ -3018,3 +3018,14 @@ a.pos-link {
   font-weight: 500;
   color: var(--muted);
 }
+
+.pos-summary-preview {
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--sheet);
+  font: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

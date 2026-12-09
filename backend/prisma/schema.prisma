@@ -169,6 +169,8 @@ model Location {
   webOrderKey      String?   @unique
   // Parte de sus propinas que cada mesero entrega a barra y cocina, por día de la semana (domingo a sábado).
   posTipShare      Json?
+  // A dónde se manda el resumen al cerrar el turno (un flujo de n8n, por ejemplo).
+  posSummaryWebhook String?
   posWebOrders     PosWebOrder[]
   posReservations  PosReservation[]
   posTipHandovers  PosTipHandover[]

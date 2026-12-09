@@ -2591,8 +2591,140 @@ posRouter.post(
     } catch (error) {
       console.error('No se pudo imprimir el cierre de turno', error);
     }
+    // Resumen para la dueña: sale en segundo plano para no frenar el cierre.
+    if (location.posSummaryWebhook) {
+      sendDigest(location.posSummaryWebhook, turnDigest(location, closed, summary))
+        .then((result) => {
+          if (!result.ok) console.error('No se pudo mandar el resumen del turno', result);
+        })
+        .catch((error) => console.error('No se pudo mandar el resumen del turno', error));
+    }
     await audit(req, location, 'TURNO_CERRADO', `Debía haber $${fromCents(expected)} y se contaron $${fromCents(counted)}${counted === expected ? '' : counted > expected ? `, sobran $${fromCents(counted - expected)}` : `, faltan $${fromCents(expected - counted)}`}`, { amount: fromCents(counted) });
     res.json({ ok: true, turn: presentTurn(closed) });
+  }),
+);
+
+// ---------- Resumen al cerrar el turno ----------
+
+// Solo direcciones https públicas: el servidor no debe llamar a su propia red.
+function summaryUrl(value) {
+  let url;
+  try {
+    url = new URL(String(value || '').trim());
+  } catch {
+    throw new HttpError(400, 'Esa dirección no es válida. Copia la URL completa del flujo, empezando con https://');
+  }
+  const host = url.hostname.toLowerCase();
+  const local = host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal') || /^(127\.|10\.|192\.168\.|169\.254\.|0\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host) || host.includes(':');
+  if (url.protocol !== 'https:' || local || !host.includes('.')) throw new HttpError(400, 'La dirección debe empezar con https:// y ser pública');
+  return url.toString();
+}
+
+const peso = (value) => `$${Number(value || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+// Arma el resumen del turno: los números y un texto listo para WhatsApp.
+function turnDigest(location, turn, summary) {
+  const hour = (value) => new Date(value).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Mexico_City' });
+  const day = new Date(turn.closedAt || Date.now()).toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'America/Mexico_City' });
+  const difference = toCents(turn.difference);
+  const average = summary.orders ? toCents(summary.sales) / summary.orders / 100 : 0;
+  const lines = [
+    `*${location.name}*: cierre del ${day}`,
+    `Turno de ${hour(turn.openedAt)} a ${hour(turn.closedAt || Date.now())}; abrió ${turn.openedByName || 'sin nombre'} y cerró ${turn.closedByName || 'sin nombre'}`,
+    '',
+    `Venta: ${peso(summary.sales)} en ${summary.orders} ${summary.orders === 1 ? 'cuenta' : 'cuentas'}`,
+    `Ticket promedio: ${peso(average)}`,
+    ...(summary.methods || []).map((entry) => `  ${turnMethodLabels[entry.method] || entry.method}: ${peso(entry.amount)}`),
+    `Propinas: ${peso(summary.tips)}`,
+    `Descuentos y cortesías: ${peso(summary.discounts)}`,
+    `Cuentas canceladas: ${summary.cancelled}`,
+    '',
+    `Gastos de caja: ${peso(summary.cashExpenses)}`,
+    `Retiros de caja: ${peso(summary.cashWithdrawn)}`,
+    `Efectivo esperado: ${peso(turn.expectedCash)}`,
+    `Efectivo contado: ${peso(turn.countedCash)}`,
+    difference === 0 ? 'La caja cuadró.' : difference < 0 ? `FALTAN ${peso(Math.abs(difference) / 100)} en caja.` : `Sobran ${peso(difference / 100)} en caja.`,
+    ...(turn.notes ? ['', `Nota del cierre: ${turn.notes}`] : []),
+  ];
+  return {
+    place: location.name,
+    date: new Date(turn.closedAt || Date.now()).toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' }),
+    openedAt: turn.openedAt,
+    closedAt: turn.closedAt,
+    openedBy: turn.openedByName,
+    closedBy: turn.closedByName,
+    sales: summary.sales,
+    orders: summary.orders,
+    averageTicket: fromCents(Math.round(average * 100)),
+    tips: summary.tips,
+    discounts: summary.discounts,
+    cancelled: summary.cancelled,
+    methods: summary.methods,
+    cashExpenses: summary.cashExpenses,
+    cashWithdrawn: summary.cashWithdrawn,
+    expectedCash: money2(turn.expectedCash),
+    countedCash: money2(turn.countedCash),
+    difference: money2(turn.difference),
+    notes: turn.notes || null,
+    text: lines.join('\n'),
+  };
+}
+
+// Manda el resumen. Nunca detiene el cierre: si el flujo no contesta, solo se anota.
+async function sendDigest(url, digest) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(digest), signal: controller.signal, redirect: 'error' });
+    return { ok: response.ok, status: response.status };
+  } catch (error) {
+    return { ok: false, status: 0, error: error && error.name === 'AbortError' ? 'No contestó en 8 segundos' : 'No se pudo conectar' };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+posRouter.get(
+  '/locations/:locationId/pos/summary-webhook',
+  posAuth,
+  handler(async (req, res) => {
+    const { location } = await requireLocationAccess(req.userId, req.params.locationId, managerRoles);
+    if (await staffFrom(req, location.businessId)) throw new HttpError(403, 'Esto se ve desde la cuenta de administración, sin PIN');
+    res.json({ ok: true, url: location.posSummaryWebhook || '' });
+  }),
+);
+
+posRouter.put(
+  '/locations/:locationId/pos/summary-webhook',
+  posAuth,
+  handler(async (req, res) => {
+    const { location } = await requireLocationAccess(req.userId, req.params.locationId, managerRoles);
+    if (await staffFrom(req, location.businessId)) throw new HttpError(403, 'Esto se cambia desde la cuenta de administración, sin PIN');
+    const { url } = z.object({ url: z.string().trim().max(500) }).parse(req.body);
+    const clean = url ? summaryUrl(url) : null;
+    await prisma.location.update({ where: { id: location.id }, data: { posSummaryWebhook: clean } });
+    res.json({ ok: true, url: clean || '' });
+  }),
+);
+
+// Manda un resumen de ejemplo (o el del último turno cerrado) para probar el flujo.
+posRouter.post(
+  '/locations/:locationId/pos/summary-webhook/test',
+  posAuth,
+  handler(async (req, res) => {
+    const { location } = await requireLocationAccess(req.userId, req.params.locationId, managerRoles);
+    if (await staffFrom(req, location.businessId)) throw new HttpError(403, 'Esto se hace desde la cuenta de administración, sin PIN');
+    if (!location.posSummaryWebhook) throw new HttpError(400, 'Primero guarda la dirección del flujo');
+    const last = await prisma.posTurn.findFirst({ where: { locationId: location.id, closedAt: { not: null } }, orderBy: { closedAt: 'desc' } });
+    const sample = { orders: 26, cancelled: 1, methods: [{ method: 'EFECTIVO', amount: '4210.00' }, { method: 'TARJETA', amount: '4165.80' }], sales: '8375.80', tips: '712.00', discounts: '374.00', cashExpenses: '260.00', cashWithdrawn: '2000.00' };
+    const digest = last && last.summary
+      ? turnDigest(location, last, last.summary)
+      : turnDigest(location, { openedAt: new Date(Date.now() - 9 * 60 * 60 * 1000), closedAt: new Date(), openedByName: 'Ejemplo', closedByName: 'Ejemplo', expectedCash: '3450.00', countedCash: '3400.00', difference: '-50.00', notes: null }, sample);
+    digest.test = true;
+    digest.text = `PRUEBA\n${digest.text}`;
+    const result = await sendDigest(location.posSummaryWebhook, digest);
+    if (!result.ok) throw new HttpError(502, result.error || `El flujo contestó con error ${result.status}. Revisa que esté activo y que la dirección sea la de producción.`);
+    res.json({ ok: true, text: digest.text });
   }),
 );
 
