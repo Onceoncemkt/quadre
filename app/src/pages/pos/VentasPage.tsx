@@ -7,6 +7,8 @@ import { useAuth } from '../../state/auth'
 import { ProductStats } from './ProductStats'
 import { LiveCash } from './LiveCash'
 import { TurnPanel } from './TurnPanel'
+import { EnvelopesView } from './Envelopes'
+import { LoanList } from './Loans'
 import { PosNav } from './PosNav'
 import './pos.css'
 
@@ -60,7 +62,7 @@ export function VentasPage() {
   const staff = getPosStaff()
   // Administrar (ventas, corte, configuración, mapa) es solo de la cuenta; quien entra con PIN no.
   const canManage = !staff && Boolean(location && managerRoles.includes(location.role))
-  const [view, setView] = useState<'day' | 'cuts' | 'report' | 'tips' | 'alerts' | 'log' | 'products'>('day')
+  const [view, setView] = useState<'day' | 'cuts' | 'envelopes' | 'report' | 'tips' | 'alerts' | 'log' | 'products'>('day')
   // El corte de caja también se puede hacer desde aquí, sin ir a Sala.
   const [cutOpen, setCutOpen] = useState(false)
   const [cutNotice, setCutNotice] = useState('')
@@ -150,7 +152,7 @@ export function VentasPage() {
             Alertas{alerts.length > 0 && <span className="pos-alert-count">{alerts.length}</span>}
           </button>
           <button type="button" className={`pos-tab${view === 'cuts' ? ' is-active' : ''}`} aria-pressed={view === 'cuts'} onClick={() => setView('cuts')}>Cortes</button>
-          <button type="button" className="pos-btn pos-btn-primary" onClick={() => { setCutNotice(''); setCutOpen(true) }}>Corte de caja</button>
+          <button type="button" className={`pos-tab${view === 'envelopes' ? ' is-active' : ''}`} aria-pressed={view === 'envelopes'} onClick={() => setView('envelopes')}>Sobres</button>
           <button type="button" className={`pos-tab${view === 'report' ? ' is-active' : ''}`} aria-pressed={view === 'report'} onClick={() => { setView('report') }}>Reporte</button>
           <button type="button" className={`pos-tab${view === 'tips' ? ' is-active' : ''}`} aria-pressed={view === 'tips'} onClick={() => { setView('tips') }}>Propinas</button>
           <button type="button" className={`pos-tab${view === 'log' ? ' is-active' : ''}`} aria-pressed={view === 'log'} onClick={() => { setView('log') }}>Bitácora</button>
@@ -188,7 +190,9 @@ export function VentasPage() {
           }}
         />
       )}
+      {view === 'cuts' && token && <LoanList token={token} locationId={currentLocationId} refreshKey={cutKey} onChanged={() => setCutKey((value) => value + 1)} />}
       {view === 'cuts' && token && <TurnHistory key={cutKey} token={token} locationId={currentLocationId} />}
+      {view === 'envelopes' && token && <EnvelopesView token={token} locationId={currentLocationId} />}
 
       {view === 'tips' && token && <TipsView token={token} locationId={currentLocationId} date={date} />}
 
@@ -220,7 +224,7 @@ export function VentasPage() {
 
       {view === 'day' && day && summary && (
         <>
-          {token && date === todayInMexico() && <LiveCash token={token} locationId={currentLocationId} refreshKey={cutKey} />}
+          {token && date === todayInMexico() && <LiveCash token={token} locationId={currentLocationId} refreshKey={cutKey} onCut={() => { setCutNotice(''); setCutOpen(true); window.scrollTo({ top: 0, behavior: 'smooth' }) }} />}
           <section className="pos-sales-top" aria-label="Resumen del día">
             <div className="pos-sales-total">
               <span className="pos-hint">Vendido y cobrado</span>
@@ -437,6 +441,11 @@ const logLabels: Record<string, string> = {
   TURNO_ABIERTO: 'Abrió el turno',
   TURNO_CERRADO: 'Cerró el turno',
   CORTE_CORREGIDO: 'Corrigió un corte',
+  PRESTAMO_CAJA: 'Préstamo a la caja',
+  PRESTAMO_PAGADO: 'Pagó un préstamo de la caja',
+  SOBRE_NUEVO: 'Creó un sobre',
+  SOBRE_ABONO: 'Abonó a un sobre',
+  SOBRE_RETIRO: 'Retiró de un sobre',
   DESCUENTO: 'Dio un descuento',
   CORTESIA: 'Dio una cortesía',
   RETIRO: 'Retiró efectivo de la caja',
@@ -998,7 +1007,7 @@ function TurnHistory({ token, locationId }: { token: string; locationId: string 
   return (
     <section className="pos-report" aria-label="Cortes de caja">
       <h3>Cortes de caja</h3>
-      <p className="pos-hint">Un corte por cada turno cerrado. El corte se hace al terminar el turno con el botón "Corte de caja", aquí arriba o en Sala.</p>
+      <p className="pos-hint">Un corte por cada turno cerrado. El corte se hace al terminar el turno con el botón "Corte de caja", en Ventas del día o en Sala.</p>
       {error && <p className="pos-alert pos-alert-error" role="alert">{error}</p>}
       {turns && !turns.length && <p className="pos-hint">Todavía no hay turnos cerrados.</p>}
       {turns && turns.length > 0 && (

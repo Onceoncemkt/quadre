@@ -2649,15 +2649,30 @@ posRouter.post(
   handler(async (req, res) => {
     const { location, membership } = await requireLocationAccess(req.userId, req.params.locationId);
     const staff = await requireAuthorizer(req, location, membership);
-    const { countedCash, notes, carryOpen } = z
-      .object({ countedCash: z.coerce.number().min(0).max(10000000), notes: z.string().trim().max(500).optional(), carryOpen: z.boolean().optional() })
+    const closing = z
+      .object({ countedCash: z.coerce.number().min(0).max(10000000), notes: z.string().trim().max(500).optional(), carryOpen: z.boolean().optional(), lender: z.string().trim().min(2).max(80).optional(), envelopeId: z.string().trim().min(1).max(60).optional() })
       .parse(req.body);
+    let lender = closing.lender;
+    const { countedCash, notes, carryOpen, envelopeId } = closing;
     const turn = await requireOpenTurn(location.id);
     const closedAt = new Date();
-    const summary = await turnSummary(turn, closedAt);
+    let summary = await turnSummary(turn, closedAt);
     // Con mesas todavía comiendo se puede hacer el corte: esas cuentas pasan al siguiente turno y se cobran ahí.
     if (summary.openOrders > 0 && !carryOpen) {
       throw new HttpError(409, `Hay ${summary.openOrders} ${summary.openOrders === 1 ? 'cuenta abierta' : 'cuentas abiertas'}. Cóbralas o cancélalas, o cierra el turno pasándolas al siguiente.`);
+    }
+    // Si de la caja se pagó más de lo que había, alguien puso la diferencia: se anota
+    // como ingreso y como préstamo por pagar, y el corte se compara contra cero.
+    let loanMade = null;
+    if (toCents(summary.expectedCash) < 0 && (lender || envelopeId)) {
+      const short = -toCents(summary.expectedCash);
+      const by = await actorName(req, staff);
+      const lent = envelopeId ? await lendFromEnvelope(location, envelopeId, short) : null;
+      if (lent) lender = `Sobre ${lent.name}`;
+      const move = await prisma.posCashMove.create({ data: { locationId: location.id, kind: 'INGRESO', amount: fromCents(short), reason: `Préstamo de ${lender} para cubrir lo que se pagó de la caja`, byName: by, createdAt: new Date(closedAt.getTime() - 1) } });
+      const loan = await prisma.posCashLoan.create({ data: { locationId: location.id, lender, envelopeId: envelopeId || null, amount: fromCents(short), reason: 'Cubrió lo que se pagó de la caja de más en el turno', byName: by } });
+      loanMade = { move, loan, short, depositId: lent ? lent.depositId : null };
+      summary = await turnSummary(turn, closedAt);
     }
     const expected = toCents(summary.expectedCash);
     const counted = toCents(countedCash);
@@ -2673,7 +2688,15 @@ posRouter.post(
         summary,
       },
     });
-    if (claimed.count !== 1) throw new HttpError(409, 'El turno ya estaba cerrado');
+    if (claimed.count !== 1) {
+      if (loanMade) {
+        await prisma.posCashMove.delete({ where: { id: loanMade.move.id } }).catch(() => undefined);
+        await prisma.posCashLoan.delete({ where: { id: loanMade.loan.id } }).catch(() => undefined);
+        if (loanMade.depositId) await prisma.envelopeDeposit.delete({ where: { id: loanMade.depositId } }).catch(() => undefined);
+      }
+      throw new HttpError(409, 'El turno ya estaba cerrado');
+    }
+    if (loanMade) await audit(req, location, 'PRESTAMO_CAJA', `${lender} prestó a la caja para cubrir lo que se pagó de más en el turno`, { amount: fromCents(loanMade.short) });
     const closed = await prisma.posTurn.findUnique({ where: { id: turn.id } });
     try {
       if (location.posBillPrinterId) {
@@ -2889,14 +2912,200 @@ posRouter.post(
   posAuth,
   handler(async (req, res) => {
     const location = await requireCashAccess(req);
-    const { amount, reason, kind } = z.object({ amount: z.coerce.number().positive().max(1000000), reason: z.string().trim().min(2).max(200), kind: z.enum(['RETIRO', 'INGRESO']).default('RETIRO') }).parse(req.body);
+    const body = z
+      .object({ amount: z.coerce.number().positive().max(1000000), reason: z.string().trim().min(2).max(200), kind: z.enum(['RETIRO', 'INGRESO']).default('RETIRO'), lender: z.string().trim().min(2).max(80).optional(), envelopeId: z.string().trim().min(1).max(60).optional() })
+      .parse(req.body);
+    let lender = body.lender;
+    const { amount, reason, kind, envelopeId } = body;
+    if ((lender || envelopeId) && kind !== 'INGRESO') throw new HttpError(400, 'Solo un ingreso a caja puede ser un préstamo');
     const turn = await requireOpenTurn(location.id);
     const summary = await turnSummary(turn);
     if (kind === 'RETIRO' && toCents(amount) > toCents(summary.expectedCash)) throw new HttpError(400, `En caja debe haber $${summary.expectedCash}; no se puede retirar más que eso`);
     const staff = await staffFrom(req, location.businessId);
-    await prisma.posCashMove.create({ data: { locationId: location.id, kind, amount: fromCents(toCents(amount)), reason, byName: await actorName(req, staff) } });
-    await audit(req, location, kind === 'INGRESO' ? 'INGRESO_CAJA' : 'RETIRO', reason, { amount: fromCents(toCents(amount)) });
+    const by = await actorName(req, staff);
+    if (envelopeId) lender = `Sobre ${(await lendFromEnvelope(location, envelopeId, toCents(amount))).name}`;
+    await prisma.posCashMove.create({ data: { locationId: location.id, kind, amount: fromCents(toCents(amount)), reason: lender ? `Préstamo de ${lender}: ${reason}` : reason, byName: by } });
+    await audit(req, location, kind === 'INGRESO' ? 'INGRESO_CAJA' : 'RETIRO', lender ? `Préstamo de ${lender}: ${reason}` : reason, { amount: fromCents(toCents(amount)) });
+    // Un ingreso que es préstamo queda pendiente de pagar a quien lo puso.
+    if (lender) {
+      await prisma.posCashLoan.create({ data: { locationId: location.id, lender, envelopeId: envelopeId || null, amount: fromCents(toCents(amount)), reason, byName: by } });
+      await audit(req, location, 'PRESTAMO_CAJA', `${lender} prestó a la caja: ${reason}`, { amount: fromCents(toCents(amount)) });
+    }
     res.status(201).json({ ok: true, ...(await cashMovesOf(location)) });
+  }),
+);
+
+// ---------- Sobres de ahorro ----------
+
+const envelopeDay = () => new Date(`${mexicoToday()}T00:00:00.000Z`);
+// Lo guardado en un sobre: sus abonos menos sus retiros desde la última vez que se pagó.
+const envelopeSaved = (envelope) =>
+  (envelope.deposits || []).filter((deposit) => !envelope.lastPaidAt || deposit.date.getTime() > envelope.lastPaidAt.getTime()).reduce((sum, deposit) => sum + toCents(deposit.amount), 0);
+
+async function envelopeOf(location, envelopeId) {
+  const envelope = await prisma.envelope.findFirst({ where: { id: envelopeId, businessId: location.businessId, active: true }, include: { deposits: true } });
+  if (!envelope) throw new HttpError(404, 'Ese sobre no existe');
+  return envelope;
+}
+
+// Saca de un sobre lo que se le presta a la caja.
+async function lendFromEnvelope(location, envelopeId, cents) {
+  const envelope = await envelopeOf(location, envelopeId);
+  const saved = envelopeSaved(envelope);
+  if (cents > saved) throw new HttpError(400, `El sobre ${envelope.name} tiene $${fromCents(saved)}; no alcanza para prestar $${fromCents(cents)}`);
+  const out = await prisma.envelopeDeposit.create({ data: { envelopeId: envelope.id, date: envelopeDay(), amount: fromCents(-cents), note: `WITHDRAW:Préstamo a la caja de ${location.name}` } });
+  return { name: envelope.name, depositId: out.id };
+}
+
+// La administración, sin PIN: los sobres son el ahorro del negocio.
+async function requireEnvelopeAdmin(req) {
+  const { location } = await requireLocationAccess(req.userId, req.params.locationId, managerRoles);
+  if (await staffFrom(req, location.businessId)) throw new HttpError(403, 'Los sobres se manejan desde la cuenta de administración, sin PIN');
+  return location;
+}
+
+async function envelopesOf(location, withMoney) {
+  const envelopes = await prisma.envelope.findMany({ where: { businessId: location.businessId, active: true }, include: { deposits: true }, orderBy: { createdAt: 'asc' } });
+  const list = envelopes.map((envelope) => ({ id: envelope.id, name: envelope.name, saved: withMoney ? fromCents(envelopeSaved(envelope)) : null, target: withMoney ? money2(envelope.targetAmount) : null }));
+  return { envelopes: list, total: withMoney ? fromCents(envelopes.reduce((sum, envelope) => sum + envelopeSaved(envelope), 0)) : null };
+}
+
+// Quien hace el corte ve los nombres para elegir de cuál salió el dinero; los saldos, solo la administración.
+posRouter.get(
+  '/locations/:locationId/pos/envelopes',
+  posAuth,
+  handler(async (req, res) => {
+    const { location, membership } = await requireLocationAccess(req.userId, req.params.locationId);
+    const staff = await requireAuthorizer(req, location, membership);
+    const admin = !staff && managerRoles.includes(membership.role);
+    res.json({ ok: true, canManage: admin, ...(await envelopesOf(location, admin)) });
+  }),
+);
+
+posRouter.post(
+  '/locations/:locationId/pos/envelopes',
+  posAuth,
+  handler(async (req, res) => {
+    const location = await requireEnvelopeAdmin(req);
+    const { name, target } = z.object({ name: z.string().trim().min(2).max(60), target: z.coerce.number().min(0).max(100000000).default(0) }).parse(req.body);
+    const taken = await prisma.envelope.findFirst({ where: { businessId: location.businessId, active: true, name: { equals: name, mode: 'insensitive' } } });
+    if (taken) throw new HttpError(409, 'Ya hay un sobre con ese nombre');
+    await prisma.envelope.create({ data: { businessId: location.businessId, name, targetAmount: fromCents(toCents(target)), frequency: 'ONE_TIME', dueDate: envelopeDay() } });
+    await audit(req, location, 'SOBRE_NUEVO', `Sobre ${name}`);
+    res.status(201).json({ ok: true, canManage: true, ...(await envelopesOf(location, true)) });
+  }),
+);
+
+// Abono o retiro de un sobre, con su concepto.
+posRouter.post(
+  '/locations/:locationId/pos/envelopes/:envelopeId/moves',
+  posAuth,
+  handler(async (req, res) => {
+    const location = await requireEnvelopeAdmin(req);
+    const { kind, amount, note } = z.object({ kind: z.enum(['ABONO', 'RETIRO']), amount: z.coerce.number().positive().max(100000000), note: z.string().trim().min(2).max(200) }).parse(req.body);
+    const envelope = await envelopeOf(location, req.params.envelopeId);
+    const cents = toCents(amount);
+    if (kind === 'RETIRO' && cents > envelopeSaved(envelope)) throw new HttpError(400, `El sobre ${envelope.name} tiene $${fromCents(envelopeSaved(envelope))}; no se puede retirar más que eso`);
+    await prisma.envelopeDeposit.create({ data: { envelopeId: envelope.id, date: envelopeDay(), amount: fromCents(kind === 'RETIRO' ? -cents : cents), note: kind === 'RETIRO' ? `WITHDRAW:${note}` : note } });
+    await audit(req, location, kind === 'RETIRO' ? 'SOBRE_RETIRO' : 'SOBRE_ABONO', `Sobre ${envelope.name}: ${note}`, { amount: fromCents(cents) });
+    res.status(201).json({ ok: true, canManage: true, ...(await envelopesOf(location, true)) });
+  }),
+);
+
+posRouter.get(
+  '/locations/:locationId/pos/envelopes/:envelopeId/moves',
+  posAuth,
+  handler(async (req, res) => {
+    const location = await requireEnvelopeAdmin(req);
+    const envelope = await envelopeOf(location, req.params.envelopeId);
+    const rows = await prisma.envelopeDeposit.findMany({ where: { envelopeId: envelope.id }, orderBy: [{ date: 'desc' }, { createdAt: 'desc' }], take: 200 });
+    res.json({
+      ok: true,
+      name: envelope.name,
+      saved: fromCents(envelopeSaved(envelope)),
+      moves: rows.map((row) => {
+        const raw = (row.note || '').trim();
+        const note = raw.startsWith('WITHDRAW:') ? raw.slice(9).trim() : raw.startsWith('TRANSFER_') ? raw.split(':').slice(2).join(':').trim() || 'Traspaso entre sobres' : raw;
+        return { id: row.id, at: row.createdAt, day: row.date.toISOString().slice(0, 10), kind: toCents(row.amount) < 0 ? 'RETIRO' : 'ABONO', amount: fromCents(Math.abs(toCents(row.amount))), note: note || null };
+      }),
+    });
+  }),
+);
+
+// ---------- Préstamos a la caja ----------
+
+const presentLoan = (loan) => ({
+  id: loan.id,
+  lender: loan.lender,
+  envelopeId: loan.envelopeId || null,
+  amount: money2(loan.amount),
+  paid: money2(loan.paid),
+  owed: fromCents(toCents(loan.amount) - toCents(loan.paid)),
+  reason: loan.reason || null,
+  by: loan.byName,
+  at: loan.createdAt,
+  settledAt: loan.settledAt,
+  payments: Array.isArray(loan.payments) ? loan.payments : [],
+});
+
+// Lo que la caja debe todavía, y los últimos préstamos ya pagados.
+async function loansOf(location) {
+  const [pending, settled] = await Promise.all([
+    prisma.posCashLoan.findMany({ where: { locationId: location.id, settledAt: null }, orderBy: { createdAt: 'asc' } }),
+    prisma.posCashLoan.findMany({ where: { locationId: location.id, settledAt: { not: null } }, orderBy: { settledAt: 'desc' }, take: 20 }),
+  ]);
+  const owed = pending.reduce((sum, loan) => sum + toCents(loan.amount) - toCents(loan.paid), 0);
+  return { owed: fromCents(owed), pending: pending.map(presentLoan), settled: settled.map(presentLoan) };
+}
+
+posRouter.get(
+  '/locations/:locationId/pos/loans',
+  posAuth,
+  handler(async (req, res) => {
+    const location = await requireCashAccess(req);
+    res.json({ ok: true, ...(await loansOf(location)) });
+  }),
+);
+
+// Pagar un préstamo, completo o en partes. De la caja sale como retiro del turno;
+// por fuera (transferencia, por ejemplo) solo se anota.
+posRouter.post(
+  '/locations/:locationId/pos/loans/:loanId/pay',
+  posAuth,
+  handler(async (req, res) => {
+    const location = await requireCashAccess(req);
+    const { amount, fromCash } = z.object({ amount: z.coerce.number().positive().max(1000000), fromCash: z.boolean().default(true) }).parse(req.body);
+    const loan = await prisma.posCashLoan.findFirst({ where: { id: req.params.loanId, locationId: location.id } });
+    if (!loan) throw new HttpError(404, 'Ese préstamo no existe');
+    const left = toCents(loan.amount) - toCents(loan.paid);
+    const pay = toCents(amount);
+    if (loan.settledAt || left <= 0) throw new HttpError(409, 'Ese préstamo ya está pagado');
+    if (pay > left) throw new HttpError(400, `De ese préstamo se deben $${fromCents(left)}; no se puede pagar más que eso`);
+    const staff = await staffFrom(req, location.businessId);
+    const by = await actorName(req, staff);
+    if (fromCash) {
+      const turn = await requireOpenTurn(location.id);
+      const summary = await turnSummary(turn);
+      if (pay > toCents(summary.expectedCash)) throw new HttpError(400, `En caja debe haber $${summary.expectedCash}; no alcanza para pagar eso`);
+    }
+    // Solo paga si nadie más lo pagó mientras tanto.
+    const claimed = await prisma.posCashLoan.updateMany({
+      where: { id: loan.id, paid: loan.paid, settledAt: null },
+      data: {
+        paid: fromCents(toCents(loan.paid) + pay),
+        settledAt: pay === left ? new Date() : null,
+        payments: [...(Array.isArray(loan.payments) ? loan.payments : []), { at: new Date().toISOString(), amount: fromCents(pay), fromCash, by }],
+      },
+    });
+    if (claimed.count !== 1) throw new HttpError(409, 'Ese préstamo cambió mientras lo pagabas. Vuelve a intentar');
+    if (fromCash) await prisma.posCashMove.create({ data: { locationId: location.id, kind: 'RETIRO', amount: fromCents(pay), reason: `Pago de préstamo a ${loan.lender}`, byName: by } });
+    // Lo que sale de la caja para pagar un sobre regresa a ese sobre.
+    if (fromCash && loan.envelopeId) {
+      const envelope = await prisma.envelope.findFirst({ where: { id: loan.envelopeId, businessId: location.businessId, active: true } });
+      if (envelope) await prisma.envelopeDeposit.create({ data: { envelopeId: envelope.id, date: envelopeDay(), amount: fromCents(pay), note: `Pago del préstamo a la caja de ${location.name}` } });
+    }
+    await audit(req, location, 'PRESTAMO_PAGADO', `Pago a ${loan.lender} ${fromCash ? 'de la caja' : 'por fuera de la caja'}${pay === left ? ', queda saldado' : `, quedan $${fromCents(left - pay)}`}`, { amount: fromCents(pay) });
+    res.json({ ok: true, ...(await loansOf(location)) });
   }),
 );
 

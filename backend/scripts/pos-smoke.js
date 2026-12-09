@@ -1405,6 +1405,71 @@ async function main() {
       JSON.stringify(sum).slice(0, 300),
     );
 
+    console.log('\nSobres y préstamos a la caja');
+    const tokenForLoans = staffToken;
+    staffToken = '';
+    const envNew = await call('POST', `/locations/${location.id}/pos/envelopes`, { name: 'Ahorro prueba' });
+    const envTwice = await call('POST', `/locations/${location.id}/pos/envelopes`, { name: 'ahorro prueba' });
+    const envId = envNew.json.envelopes?.[0]?.id;
+    const envIn = await call('POST', `/locations/${location.id}/pos/envelopes/${envId}/moves`, { kind: 'ABONO', amount: 1000, note: 'Ahorro de la semana' });
+    const envTooMuch = await call('POST', `/locations/${location.id}/pos/envelopes/${envId}/moves`, { kind: 'RETIRO', amount: 5000, note: 'No alcanza' });
+    const envOut = await call('POST', `/locations/${location.id}/pos/envelopes/${envId}/moves`, { kind: 'RETIRO', amount: 100, note: 'Pago del gas' });
+    const envMoves = await call('GET', `/locations/${location.id}/pos/envelopes/${envId}/moves`);
+    staffToken = waiterToken;
+    const envWaiter = await call('GET', `/locations/${location.id}/pos/envelopes`);
+    staffToken = bossToken;
+    const envBoss = await call('GET', `/locations/${location.id}/pos/envelopes`);
+    const envBossNew = await call('POST', `/locations/${location.id}/pos/envelopes`, { name: 'No debe crearse' });
+    staffToken = '';
+    check(
+      'sobres: la administración crea un sobre con su concepto, abona y retira con motivo sin pasarse del saldo, y ve los movimientos; quien hace el corte solo ve los nombres',
+      envNew.status === 201 && envTwice.status === 409 && envIn.json.envelopes?.[0]?.saved === '1000.00' && envTooMuch.status === 400 && envOut.json.envelopes?.[0]?.saved === '900.00' && envOut.json.total === '900.00' &&
+        (envMoves.json.moves || []).length === 2 && envMoves.json.moves.some((move) => move.kind === 'RETIRO' && move.note === 'Pago del gas' && move.amount === '100.00') &&
+        envWaiter.status === 403 && envBoss.status === 200 && envBoss.json.canManage === false && envBoss.json.envelopes?.[0]?.saved === null && envBossNew.status === 403,
+      JSON.stringify({ created: envNew.status, why: why(envNew), twice: envTwice.status, saved: envOut.json.envelopes?.[0]?.saved, moves: (envMoves.json.moves || []).length, waiter: envWaiter.status, boss: envBoss.status, bossNew: envBossNew.status }),
+    );
+
+    const loanBefore = (await call('GET', `/locations/${location.id}/pos/turn`)).json.summary;
+    const loanNoSource = await call('POST', `/locations/${location.id}/pos/cash-moves`, { kind: 'RETIRO', amount: 10, reason: 'No es préstamo', lender: 'Alguien' });
+    const loanIn = await call('POST', `/locations/${location.id}/pos/cash-moves`, { kind: 'INGRESO', amount: 300, reason: 'Para pagar al proveedor', envelopeId: envId });
+    const loanList = await call('GET', `/locations/${location.id}/pos/loans`);
+    const loanId = loanList.json.pending?.[0]?.id;
+    const envAfterLoan = (await call('GET', `/locations/${location.id}/pos/envelopes`)).json.envelopes?.[0]?.saved;
+    const loanPart = await call('POST', `/locations/${location.id}/pos/loans/${loanId}/pay`, { amount: 100, fromCash: true });
+    const loanOver = await call('POST', `/locations/${location.id}/pos/loans/${loanId}/pay`, { amount: 500, fromCash: true });
+    const envAfterPay = (await call('GET', `/locations/${location.id}/pos/envelopes`)).json.envelopes?.[0]?.saved;
+    const loanMid = (await call('GET', `/locations/${location.id}/pos/turn`)).json.summary;
+    const loanRest = await call('POST', `/locations/${location.id}/pos/loans/${loanId}/pay`, { amount: 200, fromCash: false });
+    const loanAgain = await call('POST', `/locations/${location.id}/pos/loans/${loanId}/pay`, { amount: 1, fromCash: false });
+    staffToken = waiterToken;
+    const loanWaiter = await call('GET', `/locations/${location.id}/pos/loans`);
+    staffToken = '';
+    check(
+      'préstamo a la caja: un ingreso que sale de un sobre baja el sobre y queda como deuda; se paga en partes, de la caja (regresa al sobre y cuenta como retiro) o por fuera, y no se paga de más',
+      loanNoSource.status === 400 && loanIn.status === 201 && loanList.json.owed === '300.00' && loanList.json.pending?.[0]?.lender === 'Sobre Ahorro prueba' && envAfterLoan === '600.00' &&
+        loanPart.status === 200 && loanPart.json.owed === '200.00' && loanOver.status === 400 && envAfterPay === '700.00' &&
+        Math.round((Number(loanMid?.expectedCash) - Number(loanBefore?.expectedCash)) * 100) === 20000 && Math.round((Number(loanMid?.cashWithdrawn) - Number(loanBefore?.cashWithdrawn)) * 100) === 10000 &&
+        loanRest.status === 200 && loanRest.json.owed === '0.00' && loanRest.json.pending?.length === 0 && loanRest.json.settled?.[0]?.payments?.length === 2 && loanAgain.status === 409 && loanWaiter.status === 403,
+      JSON.stringify({ noSource: loanNoSource.status, in: loanIn.status, why: why(loanIn), owed: loanList.json.owed, env: [envAfterLoan, envAfterPay], part: loanPart.status, over: loanOver.status, rest: loanRest.status, again: loanAgain.status, waiter: loanWaiter.status }),
+    );
+
+    // Se paga de la caja más de lo que hay: el corte lo anota como préstamo y queda en cero.
+    const shortBy = Number(loanMid?.expectedCash) + 50;
+    const shortExpense = await call('POST', `/locations/${location.id}/pos/cash-expenses`, { concept: 'Pago grande al proveedor', amount: shortBy });
+    const shortTurn = (await call('GET', `/locations/${location.id}/pos/turn`)).json.summary;
+    const shortClose = await call('POST', `/locations/${location.id}/pos/turn/close`, { countedCash: 0, carryOpen: true, lender: 'La dueña' });
+    const shortJobs = await agent('/pos/agent/poll', {}, agentKey);
+    await Promise.all((shortJobs.json.jobs || []).map((job) => agent(`/pos/agent/jobs/${job.id}`, { ok: true }, agentKey)));
+    const shortLoans = await call('GET', `/locations/${location.id}/pos/loans`);
+    const shortReopen = await call('POST', `/locations/${location.id}/pos/turn/open`, { openingCash: 100 });
+    staffToken = tokenForLoans;
+    check(
+      'corte en negativo: lo que se pagó de más de la caja queda como préstamo de quien lo puso, el corte se compara contra cero y la deuda sigue viva en el turno siguiente',
+      shortExpense.status < 300 && shortTurn?.expectedCash === '-50.00' && shortClose.status === 200 && shortClose.json.turn?.expectedCash === '0.00' && shortClose.json.turn?.difference === '0.00' &&
+        shortLoans.json.owed === '50.00' && shortLoans.json.pending?.[0]?.lender === 'La dueña' && shortReopen.status === 201,
+      JSON.stringify({ expense: shortExpense.status, why: why(shortExpense), expected: shortTurn?.expectedCash, close: shortClose.status, whyClose: why(shortClose), turn: shortClose.json.turn?.expectedCash, owed: shortLoans.json.owed, reopen: shortReopen.status }),
+    );
+
     console.log('\nÁreas');
     const areaId = area.json.area?.id;
     const renamed = await call('PATCH', `/pos/areas/${areaId}`, { name: 'Salón principal' });

@@ -247,6 +247,14 @@ export type CustomerHistory = {
   orders: Array<{ id: string; folio: number; at: string; type: string; status: string; total: string; detail: string }>
 }
 export type CashMoves = { turnOpen: boolean; total: string; added?: string; moves: Array<{ id: string; kind?: 'RETIRO' | 'INGRESO'; amount: string; reason: string; by: string; at: string }> }
+// Préstamo a la caja: quién puso el dinero y cuánto falta por pagarle.
+export type CashLoan = { id: string; lender: string; envelopeId: string | null; amount: string; paid: string; owed: string; reason: string | null; by: string; at: string; settledAt: string | null; payments: Array<{ at: string; amount: string; fromCash: boolean; by: string }> }
+export type CashLoans = { owed: string; pending: CashLoan[]; settled: CashLoan[] }
+// Sobres de ahorro. Los saldos solo los ve la administración.
+export type EnvelopeList = { canManage: boolean; total: string | null; envelopes: Array<{ id: string; name: string; saved: string | null; target: string | null }> }
+export type EnvelopeMoves = { name: string; saved: string; moves: Array<{ id: string; at: string; day: string; kind: 'ABONO' | 'RETIRO'; amount: string; note: string | null }> }
+// De dónde salió un préstamo: de un sobre o de una persona.
+export type LoanSource = { lender?: string; envelopeId?: string }
 export type LogEntry = { id: string; at: string; by: string; action: string; detail: string; amount: string | null }
 export type PosAccountInfo = { id: string; name: string; discountPct?: number }
 export type TurnInfo = { id: string; openedAt: string; openedByName: string; openingCash?: string }
@@ -533,8 +541,8 @@ export const posApi = {
   turn: (token: string, locationId: string) => request<TurnState>(token, 'GET', `/locations/${locationId}/pos/turn`),
   openTurn: (token: string, locationId: string, openingCash: number) =>
     request<{ turn: TurnRecord }>(token, 'POST', `/locations/${locationId}/pos/turn/open`, { openingCash }),
-  closeTurn: (token: string, locationId: string, countedCash: number, notes: string, carryOpen = false) =>
-    request<{ turn: TurnRecord }>(token, 'POST', `/locations/${locationId}/pos/turn/close`, { countedCash, ...(notes ? { notes } : {}), ...(carryOpen ? { carryOpen: true } : {}) }),
+  closeTurn: (token: string, locationId: string, countedCash: number, notes: string, carryOpen = false, loan: LoanSource = {}) =>
+    request<{ turn: TurnRecord }>(token, 'POST', `/locations/${locationId}/pos/turn/close`, { countedCash, ...(notes ? { notes } : {}), ...(carryOpen ? { carryOpen: true } : {}), ...loan }),
   config: (token: string, locationId: string) =>
     request<{ categories: MenuCategory[]; modifierGroups: ModifierGroup[]; print: PrintSettings; billPrinter: boolean }>(token, 'GET', `/locations/${locationId}/pos/config`),
   printing: (token: string, locationId: string) => request<Printing>(token, 'GET', `/locations/${locationId}/pos/printing`),
@@ -650,8 +658,16 @@ export const posApi = {
       ...(extra.courtesy ? { courtesy: true } : {}),
     }),
   cashMoves: (token: string, locationId: string) => request<CashMoves>(token, 'GET', `/locations/${locationId}/pos/cash-moves`),
-  addCashMove: (token: string, locationId: string, amount: number, reason: string, kind: 'RETIRO' | 'INGRESO' = 'RETIRO') =>
-    request<CashMoves>(token, 'POST', `/locations/${locationId}/pos/cash-moves`, { amount, reason, kind }),
+  addCashMove: (token: string, locationId: string, amount: number, reason: string, kind: 'RETIRO' | 'INGRESO' = 'RETIRO', loan: LoanSource = {}) =>
+    request<CashMoves>(token, 'POST', `/locations/${locationId}/pos/cash-moves`, { amount, reason, kind, ...loan }),
+  loans: (token: string, locationId: string) => request<CashLoans>(token, 'GET', `/locations/${locationId}/pos/loans`),
+  payLoan: (token: string, locationId: string, loanId: string, amount: number, fromCash: boolean) =>
+    request<CashLoans>(token, 'POST', `/locations/${locationId}/pos/loans/${loanId}/pay`, { amount, fromCash }),
+  envelopes: (token: string, locationId: string) => request<EnvelopeList>(token, 'GET', `/locations/${locationId}/pos/envelopes`),
+  addEnvelope: (token: string, locationId: string, name: string, target: number) => request<EnvelopeList>(token, 'POST', `/locations/${locationId}/pos/envelopes`, { name, target }),
+  moveEnvelope: (token: string, locationId: string, envelopeId: string, kind: 'ABONO' | 'RETIRO', amount: number, note: string) =>
+    request<EnvelopeList>(token, 'POST', `/locations/${locationId}/pos/envelopes/${envelopeId}/moves`, { kind, amount, note }),
+  envelopeMoves: (token: string, locationId: string, envelopeId: string) => request<EnvelopeMoves>(token, 'GET', `/locations/${locationId}/pos/envelopes/${envelopeId}/moves`),
   summaryWebhook: (token: string, locationId: string) => request<{ url: string }>(token, 'GET', `/locations/${locationId}/pos/summary-webhook`),
   saveSummaryWebhook: (token: string, locationId: string, url: string) => request<{ url: string }>(token, 'PUT', `/locations/${locationId}/pos/summary-webhook`, { url }),
   testSummaryWebhook: (token: string, locationId: string) => request<{ text: string }>(token, 'POST', `/locations/${locationId}/pos/summary-webhook/test`),

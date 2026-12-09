@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { posApi } from '../../lib/posApi'
-import type { TurnState } from '../../lib/posApi'
+import type { LoanSource, TurnState } from '../../lib/posApi'
+import { LoanList, LoanSourcePicker } from './Loans'
+import { cleanLoanSource, loanSourceReady } from '../../lib/loanSource'
 
 const money = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' })
 const when = new Intl.DateTimeFormat('es-MX', { weekday: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'America/Mexico_City' })
@@ -11,6 +13,8 @@ export function TurnPanel({ token, locationId, onClose, onChanged }: { token: st
   const [state, setState] = useState<TurnState | null>(null)
   const [amount, setAmount] = useState('')
   const [notes, setNotes] = useState('')
+  const [source, setSource] = useState<LoanSource>({})
+  const [loanKey, setLoanKey] = useState(0)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -43,6 +47,8 @@ export function TurnPanel({ token, locationId, onClose, onChanged }: { token: st
 
   const typed = amount.trim() !== '' && Number(amount) >= 0
   const summary = state?.summary
+  // Lo que se pagó de la caja de más: alguien lo puso y queda como préstamo.
+  const short = summary ? Math.max(0, -Number(summary.expectedCash)) : 0
   const difference = summary && typed ? Number(amount) - Number(summary.expectedCash) : null
 
   return (
@@ -53,6 +59,7 @@ export function TurnPanel({ token, locationId, onClose, onChanged }: { token: st
       </div>
       {error && <p className="pos-alert pos-alert-error" role="alert">{error}</p>}
       {!state && !error && <p className="pos-hint">Leyendo el turno...</p>}
+      {state && <LoanList token={token} locationId={locationId} refreshKey={loanKey} onChanged={() => { setLoanKey((value) => value + 1); posApi.turn(token, locationId).then(setState).catch(() => undefined) }} />}
 
       {state && !state.turn && (
         <form
@@ -116,13 +123,21 @@ export function TurnPanel({ token, locationId, onClose, onChanged }: { token: st
               Hay {summary.openOrders === 1 ? '1 cuenta abierta' : `${summary.openOrders} cuentas abiertas`}. Puedes hacer el corte así: {summary.openOrders === 1 ? 'esa cuenta pasa' : 'esas cuentas pasan'} al siguiente turno y se {summary.openOrders === 1 ? 'cobra' : 'cobran'} ahí. No {summary.openOrders === 1 ? 'entra' : 'entran'} en este corte.
             </p>
           )}
+          {short > 0 && (
+            <div className="pos-alert" role="status">
+              <p>
+                De la caja se pagaron {money.format(short)} más de lo que había. Alguien puso ese dinero: anota de dónde salió y queda como préstamo a la caja, para pagarlo en los días siguientes. Con eso el efectivo esperado de este corte queda en $0.00.
+              </p>
+              <LoanSourcePicker token={token} locationId={locationId} value={source} onChange={setSource} />
+            </div>
+          )}
           <form
               className="pos-form-stack"
               onSubmit={(event) => {
                 event.preventDefault()
-                if (!typed) return
+                if (!typed || (short > 0 && !loanSourceReady(source))) return
                 act(async () => {
-                  const data = await posApi.closeTurn(token, locationId, Number(amount), notes.trim(), summary.openOrders > 0)
+                  const data = await posApi.closeTurn(token, locationId, Number(amount), notes.trim(), summary.openOrders > 0, short > 0 ? cleanLoanSource(source) : {})
                   const gap = Number(data.turn.difference)
                   return gap === 0 ? 'Turno cerrado. La caja cuadra.' : `Turno cerrado con ${gap > 0 ? 'sobrante' : 'faltante'} de ${money.format(Math.abs(gap))}.`
                 })
@@ -138,7 +153,7 @@ export function TurnPanel({ token, locationId, onClose, onChanged }: { token: st
                 </p>
               )}
               <input aria-label="Notas del cierre" placeholder="Notas (opcional)" maxLength={500} value={notes} onChange={(event) => setNotes(event.target.value)} />
-              <button type="submit" className="pos-btn pos-btn-primary" disabled={busy || !typed}>{summary.openOrders > 0 ? `Guardar corte y pasar ${summary.openOrders === 1 ? '1 cuenta' : `${summary.openOrders} cuentas`} al siguiente turno` : 'Guardar corte y cerrar turno'}</button>
+              <button type="submit" className="pos-btn pos-btn-primary" disabled={busy || !typed || (short > 0 && !loanSourceReady(source))}>{summary.openOrders > 0 ? `Guardar corte y pasar ${summary.openOrders === 1 ? '1 cuenta' : `${summary.openOrders} cuentas`} al siguiente turno` : 'Guardar corte y cerrar turno'}</button>
           </form>
         </>
       )}
