@@ -589,6 +589,7 @@ const logLabels: Record<string, string> = {
   CUENTA_ELIMINADA: 'Eliminó una cuenta sin consumo',
   CUENTA_DE_LA_CASA: 'Cambió una cuenta de la casa',
   DESCUENTO_DE_CUENTA: 'Cambió el descuento de una cuenta común',
+  REPARTO_PROPINAS: 'Cambió el reparto de propinas',
   PRODUCTOS_MOVIDOS: 'Pasó productos a otra mesa',
   MESAS_JUNTAS: 'Juntó dos mesas',
 }
@@ -671,7 +672,7 @@ function DayReportView({ token, locationId, date }: { token: string; locationId:
 
   if (error) return <p className="pos-alert pos-alert-error" role="alert">{error}</p>
   if (!report) return <p className="pos-hint">Armando el reporte…</p>
-  const { summary, lastWeek, byHour, byWaiter, kitchen } = report
+  const { summary, lastWeek, byHour, byWaiter, kitchen, tipShare } = report
   const peak = Math.max(1, ...byHour.map((slot) => Math.max(Number(slot.total), Number(slot.lastWeek))))
   const best = byHour.reduce<DayReport['byHour'][number] | null>((top, slot) => (!top || Number(slot.total) > Number(top.total) ? slot : top), null)
   return (
@@ -762,6 +763,38 @@ function DayReportView({ token, locationId, date }: { token: string; locationId:
         </div>
       )}
       <p className="pos-hint">"Tarda en llevar" es el tiempo entre que cocina marca listo y el mesero marca "Ya lo llevé" en Entregas. Las cuentas de empleados y comunes no entran aquí.</p>
+
+      <h3>Reparto de propinas</h3>
+      <p className="pos-hint">
+        Cada mesero se queda sus propinas y este día entrega el {tipShare.percent}% a barra y cocina. En total les toca {fmt(tipShare.pool)}. El porcentaje de cada día se cambia en Configuración, en Equipo.
+      </p>
+      {byWaiter.some((row) => Number(row.tips) > 0) && (
+        <div className="pos-report-scroll">
+          <table className="pos-report-table">
+            <thead>
+              <tr>
+                <th>Mesero</th>
+                <th>Propinas</th>
+                <th>Entrega a barra y cocina</th>
+                <th>Se queda</th>
+                <th>De eso, no fue en efectivo</th>
+              </tr>
+            </thead>
+            <tbody>
+              {byWaiter.filter((row) => Number(row.tips) > 0).map((row) => (
+                <tr key={row.name}>
+                  <th>{row.name}</th>
+                  <td className="q-mono">{fmt(row.tips)}</td>
+                  <td className="q-mono">{fmt(row.tipShare)}</td>
+                  <td className="q-mono">{fmt(row.tipKeeps)}</td>
+                  <td className="q-mono">{fmt(row.tipsNotCash)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <p className="pos-hint">Las propinas que no fueron en efectivo (tarjeta o transferencia) las tiene la caja: hay que dárselas al mesero.</p>
 
       <h3>Cocina y barra</h3>
       {!kitchen.byStation.length && <p className="pos-hint">Sin dato: aparece cuando cocina o barra marcan "listo" en su monitor.</p>}

@@ -2453,6 +2453,53 @@ posRouter.patch(
   }),
 );
 
+// Historial de un cliente: cuánto ha pedido, cuándo fue la última vez y qué pide más.
+posRouter.get(
+  '/pos/customers/:customerId/history',
+  posAuth,
+  handler(async (req, res) => {
+    const customer = await prisma.posCustomer.findUnique({ where: { id: req.params.customerId } });
+    if (!customer) throw new HttpError(404, 'Cliente no encontrado');
+    await requireCustomerAdmin(req, customer.businessId);
+    const orders = await prisma.posOrder.findMany({
+      where: { customerId: customer.id },
+      orderBy: { openedAt: 'desc' },
+      include: { items: { include: { modifiers: true } } },
+    });
+    const paid = orders.filter((order) => order.status === 'PAGADA');
+    const spent = paid.reduce((sum, order) => sum + toCents(order.total), 0);
+    const counts = new Map();
+    paid.forEach((order) => {
+      order.items.filter((item) => item.status !== 'CANCELADO').forEach((item) => counts.set(item.name, (counts.get(item.name) || 0) + item.quantity));
+    });
+    const typeNames = { ENTREGA: 'A domicilio', PARA_LLEVAR: 'Para llevar', MESA: 'En mesa', MOSTRADOR: 'Mostrador' };
+    res.json({
+      ok: true,
+      stats: {
+        orders: paid.length,
+        spent: fromCents(spent),
+        averageTicket: fromCents(paid.length ? Math.round(spent / paid.length) : 0),
+        lastAt: paid.length ? paid[0].openedAt : null,
+        firstAt: paid.length ? paid[paid.length - 1].openedAt : null,
+        cancelled: orders.filter((order) => order.status === 'CANCELADA').length,
+      },
+      favorites: [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([name, quantity]) => ({ name, quantity })),
+      orders: orders.slice(0, 30).map((order) => {
+        const live = order.items.filter((item) => item.status !== 'CANCELADO');
+        return {
+          id: order.id,
+          folio: order.folio,
+          at: order.openedAt,
+          type: typeNames[order.type] || order.type,
+          status: order.status,
+          total: fromCents(order.status === 'PAGADA' ? toCents(order.total) : orderSubtotalCents(order.items)),
+          detail: live.map((item) => `${item.quantity} ${item.name}`).join(', '),
+        };
+      }),
+    });
+  }),
+);
+
 // Borrar un cliente no borra sus pedidos: solo dejan de estar ligados a él.
 posRouter.delete(
   '/pos/customers/:customerId',
@@ -2915,8 +2962,10 @@ const webLimiter = rateLimit({ windowMs: 10 * 60 * 1000, limit: 12, standardHead
 const webText = (max) => z.string().trim().max(max).optional();
 const webOrderSchema = z.object({
   code: z.string().trim().regex(/^[A-Z0-9]{4,8}$/),
-  mode: z.enum(['RECOGER', 'DOMICILIO']),
-  name: z.string().trim().min(1).max(60),
+  // MESA: lo pide el cliente desde el código QR de su mesa.
+  mode: z.enum(['RECOGER', 'DOMICILIO', 'MESA']),
+  name: z.string().trim().max(60).optional(),
+  tableId: id.optional(),
   address: webText(300),
   reference: webText(300),
   location: z.object({ lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180) }).nullable().optional(),
@@ -2979,7 +3028,25 @@ posRouter.post(
       }
     }
     const data = webOrderSchema.parse(body);
-    const { code, mode, name, ...payload } = data;
+    const { code, mode, ...payload } = data;
+    let name = data.name || '';
+    delete payload.name;
+    if (mode === 'MESA') {
+      const table = data.tableId ? await prisma.posTable.findFirst({ where: { id: data.tableId, active: true, area: { locationId: location.id, active: true } } }) : null;
+      if (!table) throw new HttpError(404, 'No encontramos esa mesa. Pídele ayuda a tu mesero.');
+      // Solo con el restaurante abierto, y un pedido a la vez por mesa: así nadie llena de pedidos una mesa ajena.
+      if (!(await openTurnOf(location.id))) throw new HttpError(409, 'En este momento no estamos recibiendo pedidos desde la mesa. Llama a tu mesero.');
+      const waiting = await prisma.posWebOrder.findFirst({ where: { locationId: location.id, status: 'PENDIENTE', mode: 'MESA', payload: { path: ['tableId'], equals: table.id } }, select: { id: true } });
+      if (waiting) throw new HttpError(409, 'Ya hay un pedido de esta mesa esperando a tu mesero. En cuanto lo acepte puedes mandar otro.');
+      payload.tableName = table.name;
+      payload.guest = name || null;
+      name = table.name;
+      // En mesa no hay envío ni contenedores, aunque el sitio los mande.
+      delete payload.containers;
+      delete payload.deliveryFee;
+      delete payload.deliveryKm;
+      data.containers = undefined;
+    } else if (!name) throw new HttpError(400, 'Falta el nombre de quien pide');
     // El mismo pedido puede llegar dos veces (doble toque): se queda el primero.
     const existing = await prisma.posWebOrder.findUnique({ where: { locationId_code: { locationId: location.id, code } } });
     if (existing) {
@@ -2992,7 +3059,7 @@ posRouter.post(
     });
     // Aviso impreso en caja, para que nadie tenga que estar viendo la pantalla.
     try {
-      if (location.posBillPrinterId) {
+      if (location.posBillPrinterId && mode !== 'MESA') {
         const printer = await prisma.posPrinter.findUnique({ where: { id: location.posBillPrinterId } });
         if (printer) {
           await queueJob(
@@ -3029,7 +3096,8 @@ async function requireWebOrder(req) {
   const row = await prisma.posWebOrder.findUnique({ where: { id: req.params.webOrderId } });
   if (!row) throw new HttpError(404, 'Pedido no encontrado');
   const { location, membership } = await requireLocationAccess(req.userId, row.locationId);
-  await requireAuthorizer(req, location, membership);
+  // Lo que pide una mesa lo atiende su mesero; los pedidos para llevar y a domicilio, un gerente.
+  if (row.mode !== 'MESA') await requireAuthorizer(req, location, membership);
   if (row.status !== 'PENDIENTE') throw new HttpError(409, row.status === 'ACEPTADO' ? 'Ese pedido ya fue aceptado' : 'Ese pedido ya fue rechazado');
   return { row, location };
 }
@@ -3072,11 +3140,13 @@ posRouter.post(
       const product = findProduct(line);
       const categoryId = product ? product.category.id : categoryByName.get(plainText(line.section));
       const stationId = (categoryId && stationByCategory.get(categoryId)) || null;
+      // El precio viene del teléfono del cliente: nunca se cobra menos que el del menú.
+      const priceCents = Math.max(toCents(line.unitPrice), product && row.mode === 'MESA' ? toCents(product.price) : 0);
       return {
         productId: product ? product.id : null,
         stationId,
         name: line.name,
-        unitPrice: fromCents(toCents(line.unitPrice)),
+        unitPrice: fromCents(priceCents),
         quantity: line.quantity,
         // Sin estación no hay quien lo prepare en un monitor: queda como entregado.
         status: stationId ? 'ENVIADO' : 'ENTREGADO',
@@ -3089,6 +3159,40 @@ posRouter.post(
     if (row.mode === 'DOMICILIO' && data.deliveryFee) items.push(extra('Envío a domicilio', data.deliveryFee));
 
     let order = null;
+    if (row.mode === 'MESA') {
+      // Se suma a la cuenta de la mesa; si no tiene, se le abre una a nombre de quien acepta.
+      const table = await prisma.posTable.findFirst({ where: { id: data.tableId || '', active: true, area: { locationId: location.id, active: true } } });
+      if (!table) throw new HttpError(409, 'Esa mesa ya no existe; rechaza el pedido y tómalo a mano');
+      const open = await prisma.posOrder.findFirst({ where: { tableId: table.id, status: { in: openOrderStatuses } } });
+      if (open) await requireOwnOrder(req, open, location.businessId);
+      const tableItems = items.map((item) => ({ ...item, notes: [data.guest ? `Pidió ${data.guest}` : null, data.notes || null].filter(Boolean).join('. ') || null }));
+      for (let attempt = 0; attempt < 3 && !order; attempt += 1) {
+        const last = await prisma.posOrder.aggregate({ where: { locationId: location.id }, _max: { folio: true } });
+        try {
+          order = await prisma.$transaction(async (tx) => {
+            const claimed = await tx.posWebOrder.updateMany({ where: { id: row.id, status: 'PENDIENTE' }, data: { status: 'ACEPTADO', decidedAt: sentAt } });
+            if (claimed.count !== 1) throw new HttpError(409, 'Ese pedido ya fue atendido');
+            const target = open
+              ? await tx.posOrder.update({ where: { id: open.id }, data: { status: 'ABIERTA' } })
+              : await tx.posOrder.create({ data: { locationId: location.id, folio: (last._max.folio || 0) + 1, type: 'MESA', tableId: table.id, openedById: accountId(req), staffId: staff ? staff.id : null } });
+            const made = [];
+            for (const item of tableItems) made.push(await tx.posOrderItem.create({ data: { ...item, orderId: target.id }, select: { id: true, status: true } }));
+            await tx.posWebOrder.update({ where: { id: row.id }, data: { orderId: target.id } });
+            return { id: target.id, made };
+          });
+        } catch (error) {
+          if (!error || error.code !== 'P2002' || attempt === 2) throw error;
+        }
+      }
+      const full = await prisma.posOrder.findUnique({ where: { id: order.id }, include: orderInclude });
+      try {
+        await queueKitchenTickets(full, order.made.filter((item) => item.status === 'ENVIADO').map((item) => item.id), stations);
+      } catch (error) {
+        console.error('No se pudo encolar la comanda del pedido de mesa', error);
+      }
+      res.status(201).json({ ok: true, order: presentOrder(full) });
+      return;
+    }
     for (let attempt = 0; attempt < 3 && !order; attempt += 1) {
       const last = await prisma.posOrder.aggregate({ where: { locationId: location.id }, _max: { folio: true } });
       try {
@@ -3649,6 +3753,40 @@ function mexicoDayRange(dateString) {
   return { start, end: new Date(start.getTime() + 24 * 60 * 60 * 1000) };
 }
 
+// ---------- Reparto de propinas ----------
+// Cada mesero se queda sus propinas y entrega un porcentaje a barra y cocina.
+// El porcentaje depende del día: de domingo (0) a sábado (6).
+const defaultTipShare = [15, 15, 10, 10, 10, 10, 15];
+function tipShareOf(location) {
+  const saved = Array.isArray(location.posTipShare) ? location.posTipShare : [];
+  return defaultTipShare.map((fallback, day) => (Number.isInteger(saved[day]) && saved[day] >= 0 && saved[day] <= 100 ? saved[day] : fallback));
+}
+// Día de la semana, en hora de México, de una fecha "AAAA-MM-DD".
+const weekdayOf = (date) => new Date(`${date}T12:00:00.000-06:00`).getUTCDay();
+const tipCut = (tipCents, pct) => Math.round((tipCents * pct) / 100);
+
+posRouter.get(
+  '/locations/:locationId/pos/tip-share',
+  posAuth,
+  handler(async (req, res) => {
+    const { location } = await requireLocationAccess(req.userId, req.params.locationId);
+    res.json({ ok: true, days: tipShareOf(location), today: tipShareOf(location)[weekdayOf(mexicoToday())] });
+  }),
+);
+
+posRouter.put(
+  '/locations/:locationId/pos/tip-share',
+  posAuth,
+  handler(async (req, res) => {
+    const { location } = await requireLocationAccess(req.userId, req.params.locationId, managerRoles);
+    if (await staffFrom(req, location.businessId)) throw new HttpError(403, 'Esto se cambia desde la cuenta de administración, sin PIN');
+    const { days } = z.object({ days: z.array(z.coerce.number().int().min(0).max(100)).length(7) }).parse(req.body);
+    await prisma.location.update({ where: { id: location.id }, data: { posTipShare: days } });
+    await audit(req, location, 'REPARTO_PROPINAS', `Parte para barra y cocina, de domingo a sábado: ${days.map((value) => `${value}%`).join(', ')}`);
+    res.json({ ok: true, days });
+  }),
+);
+
 // Reporte del día para la administración: cómo va contra la semana pasada,
 // a qué hora se vende, cómo le fue a cada mesero y qué tan rápido sale cocina.
 posRouter.get(
@@ -3699,15 +3837,18 @@ posRouter.get(
       hours.set(hour, slot);
     });
 
+    const sharePct = tipShareOf(location)[weekdayOf(date)];
     const waiters = new Map();
     orders.forEach((order) => {
       if (isTab(order)) return;
       const name = order.staff ? order.staff.name : order.openedBy ? order.openedBy.name : 'Sin mesero';
-      const row = waiters.get(name) || { name, sales: 0, orders: 0, tips: 0, discounts: 0, cancelled: 0, cancelledAmount: 0, waits: [] };
+      const row = waiters.get(name) || { name, sales: 0, orders: 0, tips: 0, tipsNotCash: 0, discounts: 0, cancelled: 0, cancelledAmount: 0, waits: [] };
       if (order.status === 'PAGADA') {
         row.sales += toCents(order.total);
         row.orders += 1;
         row.tips += order.payments.reduce((sum, payment) => sum + toCents(payment.tip), 0);
+        // Propina que no entró en efectivo: la tiene el restaurante y hay que dársela al mesero.
+        row.tipsNotCash += order.payments.filter((payment) => payment.method !== 'EFECTIVO').reduce((sum, payment) => sum + toCents(payment.tip), 0);
         row.discounts += toCents(order.discount);
       }
       order.items.forEach((item) => {
@@ -3759,7 +3900,8 @@ posRouter.get(
       byHour: [...hours.values()].sort((a, b) => a.hour - b.hour).map((slot) => ({ hour: slot.hour, total: fromCents(slot.total), orders: slot.orders, lastWeek: fromCents(slot.before) })),
       byWaiter: [...waiters.values()]
         .sort((a, b) => b.sales - a.sales)
-        .map((row) => ({ name: row.name, sales: fromCents(row.sales), orders: row.orders, averageTicket: fromCents(row.orders ? Math.round(row.sales / row.orders) : 0), tips: fromCents(row.tips), discounts: fromCents(row.discounts), cancelled: row.cancelled, cancelledAmount: fromCents(row.cancelledAmount), deliveryMinutes: average(row.waits), delivered: row.waits.length })),
+        .map((row) => ({ name: row.name, sales: fromCents(row.sales), orders: row.orders, averageTicket: fromCents(row.orders ? Math.round(row.sales / row.orders) : 0), tips: fromCents(row.tips), tipsNotCash: fromCents(row.tipsNotCash), tipShare: fromCents(tipCut(row.tips, sharePct)), tipKeeps: fromCents(row.tips - tipCut(row.tips, sharePct)), discounts: fromCents(row.discounts), cancelled: row.cancelled, cancelledAmount: fromCents(row.cancelledAmount), deliveryMinutes: average(row.waits), delivered: row.waits.length })),
+      tipShare: { percent: sharePct, pool: fromCents([...waiters.values()].reduce((sum, row) => sum + tipCut(row.tips, sharePct), 0)) },
       kitchen: { byStation, slowest, deliveryMinutes: average(allWaits), delivered: allWaits.length },
     });
   }),
@@ -3851,6 +3993,9 @@ posRouter.get(
       sales: totals.sales,
       total: fromCents(totals.total),
       tips: fromCents(totals.tips),
+      // Lo que le toca entregar hoy a barra y cocina.
+      tipSharePct: tipShareOf(location)[weekdayOf(mexicoToday())],
+      tipShare: fromCents(tipCut(totals.tips, tipShareOf(location)[weekdayOf(mexicoToday())])),
       open: totals.open,
       openTotal: fromCents(totals.openTotal),
       orders: rows,

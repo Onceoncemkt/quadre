@@ -115,7 +115,8 @@ export type DayReport = {
   summary: { total: string; orders: number; averageTicket: string; tips: string; discounts: string; cancelledItems: number; cancelledAmount: string; cancelledOrders: number; open: number }
   lastWeek: { total: string; orders: number; change: number | null }
   byHour: Array<{ hour: number; total: string; orders: number; lastWeek: string }>
-  byWaiter: Array<{ name: string; sales: string; orders: number; averageTicket: string; tips: string; discounts: string; cancelled: number; cancelledAmount: string; deliveryMinutes: number | null; delivered: number }>
+  byWaiter: Array<{ name: string; sales: string; orders: number; averageTicket: string; tips: string; discounts: string; cancelled: number; cancelledAmount: string; deliveryMinutes: number | null; delivered: number; tipsNotCash: string; tipShare: string; tipKeeps: string }>
+  tipShare: { percent: number; pool: string }
   kitchen: {
     byStation: Array<{ name: string; items: number; averageMinutes: number | null; late: number; lateAfter: number }>
     slowest: Array<{ name: string; items: number; averageMinutes: number | null }>
@@ -214,6 +215,11 @@ export type Printing = {
 export type AdminConfig = { businessId: string; stations: AdminStation[]; categories: AdminCategory[]; modifierGroups: ModifierGroup[]; print: PrintSettings }
 
 export type PosCustomer = { id: string; name: string; phone: string | null; email: string | null; address: string | null; notes: string | null; orders?: number }
+export type CustomerHistory = {
+  stats: { orders: number; spent: string; averageTicket: string; lastAt: string | null; firstAt: string | null; cancelled: number }
+  favorites: Array<{ name: string; quantity: number }>
+  orders: Array<{ id: string; folio: number; at: string; type: string; status: string; total: string; detail: string }>
+}
 export type CashMoves = { turnOpen: boolean; total: string; moves: Array<{ id: string; amount: string; reason: string; by: string; at: string }> }
 export type LogEntry = { id: string; at: string; by: string; action: string; detail: string; amount: string | null }
 export type PosAccountInfo = { id: string; name: string; discountPct?: number }
@@ -308,6 +314,9 @@ export type MySales = {
   sales: number
   total: string
   tips: string
+  // Parte de sus propinas que hoy entrega a barra y cocina.
+  tipSharePct?: number
+  tipShare?: string
   open: number
   openTotal: string
   orders: Array<{ id: string; folio: number; paid: boolean; table: string | null; total: string; tips: string }>
@@ -333,7 +342,11 @@ export type CashExpenses = {
 export type WebOrder = {
   id: string
   code: string
-  mode: 'RECOGER' | 'DOMICILIO'
+  // MESA: lo pidió un cliente desde el código QR de su mesa.
+  mode: 'RECOGER' | 'DOMICILIO' | 'MESA'
+  tableId?: string
+  tableName?: string
+  guest?: string | null
   customerName: string
   total: string
   createdAt: string
@@ -539,6 +552,7 @@ export const posApi = {
     request<{ customers: PosCustomer[]; total: number }>(token, 'GET', `/locations/${locationId}/pos/customers?q=${encodeURIComponent(q)}${all ? '&all=1' : ''}`),
   updateCustomer: (token: string, customerId: string, payload: { name?: string; phone?: string; address?: string; notes?: string }) =>
     request<{ customer: PosCustomer }>(token, 'PATCH', `/pos/customers/${customerId}`, payload),
+  customerHistory: (token: string, customerId: string) => request<CustomerHistory>(token, 'GET', `/pos/customers/${customerId}/history`),
   deleteCustomer: (token: string, customerId: string) => request<{ ok: true }>(token, 'DELETE', `/pos/customers/${customerId}`),
   openOrder: (
     token: string,
@@ -606,6 +620,8 @@ export const posApi = {
   cashMoves: (token: string, locationId: string) => request<CashMoves>(token, 'GET', `/locations/${locationId}/pos/cash-moves`),
   addCashMove: (token: string, locationId: string, amount: number, reason: string) =>
     request<CashMoves>(token, 'POST', `/locations/${locationId}/pos/cash-moves`, { amount, reason }),
+  tipShare: (token: string, locationId: string) => request<{ days: number[]; today: number }>(token, 'GET', `/locations/${locationId}/pos/tip-share`),
+  saveTipShare: (token: string, locationId: string, days: number[]) => request<{ days: number[] }>(token, 'PUT', `/locations/${locationId}/pos/tip-share`, { days }),
   report: (token: string, locationId: string, date: string) => request<DayReport>(token, 'GET', `/locations/${locationId}/pos/report?date=${date}`),
   log: (token: string, locationId: string, date: string) => request<{ entries: LogEntry[] }>(token, 'GET', `/locations/${locationId}/pos/log?date=${date}`),
   updateAccount: (token: string, locationId: string, accountId: string, discountPct: number) =>

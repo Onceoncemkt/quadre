@@ -923,6 +923,21 @@ async function main() {
     const custFullList = await call('GET', `/locations/${location.id}/pos/customers?all=1`);
     const custOne = custFullList.json.customers?.[0];
     const custEdited = await call('PATCH', `/pos/customers/${custOne?.id}`, { notes: 'Tocar el timbre' });
+    const custPaid = await call('POST', `/locations/${location.id}/pos/orders`, { type: 'PARA_LLEVAR', customerName: 'Rosa P. de López', customerPhone: '7751234567' });
+    await call('POST', `/pos/orders/${custPaid.json.order?.id}/items`, { items: [{ productId: cerveza.json.product?.id, quantity: 2 }] });
+    await call('POST', `/pos/orders/${custPaid.json.order?.id}/send`);
+    const custToPay = (await call('GET', `/pos/orders/${custPaid.json.order?.id}`)).json.order;
+    const custPay = await call('POST', `/pos/orders/${custPaid.json.order?.id}/pay`, { payments: [{ method: 'EFECTIVO', amount: Number(custToPay?.total) }] });
+    const custHistory = await call('GET', `/pos/customers/${custOne?.id}/history`);
+    staffToken = waiterToken;
+    const custWaiterHistory = await call('GET', `/pos/customers/${custOne?.id}/history`);
+    staffToken = '';
+    check(
+      'el historial del cliente dice cuánto ha pedido, qué pide más y lista sus pedidos, cancelados incluidos; un mesero no lo ve',
+      custPay.status === 200 && custHistory.status === 200 && custHistory.json.stats?.orders === 1 && Math.round(Number(custHistory.json.stats?.spent) * 100) === Math.round(Number(custToPay?.total) * 100) &&
+        custHistory.json.stats?.cancelled === 2 && custHistory.json.favorites?.[0]?.quantity === 2 && custHistory.json.orders?.length === 3 && custWaiterHistory.status === 403,
+      JSON.stringify({ pay: custPay.status, history: custHistory.status, stats: custHistory.json.stats, favorites: custHistory.json.favorites, orders: custHistory.json.orders?.length, waiter: custWaiterHistory.status }),
+    );
     staffToken = waiterToken;
     const custWaiterEdits = await call('PATCH', `/pos/customers/${custOne?.id}`, { name: 'Otro' });
     const custWaiterList = await call('GET', `/locations/${location.id}/pos/customers?all=1`);
@@ -1160,6 +1175,55 @@ async function main() {
         rsvTodayBooking.status === 201 && rsvTodayBooking.json.reservation?.status === 'CONFIRMADA' && rsvReservedTable?.reservation?.name === 'Mesa de hoy' && rsvReservedTable?.reservation?.time === '23:59' &&
         rsvArrived.status === 200 && (rsvFloorAfterArrival.json.areas || []).flatMap((item) => item.tables).find((item) => item.id === tableId0)?.reservation === null,
       JSON.stringify({ web: rsvWebBooking.status, again: rsvWebAgain.status, noPhone: rsvWebNoPhone.status, past: rsvWebPast.status, badKey: rsvWebBadKey.status, pending: rsvPendingBooking?.status, waiter: rsvWaiterConfirms.status, rsvConfirmed: rsvConfirmed.status, today: rsvTodayBooking.status, reserved: rsvReservedTable?.reservation, rsvArrived: rsvArrived.status, why: why(rsvWebBooking) }),
+    );
+
+    console.log('\nPedido desde la mesa');
+    const tokenForQr = staffToken;
+    staffToken = '';
+    const qrPost = (body) => fetch(`${base}/pos/web/${webKey}/orders`, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(body) }).then(async (response) => ({ status: response.status, json: await response.json().catch(() => ({})) }));
+    const qrLines = [{ name: 'Alitas BBQ', section: 'Alitas', quantity: 1, unitPrice: 1 }, { name: 'Cerveza clara', section: 'Bebidas', quantity: 2, unitPrice: 45 }];
+    const qrNoTable = await qrPost({ code: 'QR0001', mode: 'MESA', tableId: 'no-existe', lines: qrLines });
+    const qrSent = await qrPost({ code: 'QR0002', mode: 'MESA', tableId: tableId0, name: 'Lupita', notes: 'Sin picante', lines: qrLines });
+    const qrSecond = await qrPost({ code: 'QR0003', mode: 'MESA', tableId: tableId0, lines: qrLines });
+    staffToken = waiterToken;
+    const qrList = await call('GET', `/locations/${location.id}/pos/web-orders`);
+    const qrRow = (qrList.json.orders || []).find((row) => row.code === 'QR0002');
+    const qrAccepted = await call('POST', `/pos/web-orders/${qrRow?.id}/accept`);
+    const qrAlitas = qrAccepted.json.order?.items?.find((item) => item.name === 'Alitas BBQ');
+    const qrMore = await qrPost({ code: 'QR0004', mode: 'MESA', tableId: tableId0, lines: [{ name: 'Cerveza clara', section: 'Bebidas', quantity: 1, unitPrice: 45 }] });
+    const qrMoreRow = ((await call('GET', `/locations/${location.id}/pos/web-orders`)).json.orders || []).find((row) => row.code === 'QR0004');
+    const qrAdded = await call('POST', `/pos/web-orders/${qrMoreRow?.id}/accept`);
+    staffToken = '';
+    check(
+      'pedido desde la mesa: llega al mesero con el nombre de la mesa, uno a la vez; al aceptarlo se suma a la cuenta de esa mesa y nunca cobra menos que el menú',
+      qrNoTable.status === 404 && qrSent.status === 201 && qrSecond.status === 409 && qrRow?.mode === 'MESA' && Boolean(qrRow?.tableName) && qrRow?.guest === 'Lupita' &&
+        qrAccepted.status === 201 && qrAccepted.json.order?.tableId === tableId0 && qrAccepted.json.order?.type === 'MESA' && qrAccepted.json.order?.items?.length === 2 &&
+        Number(qrAlitas?.unitPrice) >= 100 && String(qrAlitas?.notes || '').includes('Lupita') &&
+        qrMore.status === 201 && qrAdded.status === 201 && qrAdded.json.order?.id === qrAccepted.json.order?.id && qrAdded.json.order?.items?.length === 3,
+      JSON.stringify({ noTable: qrNoTable.status, sent: qrSent.status, second: qrSecond.status, row: qrRow?.mode, accepted: qrAccepted.status, price: qrAlitas?.unitPrice, menu: alitas.json.product?.price, more: qrMore.status, added: qrAdded.status, items: qrAdded.json.order?.items?.length, why: why(qrAccepted) }),
+    );
+    await call('POST', `/pos/orders/${qrAccepted.json.order?.id}/cancel`, { reason: 'Prueba' });
+    staffToken = tokenForQr;
+
+    console.log('\nReparto de propinas');
+    const tokenForTips = staffToken;
+    staffToken = '';
+    const tipDefault = await call('GET', `/locations/${location.id}/pos/tip-share`);
+    const tipBad = await call('PUT', `/locations/${location.id}/pos/tip-share`, { days: [10, 10] });
+    const tipSaved = await call('PUT', `/locations/${location.id}/pos/tip-share`, { days: [20, 20, 20, 20, 20, 20, 20] });
+    const tipReport = await call('GET', `/locations/${location.id}/pos/report`);
+    const tipRows = tipReport.json.byWaiter || [];
+    staffToken = waiterToken;
+    const tipWaiterSets = await call('PUT', `/locations/${location.id}/pos/tip-share`, { days: [0, 0, 0, 0, 0, 0, 0] });
+    const tipMine = await call('GET', `/locations/${location.id}/pos/my-sales`);
+    staffToken = tokenForTips;
+    check(
+      'reparto de propinas: 15% lunes, sábado y domingo y 10% el resto si no se cambia; la administración lo ajusta y el reporte y el mesero ven cuánto toca entregar',
+      JSON.stringify(tipDefault.json.days) === JSON.stringify([15, 15, 10, 10, 10, 10, 15]) && tipBad.status === 400 && tipSaved.status === 200 && tipWaiterSets.status === 403 &&
+        tipReport.json.tipShare?.percent === 20 && tipRows.length > 0 && tipRows.every((row) => Math.round(Number(row.tipShare) * 100) === Math.round(Number(row.tips) * 20) && Math.round((Number(row.tipShare) + Number(row.tipKeeps)) * 100) === Math.round(Number(row.tips) * 100)) &&
+        Math.round(Number(tipReport.json.tipShare?.pool) * 100) === tipRows.reduce((sum, row) => sum + Math.round(Number(row.tipShare) * 100), 0) && tipRows.some((row) => Number(row.tips) > 0) &&
+        tipMine.json.tipSharePct === 20 && Math.round(Number(tipMine.json.tipShare) * 100) === Math.round(Number(tipMine.json.tips) * 20),
+      JSON.stringify({ days: tipDefault.json.days, bad: tipBad.status, saved: tipSaved.status, waiter: tipWaiterSets.status, share: tipReport.json.tipShare, mine: [tipMine.json.tips, tipMine.json.tipShare, tipMine.json.tipSharePct] }),
     );
 
     console.log('\nReportes');

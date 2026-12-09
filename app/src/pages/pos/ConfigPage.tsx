@@ -241,6 +241,158 @@ function StaffRow({ member, busy, onSave, onRemove }: { member: StaffMember; bus
 }
 
 // Cuentas comunes: grupos que consumen a crédito durante la semana, como un negocio vecino.
+const escapeHtml = (value: string) => value.replace(/[&<>"]/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[char] || char)
+
+// Stickers para las mesas: un código QR por mesa que abre el menú ya sabiendo qué mesa es.
+function TableQrCard({ token, locationId, place }: { token: string; locationId: string; place: string }) {
+  const storageKey = `quadre_menu_url_${locationId}`
+  const [url, setUrl] = useState(() => {
+    try {
+      return window.localStorage.getItem(storageKey) || ''
+    } catch {
+      return ''
+    }
+  })
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const clean = url.trim()
+  const valid = /^https?:\/\/[^\s]+\.[^\s]+$/.test(clean)
+
+  async function print() {
+    setBusy(true)
+    setError('')
+    // La ventana se abre con el toque; se llena cuando están listos los códigos.
+    const sheet = window.open('', '_blank')
+    try {
+      try {
+        window.localStorage.setItem(storageKey, clean)
+      } catch {
+        // Sin almacenamiento solo no se recuerda la dirección.
+      }
+      const QRCode = await import('qrcode')
+      const floor = await posApi.floor(token, locationId)
+      const tables = floor.areas.flatMap((area) => area.tables.map((table) => ({ id: table.id, name: table.name, area: area.name })))
+      if (!tables.length) throw new Error('Todavía no hay mesas en el mapa')
+      const cards = await Promise.all(
+        tables.map(async (table) => {
+          const link = `${clean}${clean.includes('?') ? '&' : '?'}mesa=${encodeURIComponent(table.id)}&n=${encodeURIComponent(table.name)}`
+          const svg = await QRCode.toString(link, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' })
+          return `<article><p class="place">${escapeHtml(place)}</p>${svg}<h2>${escapeHtml(table.name)}</h2><p>Escanea para ver el menú y pedir desde tu mesa</p><small>${escapeHtml(table.area)}</small></article>`
+        }),
+      )
+      if (!sheet) throw new Error('El navegador bloqueó la ventana. Permite ventanas emergentes para Quadre e inténtalo otra vez.')
+      sheet.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Códigos QR de las mesas</title><style>
+        *{box-sizing:border-box}body{margin:0;padding:8mm;font-family:Arial,Helvetica,sans-serif;color:#111}
+        main{display:grid;grid-template-columns:repeat(3,1fr);gap:6mm}
+        article{border:1.5px dashed #999;border-radius:4mm;padding:5mm;text-align:center;break-inside:avoid}
+        article svg{width:100%;max-width:48mm;height:auto}
+        h2{margin:2mm 0 1mm;font-size:22pt}p{margin:0;font-size:10pt}.place{font-weight:700;margin-bottom:2mm}small{color:#666;font-size:8pt}
+        .tip{margin:0 0 6mm;font-size:10pt}@media print{.tip{display:none}@page{margin:8mm}body{padding:0}}
+      </style></head><body><p class="tip">Imprime en papel adhesivo o en hoja normal para enmicar. Recorta por la línea punteada.</p><main>${cards.join('')}</main><script>window.onload=function(){window.print()}</script></body></html>`)
+      sheet.document.close()
+    } catch (caught) {
+      if (sheet) sheet.close()
+      setError(caught instanceof Error ? caught.message : 'No se pudieron armar los códigos')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <section className="pos-card" aria-label="Códigos QR de las mesas">
+      <h3>Códigos QR de las mesas</h3>
+      <p className="pos-hint">Un sticker por mesa. El cliente lo escanea, ve tu menú y pide desde su celular; el pedido le llega al mesero para aceptarlo. Usa la misma llave de los pedidos del menú web.</p>
+      {error && <p className="pos-alert pos-alert-error" role="alert">{error}</p>}
+      <label className="pos-field">
+        Dirección de tu menú en internet
+        <input aria-label="Dirección de tu menú en internet" type="url" inputMode="url" placeholder="https://tumenu.com" value={url} onChange={(event) => setUrl(event.target.value)} />
+      </label>
+      <button type="button" className="pos-btn pos-btn-primary" disabled={busy || !valid} onClick={print}>
+        {busy ? 'Armando los códigos…' : 'Imprimir stickers de todas las mesas'}
+      </button>
+      <p className="pos-hint">Si cambias el nombre de una mesa, vuelve a imprimir su sticker para que diga el nombre nuevo. El código sigue sirviendo.</p>
+    </section>
+  )
+}
+
+const weekDays = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado']
+// Empieza en lunes, como la semana laboral.
+const weekOrder = [1, 2, 3, 4, 5, 6, 0]
+
+// Parte de sus propinas que cada mesero entrega a barra y cocina, por día.
+function TipShareCard({ token, locationId }: { token: string; locationId: string }) {
+  const [days, setDays] = useState<string[] | null>(null)
+  const [saved, setSaved] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    let cancelled = false
+    posApi
+      .tipShare(token, locationId)
+      .then((data) => {
+        if (cancelled) return
+        setDays(data.days.map(String))
+        setSaved(data.days.join(','))
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [token, locationId])
+
+  if (!days) return null
+  const values = days.map((value) => Math.round(Number(value)))
+  const valid = values.every((value) => Number.isFinite(value) && value >= 0 && value <= 100)
+  const changed = values.join(',') !== saved
+
+  return (
+    <section className="pos-card" aria-label="Reparto de propinas">
+      <h3>Reparto de propinas</h3>
+      <p className="pos-hint">Cada mesero se queda sus propinas y entrega este porcentaje a barra y cocina. Lo ve en "Mis ventas" y tú en Ventas, en Reporte.</p>
+      {error && <p className="pos-alert pos-alert-error" role="alert">{error}</p>}
+      <div className="pos-inline-form">
+        {weekOrder.map((day) => (
+          <label key={day} className="pos-field">
+            {weekDays[day]}
+            <input
+              aria-label={`Porcentaje del ${weekDays[day].toLowerCase()}`}
+              type="number"
+              min={0}
+              max={100}
+              step={1}
+              inputMode="numeric"
+              style={{ width: 72 }}
+              value={days[day]}
+              onChange={(event) => setDays(days.map((value, index) => (index === day ? event.target.value : value)))}
+            />
+            %
+          </label>
+        ))}
+      </div>
+      <button
+        type="button"
+        className="pos-btn pos-btn-primary"
+        disabled={busy || !valid || !changed}
+        onClick={async () => {
+          setBusy(true)
+          setError('')
+          try {
+            const data = await posApi.saveTipShare(token, locationId, values)
+            setSaved(data.days.join(','))
+          } catch (caught) {
+            setError(caught instanceof Error ? caught.message : 'No se pudo guardar')
+          } finally {
+            setBusy(false)
+          }
+        }}
+      >
+        {changed ? 'Guardar reparto' : 'Guardado'}
+      </button>
+    </section>
+  )
+}
+
 function AccountsCard({ token, locationId }: { token: string; locationId: string }) {
   const [accounts, setAccounts] = useState<Array<{ id: string; name: string; discountPct?: number }>>([])
   const [name, setName] = useState('')
@@ -716,6 +868,8 @@ export function ConfigPage({ section = 'config' }: { section?: 'menu' | 'cliente
       )}
 
       {tab === 'team' && token && location && <AccountsCard token={token} locationId={location.id} />}
+      {tab === 'team' && token && location && <TipShareCard token={token} locationId={location.id} />}
+      {tab === 'print' && token && location && <TableQrCard token={token} locationId={location.id} place={location.name} />}
 
       {tab === 'options' && (
         <ModifiersPanel token={token} businessId={businessId} groups={config?.modifierGroups || []} categories={categories} busy={busy} save={save} />
