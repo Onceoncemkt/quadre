@@ -436,6 +436,7 @@ function OrderDetail({ order }: { order: Order }) {
 const logLabels: Record<string, string> = {
   TURNO_ABIERTO: 'Abrió el turno',
   TURNO_CERRADO: 'Cerró el turno',
+  CORTE_CORREGIDO: 'Corrigió un corte',
   DESCUENTO: 'Dio un descuento',
   CORTESIA: 'Dio una cortesía',
   RETIRO: 'Retiró efectivo de la caja',
@@ -671,6 +672,10 @@ function TipsView({ token, locationId, date }: { token: string; locationId: stri
   const [saving, setSaving] = useState('')
   const [error, setError] = useState('')
   const [version, setVersion] = useState(0)
+  const [team, setTeam] = useState<string[]>([])
+  const [extraName, setExtraName] = useState('')
+  const [extraAmount, setExtraAmount] = useState('')
+  const [dayGiven, setDayGiven] = useState<Record<string, string>>({})
 
   useEffect(() => {
     let cancelled = false
@@ -703,6 +708,36 @@ function TipsView({ token, locationId, date }: { token: string; locationId: stri
     }
   }, [token, locationId, date, range, version])
 
+  useEffect(() => {
+    let cancelled = false
+    posApi
+      .employees(token, locationId)
+      .then((data) => {
+        if (!cancelled) setTeam(data.employees.map((person) => person.name))
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [token, locationId])
+
+  // Anota lo que alguien entregó cualquier día, haya tenido cuentas o no.
+  async function saveFor(day: string, name: string, amount: number, before: number) {
+    if (!name || !Number.isFinite(amount) || amount < 0 || Math.round(amount * 100) === Math.round(before * 100)) return
+    setSaving(`${day}|${name}`)
+    setError('')
+    try {
+      const data = await posApi.tipHandover(token, locationId, day, name, amount)
+      if (day === date && report) setReport({ ...report, byWaiter: report.byWaiter.map((item) => (item.name === name ? { ...item, tipDelivered: data.delivered, tipDeliveredBy: data.by } : item)) })
+      setDayGiven((current) => { const next = { ...current }; delete next[`${day}|${name}`]; return next })
+      setVersion((value) => value + 1)
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'No se pudo guardar')
+    } finally {
+      setSaving('')
+    }
+  }
+
   async function save(name: string) {
     if (!report) return
     const row = report.byWaiter.find((item) => item.name === name)
@@ -724,7 +759,13 @@ function TipsView({ token, locationId, date }: { token: string; locationId: stri
   if (error && !report) return <p className="pos-alert pos-alert-error" role="alert">{error}</p>
   if (!report) return <p className="pos-hint">Leyendo las propinas…</p>
   const delivered = report.byWaiter.reduce((sum, row) => sum + Number(row.tipDelivered), 0)
-  const missing = Number(report.tipShare.pool) - delivered
+  // Quien entregó ese día sin tener cuentas a su nombre (apoyó en piso, por ejemplo).
+  const withAccounts = new Set(report.byWaiter.map((row) => row.name))
+  const extras = (log?.rows || []).filter((row) => row.day === date && !withAccounts.has(row.waiter) && Number(row.delivered) > 0)
+  const extraTotal = extras.reduce((sum, row) => sum + Number(row.delivered), 0)
+  const canAdd = team.filter((name) => !withAccounts.has(name) && !extras.some((row) => row.waiter === name))
+  const deliveredAll = delivered + extraTotal
+  const missing = Number(report.tipShare.pool) - deliveredAll
   return (
     <section className="pos-report" aria-label="Propinas">
       <h3>Propinas del día</h3>
@@ -732,15 +773,15 @@ function TipsView({ token, locationId, date }: { token: string; locationId: stri
         Cada mesero se queda sus propinas y este día entrega el {report.tipShare.percent}% a barra y cocina. Anota en "Entregó" lo que cada quien dejó; se guarda al salir de la casilla.
       </p>
       {error && <p className="pos-alert pos-alert-error" role="alert">{error}</p>}
-      {!report.byWaiter.length && <p className="pos-hint">Nadie tuvo cuentas este día.</p>}
-      {report.byWaiter.length > 0 && (
+      {!report.byWaiter.length && !extras.length && <p className="pos-hint">Nadie tuvo cuentas este día.</p>}
+      {(report.byWaiter.length > 0 || extras.length > 0) && (
         <div className="pos-report-scroll">
           <table className="pos-report-table">
             <thead>
               <tr>
                 <th>Mesero</th>
                 <th>Propinas</th>
-                <th>No fue en efectivo</th>
+                <th>Con tarjeta</th>
                 <th>Le toca entregar</th>
                 <th>Entregó</th>
                 <th>Diferencia</th>
@@ -775,6 +816,33 @@ function TipsView({ token, locationId, date }: { token: string; locationId: stri
                   </tr>
                 )
               })}
+              {extras.map((row) => {
+                const key = `${row.day}|${row.waiter}`
+                return (
+                  <tr key={key}>
+                    <th>{row.waiter}<small> sin cuentas a su nombre{row.by ? `, anotó ${row.by}` : ''}</small></th>
+                    <td className="q-mono">{fmt(0)}</td>
+                    <td className="q-mono">{fmt(0)}</td>
+                    <td className="q-mono">{fmt(0)}</td>
+                    <td>
+                      <input
+                        aria-label={`Lo que entregó ${row.waiter}`}
+                        className="pos-tip-input q-mono"
+                        type="number"
+                        min={0}
+                        step="0.5"
+                        inputMode="decimal"
+                        disabled={saving === key}
+                        value={dayGiven[key] ?? String(Number(row.delivered))}
+                        onChange={(event) => setDayGiven({ ...dayGiven, [key]: event.target.value })}
+                        onBlur={() => saveFor(row.day, row.waiter, Math.max(0, Number(dayGiven[key] ?? row.delivered)), Number(row.delivered))}
+                        onKeyDown={(event) => { if (event.key === 'Enter') (event.target as HTMLInputElement).blur() }}
+                      />
+                    </td>
+                    <td className="q-mono">+{fmt(row.delivered)}</td>
+                  </tr>
+                )
+              })}
             </tbody>
             <tfoot>
               <tr>
@@ -782,14 +850,33 @@ function TipsView({ token, locationId, date }: { token: string; locationId: stri
                 <td className="q-mono">{fmt(report.summary.tips)}</td>
                 <td />
                 <td className="q-mono">{fmt(report.tipShare.pool)}</td>
-                <td className="q-mono">{fmt(delivered)}</td>
+                <td className="q-mono">{fmt(deliveredAll)}</td>
                 <td className={`q-mono${Math.round(missing * 100) > 0 ? ' is-short' : ''}`}>{Math.round(missing * 100) > 0 ? `Faltan ${fmt(missing)}` : 'Completo'}</td>
               </tr>
             </tfoot>
           </table>
         </div>
       )}
-      <p className="pos-hint">Las propinas que no fueron en efectivo (tarjeta o transferencia) las tiene la caja: hay que dárselas al mesero.</p>
+      {canAdd.length > 0 && (
+        <form
+          className="pos-inline-form"
+          onSubmit={(event) => {
+            event.preventDefault()
+            saveFor(date, extraName, Number(extraAmount), 0).then(() => { setExtraName(''); setExtraAmount('') })
+          }}
+        >
+          <label>
+            <span className="pos-sr">Quién más trabajó este día</span>
+            <select value={extraName} onChange={(event) => setExtraName(event.target.value)}>
+              <option value="">Agregar a alguien que trabajó este día</option>
+              {canAdd.map((name) => <option key={name} value={name}>{name}</option>)}
+            </select>
+          </label>
+          <input aria-label="Cuánto entregó" className="pos-tip-input q-mono" type="number" min={0} step="0.5" inputMode="decimal" placeholder="Cuánto" value={extraAmount} onChange={(event) => setExtraAmount(event.target.value)} />
+          <button type="submit" className="pos-btn" disabled={!extraName || !(Number(extraAmount) > 0) || saving !== ''}>Anotar</button>
+        </form>
+      )}
+      <p className="pos-hint">Las propinas con tarjeta (o transferencia) las tiene la caja: hay que dárselas al mesero.</p>
 
       <h3>Registro de propinas</h3>
       <div className="pos-inline-form">
@@ -837,6 +924,7 @@ function TipsView({ token, locationId, date }: { token: string; locationId: stri
             </table>
           </div>
           <h4>Día por día</h4>
+          <p className="pos-hint">Aquí también se corrige: cambia lo de "Entregó" en cualquier día y se guarda al salir de la casilla.</p>
           <div className="pos-report-scroll">
             <table className="pos-report-table">
               <thead>
@@ -856,7 +944,22 @@ function TipsView({ token, locationId, date }: { token: string; locationId: stri
                     <td style={{ textAlign: 'left' }}>{row.waiter}</td>
                     <td className="q-mono">{fmt(row.tips)}</td>
                     <td className="q-mono">{fmt(row.due)} <small>({row.percent}%)</small></td>
-                    <td className="q-mono">{fmt(row.delivered)}</td>
+                    <td>
+                      <input
+                        aria-label={`Lo que entregó ${row.waiter} el ${row.day}`}
+                        className="pos-tip-input q-mono"
+                        type="number"
+                        min={0}
+                        step="0.5"
+                        inputMode="decimal"
+                        placeholder="0"
+                        disabled={saving === `${row.day}|${row.waiter}`}
+                        value={dayGiven[`${row.day}|${row.waiter}`] ?? (Number(row.delivered) > 0 ? String(Number(row.delivered)) : '')}
+                        onChange={(event) => setDayGiven({ ...dayGiven, [`${row.day}|${row.waiter}`]: event.target.value })}
+                        onBlur={() => saveFor(row.day, row.waiter, Math.max(0, Number(dayGiven[`${row.day}|${row.waiter}`] ?? row.delivered)), Number(row.delivered))}
+                        onKeyDown={(event) => { if (event.key === 'Enter') (event.target as HTMLInputElement).blur() }}
+                      />
+                    </td>
                     <td className={`q-mono${Number(row.difference) < 0 ? ' is-short' : ''}`}>{Number(row.difference) === 0 ? 'Completo' : `${Number(row.difference) > 0 ? '+' : '-'}${fmt(Math.abs(Number(row.difference)))}`}</td>
                   </tr>
                 ))}
@@ -932,7 +1035,7 @@ function TurnHistory({ token, locationId }: { token: string; locationId: string 
                   open && (
                     <tr key={`${turn.id}-detail`}>
                       <td colSpan={7} style={{ textAlign: 'left', whiteSpace: 'normal' }}>
-                        <CutDetail turn={turn} />
+                        <CutDetail turn={turn} token={token} locationId={locationId} onFixed={(next) => setTurns((list) => (list || []).map((item) => (item.id === next.id ? next : item)))} />
                       </td>
                     </tr>
                   ),
@@ -947,7 +1050,12 @@ function TurnHistory({ token, locationId }: { token: string; locationId: string 
 }
 
 // El detalle de un corte, en tres bloques: cómo se cobró, la cuenta de la caja y los descuentos.
-function CutDetail({ turn }: { turn: ClosedTurn }) {
+function CutDetail({ turn, token, locationId, onFixed }: { turn: ClosedTurn; token: string; locationId: string; onFixed: (turn: ClosedTurn) => void }) {
+  const [editing, setEditing] = useState(false)
+  const [counted, setCounted] = useState('')
+  const [note, setNote] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
   const sum = turn.summary
   const gap = Number(turn.difference || 0)
   const discounts = sum?.discountDetail || []
@@ -1002,7 +1110,41 @@ function CutDetail({ turn }: { turn: ClosedTurn }) {
           <ul>{row('Total descontado', fmt(sum?.discounts || 0))}</ul>
         )}
       </section>
-      <p className="pos-cut-foot">Abrió {turn.openedByName || 'sin nombre'}, cerró {turn.closedByName || 'sin nombre'}.{turn.notes ? ` Nota: ${turn.notes}` : ''}</p>
+      <div className="pos-cut-foot">
+        <p>Abrió {turn.openedByName || 'sin nombre'}, cerró {turn.closedByName || 'sin nombre'}.{turn.notes ? ` Nota: ${turn.notes}` : ''}</p>
+        {!editing && (
+          <button type="button" className="pos-btn" onClick={() => { setCounted(String(Number(turn.countedCash || 0))); setNote(turn.notes || ''); setError(''); setEditing(true) }}>Corregir este corte</button>
+        )}
+        {editing && (
+          <form
+            className="pos-cut-fix"
+            onSubmit={(event) => {
+              event.preventDefault()
+              if (counted.trim() === '' || !(Number(counted) >= 0)) return
+              setBusy(true)
+              setError('')
+              posApi
+                .fixTurn(token, locationId, turn.id, Number(counted), note.trim())
+                .then((data) => { onFixed(data.turn); setEditing(false) })
+                .catch((caught) => setError(caught instanceof Error ? caught.message : 'No se pudo guardar'))
+                .finally(() => setBusy(false))
+            }}
+          >
+            <label>
+              <span>Efectivo que se contó $</span>
+              <input className="q-mono" type="number" min={0} step="0.5" inputMode="decimal" value={counted} onChange={(event) => setCounted(event.target.value)} autoFocus />
+            </label>
+            <label className="is-wide">
+              <span>Nota</span>
+              <input type="text" maxLength={500} value={note} onChange={(event) => setNote(event.target.value)} placeholder="Por qué se corrige" />
+            </label>
+            <button type="submit" className="pos-btn pos-btn-primary" disabled={busy || counted.trim() === ''}>Guardar corrección</button>
+            <button type="button" className="pos-btn" disabled={busy} onClick={() => setEditing(false)}>Cancelar</button>
+            <p className="pos-hint">Solo cambia lo contado y la nota; lo vendido no se mueve. Queda anotado en la Bitácora.</p>
+            {error && <p className="pos-alert pos-alert-error" role="alert">{error}</p>}
+          </form>
+        )}
+      </div>
     </div>
   )
 }

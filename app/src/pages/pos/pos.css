@@ -3151,3 +3151,29 @@ a.pos-link {
     padding-left: 0.4rem;
   }
 }
+
+.pos-cut-foot p {
+  margin: 0 0 0.6rem;
+}
+.pos-cut-fix {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.6rem;
+}
+.pos-cut-fix label {
+  display: grid;
+  gap: 0.2rem;
+}
+.pos-cut-fix label.is-wide {
+  flex: 1 1 14rem;
+}
+.pos-cut-fix input {
+  min-height: 44px;
+  width: 100%;
+}
+.pos-cut-fix .pos-hint,
+.pos-cut-fix .pos-alert {
+  flex-basis: 100%;
+  margin: 0;
+}
