@@ -166,6 +166,9 @@ export type Order = {
   notes?: string | null
   subtotal: string
   discount: string
+  // Descuento puesto antes de cobrar: quién lo autorizó y por qué.
+  discountByName?: string | null
+  discountReason?: string | null
   total: string
   // Cuando se cobra por partes: lo ya pagado y lo que falta.
   paid?: string
@@ -614,6 +617,8 @@ export const posApi = {
   ready: (token: string, locationId: string) => request<{ tickets: ReadyTicket[]; total: number }>(token, 'GET', `/locations/${locationId}/pos/ready`),
   markDelivered: (token: string, orderId: string, itemIds?: string[]) =>
     request<{ delivered: number }>(token, 'POST', `/pos/orders/${orderId}/delivered`, itemIds ? { itemIds } : {}),
+  setDiscount: (token: string, orderId: string, discount: number, reason: string) =>
+    request<{ order: Order }>(token, 'POST', `/pos/orders/${orderId}/discount`, { discount, ...(reason ? { discountReason: reason } : {}) }),
   pay: (
     token: string,
     orderId: string,
