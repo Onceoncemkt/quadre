@@ -2322,6 +2322,7 @@ a.pos-link {
   .pos-web-alert {
     animation: none;
   }
+}
 
 /* Dibujo del estado en la esquina de cada mesa y en la leyenda. */
 .pos-table-icon {
