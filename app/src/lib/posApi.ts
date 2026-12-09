@@ -109,6 +109,21 @@ export type ReadyTicket = {
   items: Array<{ id: string; name: string; quantity: number; notes: string | null; details: string[]; station: string | null; readyAt: string | null }>
 }
 
+// Un turno ya cerrado: es el corte de caja de ese turno.
+export type ClosedTurn = {
+  id: string
+  openedAt: string
+  closedAt: string
+  openedByName: string | null
+  closedByName: string | null
+  openingCash: string | null
+  expectedCash: string | null
+  countedCash: string | null
+  difference: string | null
+  notes: string | null
+  summary: (TurnSummary & { methods?: Array<{ method: string; amount: string }>; orders?: number; cancelled?: number; tips?: string; discounts?: string; cashExpenses?: string }) | null
+}
+
 export type TipLog = {
   from: string
   to: string
@@ -251,6 +266,8 @@ export type TurnSummary = {
   sales: string
   tips: string
   discounts: string
+  // El total de descuentos, separado por tipo.
+  discountDetail?: Array<{ kind: string; label: string; count: number; amount: string; consumed: string; percent: number | null }>
   cash: string
   cashExpenses: string
   cashWithdrawn?: string
@@ -516,8 +533,8 @@ export const posApi = {
   turn: (token: string, locationId: string) => request<TurnState>(token, 'GET', `/locations/${locationId}/pos/turn`),
   openTurn: (token: string, locationId: string, openingCash: number) =>
     request<{ turn: TurnRecord }>(token, 'POST', `/locations/${locationId}/pos/turn/open`, { openingCash }),
-  closeTurn: (token: string, locationId: string, countedCash: number, notes: string) =>
-    request<{ turn: TurnRecord }>(token, 'POST', `/locations/${locationId}/pos/turn/close`, { countedCash, ...(notes ? { notes } : {}) }),
+  closeTurn: (token: string, locationId: string, countedCash: number, notes: string, carryOpen = false) =>
+    request<{ turn: TurnRecord }>(token, 'POST', `/locations/${locationId}/pos/turn/close`, { countedCash, ...(notes ? { notes } : {}), ...(carryOpen ? { carryOpen: true } : {}) }),
   config: (token: string, locationId: string) =>
     request<{ categories: MenuCategory[]; modifierGroups: ModifierGroup[]; print: PrintSettings; billPrinter: boolean }>(token, 'GET', `/locations/${locationId}/pos/config`),
   printing: (token: string, locationId: string) => request<Printing>(token, 'GET', `/locations/${locationId}/pos/printing`),
@@ -638,6 +655,7 @@ export const posApi = {
   summaryWebhook: (token: string, locationId: string) => request<{ url: string }>(token, 'GET', `/locations/${locationId}/pos/summary-webhook`),
   saveSummaryWebhook: (token: string, locationId: string, url: string) => request<{ url: string }>(token, 'PUT', `/locations/${locationId}/pos/summary-webhook`, { url }),
   testSummaryWebhook: (token: string, locationId: string) => request<{ text: string }>(token, 'POST', `/locations/${locationId}/pos/summary-webhook/test`),
+  turns: (token: string, locationId: string) => request<{ turns: ClosedTurn[] }>(token, 'GET', `/locations/${locationId}/pos/turns`),
   tipShare: (token: string, locationId: string) => request<{ days: number[]; today: number }>(token, 'GET', `/locations/${locationId}/pos/tip-share`),
   saveTipShare: (token: string, locationId: string, days: number[]) => request<{ days: number[] }>(token, 'PUT', `/locations/${locationId}/pos/tip-share`, { days }),
   tipHandover: (token: string, locationId: string, date: string, waiter: string, amount: number) =>

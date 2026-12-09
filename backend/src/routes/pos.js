@@ -346,6 +346,18 @@ async function requireOpenTurn(locationId) {
   return turn;
 }
 
+// Día de operación en México: cambia a las 5 a.m., para que la madrugada siga
+// contando como la noche anterior.
+const operatingDay = (value) => new Date(new Date(value).getTime() - 11 * 60 * 60 * 1000).toISOString().slice(0, 10);
+const turnIsStale = (turn) => operatingDay(turn.openedAt) !== operatingDay(Date.now());
+
+// Para abrir cuentas nuevas el turno tiene que ser de hoy. Cobrar y cerrar sí se puede con el de ayer.
+async function requireFreshTurn(locationId) {
+  const turn = await requireOpenTurn(locationId);
+  if (turnIsStale(turn)) throw new HttpError(409, 'El turno abierto es de un día anterior. Ciérralo y abre el de hoy para poder abrir cuentas nuevas.');
+  return turn;
+}
+
 // Nombre de quien hace algo: el del PIN o, sin PIN, el de la cuenta.
 async function actorName(req, staff) {
   if (staff) return staff.name;
@@ -364,13 +376,47 @@ async function audit(req, location, action, detail, extra = {}) {
   }
 }
 
+// Separa los descuentos de unas cuentas cobradas por tipo.
+function discountBreakdown(orders) {
+  const groups = new Map();
+  orders.forEach((order) => {
+    const amount = toCents(order.discount);
+    if (amount <= 0) return;
+    let key = 'given';
+    let label = 'Descuentos autorizados';
+    if (order.type === 'EMPLEADO' && order.houseAccount) {
+      key = 'house';
+      label = 'Cuentas de la casa (100%)';
+    } else if (order.type === 'EMPLEADO') {
+      key = 'staff';
+      label = 'Descuento de empleados';
+    } else if (order.type === 'CUENTA') {
+      const name = order.account ? order.account.name : 'Cuenta común';
+      key = `account:${name}`;
+      label = `Descuento de ${name}`;
+    } else if (order.discountKind === 'CORTESIA') {
+      key = 'courtesy';
+      label = 'Cortesías';
+    }
+    const group = groups.get(key) || { kind: key, label, count: 0, amount: 0, base: 0 };
+    group.count += 1;
+    group.amount += amount;
+    group.base += toCents(order.subtotal);
+    groups.set(key, group);
+  });
+  const order = ['given', 'courtesy', 'staff', 'house'];
+  return [...groups.values()]
+    .sort((a, b) => (order.indexOf(a.kind) === -1 ? 9 : order.indexOf(a.kind)) - (order.indexOf(b.kind) === -1 ? 9 : order.indexOf(b.kind)) || a.label.localeCompare(b.label))
+    .map((group) => ({ kind: group.kind, label: group.label, count: group.count, amount: fromCents(group.amount), consumed: fromCents(group.base), percent: group.base > 0 ? Math.round((group.amount / group.base) * 100) : null }));
+}
+
 // Lo cobrado desde que abrió el turno y el efectivo que debe haber en caja.
 // Las propinas se cuentan aparte: no forman parte del efectivo esperado.
 async function turnSummary(turn, until = new Date()) {
   const during = { gte: turn.openedAt, lt: until };
   const [payments, paidOrders, cancelled, expenses, openOrders, withdrawals, deposits] = await Promise.all([
     prisma.posPayment.findMany({ where: { createdAt: during, order: { locationId: turn.locationId } }, select: { method: true, amount: true, tip: true } }),
-    prisma.posOrder.findMany({ where: { locationId: turn.locationId, status: 'PAGADA', closedAt: during }, select: { discount: true } }),
+    prisma.posOrder.findMany({ where: { locationId: turn.locationId, status: 'PAGADA', closedAt: during }, select: { discount: true, subtotal: true, type: true, houseAccount: true, discountKind: true, account: { select: { name: true } } } }),
     prisma.posOrder.count({ where: { locationId: turn.locationId, status: 'CANCELADA', cancelledAt: during } }),
     prisma.expense.aggregate({ where: { locationId: turn.locationId, paidFromCash: true, createdAt: during }, _sum: { amount: true } }),
     // Las cuentas de empleado duran toda la semana: no impiden cerrar el turno.
@@ -397,6 +443,8 @@ async function turnSummary(turn, until = new Date()) {
     sales: fromCents(sales),
     tips: fromCents(tips),
     discounts: fromCents(paidOrders.reduce((sum, order) => sum + toCents(order.discount), 0)),
+    // El mismo total, separado por tipo: cuánto se rebajó, en cuántas cuentas y qué porcentaje fue de su consumo.
+    discountDetail: discountBreakdown(paidOrders),
     cash: fromCents(cash),
     cashExpenses: fromCents(cashExpenses),
     cashWithdrawn: fromCents(cashWithdrawn),
@@ -410,6 +458,8 @@ const presentTurn = (turn) =>
   turn && {
     id: turn.id,
     openedAt: turn.openedAt,
+    // Sigue abierto desde un día anterior: hay que cerrarlo antes de abrir cuentas nuevas.
+    stale: !turn.closedAt && turnIsStale(turn),
     openedByName: turn.openedByName,
     openingCash: money2(turn.openingCash),
     closedAt: turn.closedAt,
@@ -1588,7 +1638,7 @@ posRouter.post(
   posAuth,
   handler(async (req, res) => {
     const { location } = await requireLocationAccess(req.userId, req.params.locationId);
-    await requireOpenTurn(location.id);
+    await requireFreshTurn(location.id);
     const { customerPhone, customerAddress, ...data } = orderSchema.parse(req.body);
     const staff = await staffFrom(req, location.businessId);
     const type = data.type || (data.tableId ? 'MESA' : 'MOSTRADOR');
@@ -1904,7 +1954,7 @@ posRouter.post(
     if (target) {
       await requireOwnOrder(req, target, location.businessId);
     } else {
-      await requireOpenTurn(location.id);
+      await requireFreshTurn(location.id);
       for (let attempt = 0; attempt < 3 && !target; attempt += 1) {
         const last = await prisma.posOrder.aggregate({ where: { locationId: location.id }, _max: { folio: true } });
         try {
@@ -2568,7 +2618,7 @@ posRouter.get(
     const last = turn ? null : await prisma.posTurn.findFirst({ where: { locationId: location.id, closedAt: { not: null } }, orderBy: { closedAt: 'desc' } });
     res.json({
       ok: true,
-      turn: turn ? { id: turn.id, openedAt: turn.openedAt, openedByName: turn.openedByName, ...(canSee ? { openingCash: money2(turn.openingCash) } : {}) } : null,
+      turn: turn ? { id: turn.id, openedAt: turn.openedAt, stale: turnIsStale(turn), openedByName: turn.openedByName, ...(canSee ? { openingCash: money2(turn.openingCash) } : {}) } : null,
       summary: turn && canSee ? await turnSummary(turn) : null,
       last: last && canSee ? presentTurn(last) : null,
     });
@@ -2599,14 +2649,15 @@ posRouter.post(
   handler(async (req, res) => {
     const { location, membership } = await requireLocationAccess(req.userId, req.params.locationId);
     const staff = await requireAuthorizer(req, location, membership);
-    const { countedCash, notes } = z
-      .object({ countedCash: z.coerce.number().min(0).max(10000000), notes: z.string().trim().max(500).optional() })
+    const { countedCash, notes, carryOpen } = z
+      .object({ countedCash: z.coerce.number().min(0).max(10000000), notes: z.string().trim().max(500).optional(), carryOpen: z.boolean().optional() })
       .parse(req.body);
     const turn = await requireOpenTurn(location.id);
     const closedAt = new Date();
     const summary = await turnSummary(turn, closedAt);
-    if (summary.openOrders > 0) {
-      throw new HttpError(409, `Hay ${summary.openOrders} ${summary.openOrders === 1 ? 'cuenta abierta' : 'cuentas abiertas'}. Cóbralas o cancélalas antes de cerrar el turno.`);
+    // Con mesas todavía comiendo se puede hacer el corte: esas cuentas pasan al siguiente turno y se cobran ahí.
+    if (summary.openOrders > 0 && !carryOpen) {
+      throw new HttpError(409, `Hay ${summary.openOrders} ${summary.openOrders === 1 ? 'cuenta abierta' : 'cuentas abiertas'}. Cóbralas o cancélalas, o cierra el turno pasándolas al siguiente.`);
     }
     const expected = toCents(summary.expectedCash);
     const counted = toCents(countedCash);
@@ -2645,6 +2696,18 @@ posRouter.post(
   }),
 );
 
+// Historial de cortes: los turnos cerrados, del más reciente al más viejo.
+posRouter.get(
+  '/locations/:locationId/pos/turns',
+  posAuth,
+  handler(async (req, res) => {
+    const { location } = await requireLocationAccess(req.userId, req.params.locationId, managerRoles);
+    if (await staffFrom(req, location.businessId)) throw new HttpError(403, 'Los cortes se ven desde la cuenta de administración, sin PIN');
+    const turns = await prisma.posTurn.findMany({ where: { locationId: location.id, closedAt: { not: null } }, orderBy: { closedAt: 'desc' }, take: 90 });
+    res.json({ ok: true, turns: turns.map((turn) => ({ ...presentTurn(turn), notes: turn.notes || null, summary: turn.summary || null })) });
+  }),
+);
+
 // ---------- Resumen al cerrar el turno ----------
 
 // Solo direcciones https públicas: el servidor no debe llamar a su propia red.
@@ -2677,7 +2740,9 @@ function turnDigest(location, turn, summary) {
     `Ticket promedio: ${peso(average)}`,
     ...(summary.methods || []).map((entry) => `  ${turnMethodLabels[entry.method] || entry.method}: ${peso(entry.amount)}`),
     `Propinas: ${peso(summary.tips)}`,
-    `Descuentos y cortesías: ${peso(summary.discounts)}`,
+    ...((summary.discountDetail || []).length
+      ? summary.discountDetail.map((entry) => `${entry.label}: ${peso(entry.amount)} en ${entry.count} ${entry.count === 1 ? 'cuenta' : 'cuentas'}${entry.percent !== null && entry.percent !== undefined ? `, ${entry.percent}% de ${peso(entry.consumed)}` : ''}`)
+      : [`Descuentos y cortesías: ${peso(summary.discounts)}`]),
     `Cuentas canceladas: ${summary.cancelled}`,
     '',
     `Gastos de caja: ${peso(summary.cashExpenses)}`,
@@ -3211,7 +3276,8 @@ posRouter.post(
       const table = data.tableId ? await prisma.posTable.findFirst({ where: { id: data.tableId, active: true, area: { locationId: location.id, active: true } } }) : null;
       if (!table) throw new HttpError(404, 'No encontramos esa mesa. Pídele ayuda a tu mesero.');
       // Solo con el restaurante abierto, y un pedido a la vez por mesa: así nadie llena de pedidos una mesa ajena.
-      if (!(await openTurnOf(location.id))) throw new HttpError(409, 'En este momento no estamos recibiendo pedidos desde la mesa. Llama a tu mesero.');
+      const liveTurn = await openTurnOf(location.id);
+      if (!liveTurn || turnIsStale(liveTurn)) throw new HttpError(409, 'En este momento no estamos recibiendo pedidos desde la mesa. Llama a tu mesero.');
       const waiting = await prisma.posWebOrder.findFirst({ where: { locationId: location.id, status: 'PENDIENTE', mode: 'MESA', payload: { path: ['tableId'], equals: table.id } }, select: { id: true } });
       if (waiting) throw new HttpError(409, 'Ya hay un pedido de esta mesa esperando a tu mesero. En cuanto lo acepte puedes mandar otro.');
       payload.tableName = table.name;
@@ -3284,7 +3350,7 @@ posRouter.post(
   posAuth,
   handler(async (req, res) => {
     const { row, location } = await requireWebOrder(req);
-    await requireOpenTurn(location.id);
+    await requireFreshTurn(location.id);
     const data = row.payload;
     const staff = await staffFrom(req, location.businessId);
     const [products, stations] = await Promise.all([

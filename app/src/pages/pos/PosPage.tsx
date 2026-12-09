@@ -7,6 +7,7 @@ import { TicketFooter, TicketHeader, TicketStyle } from './ticket'
 import { CashExpenses } from './CashExpenses'
 import { TurnPanel } from './TurnPanel'
 import { ReservationsPanel } from './ReservationsPanel'
+import { turnSince } from '../../lib/turnAge'
 import { clockLabel } from '../../lib/clock'
 import { CashMoves } from './CashMoves'
 import { TakeoutForm } from './TakeoutForm'
@@ -1373,12 +1374,15 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
       {!turnOpen && !ordering && !editMode && turn !== undefined && (
         <div className={`pos-turn${turn ? '' : ' is-closed'}`} role="status">
           {turn ? (
-            <span>Turno abierto por {turn.openedByName} desde las {clockTime.format(new Date(turn.openedAt))}</span>
+            <span>
+              Turno abierto por {turn.openedByName} desde {turnSince(turn.openedAt).text}
+              {turnSince(turn.openedAt).stale && <strong>. Viene de otro día: mientras no se cierre no se pueden abrir cuentas nuevas. Cobra lo pendiente, ciérralo y abre el de hoy.</strong>}
+            </span>
           ) : (
             <span><strong>No hay turno abierto.</strong> {canAuthorize ? 'Ábrelo para poder abrir mesas y cobrar.' : 'Pídele a un gerente que lo abra para poder abrir mesas y cobrar.'}</span>
           )}
           {canAuthorize && (
-            <button type="button" className={`pos-btn${turn ? '' : ' pos-btn-primary'}`} onClick={() => setTurnOpen(true)}>{turn ? 'Cerrar turno' : 'Abrir turno'}</button>
+            <button type="button" className={`pos-btn${turn ? '' : ' pos-btn-primary'}`} onClick={() => setTurnOpen(true)}>{turn ? 'Corte de caja' : 'Abrir turno'}</button>
           )}
         </div>
       )}

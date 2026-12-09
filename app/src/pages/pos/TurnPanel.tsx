@@ -48,7 +48,7 @@ export function TurnPanel({ token, locationId, onClose, onChanged }: { token: st
   return (
     <section className="pos-mine" aria-label="Turno">
       <div className="pos-mine-head">
-        <h2>{state?.turn ? 'Cerrar turno' : 'Abrir turno'}</h2>
+        <h2>{state?.turn ? 'Corte de caja: cerrar el turno' : 'Abrir turno'}</h2>
         <button type="button" className="pos-btn" onClick={onClose}>Volver</button>
       </div>
       {error && <p className="pos-alert pos-alert-error" role="alert">{error}</p>}
@@ -96,22 +96,33 @@ export function TurnPanel({ token, locationId, onClose, onChanged }: { token: st
             <li><span>Gastos pagados de la caja</span><span /><strong>{money.format(-Number(summary.cashExpenses))}</strong></li>
             {Number(summary.cashWithdrawn || 0) > 0 && <li><span>Retiros de caja</span><span /><strong>{money.format(-Number(summary.cashWithdrawn))}</strong></li>}
             {Number(summary.cashAdded || 0) > 0 && <li><span>Ingresos a caja</span><span /><strong>{money.format(Number(summary.cashAdded))}</strong></li>}
-            {Number(summary.discounts) > 0 && <li><span>Descuentos dados</span><span /><strong>{money.format(Number(summary.discounts))}</strong></li>}
+            {(summary.discountDetail || []).length > 0
+              ? (summary.discountDetail || []).map((entry) => (
+                  <li key={entry.kind}>
+                    <span>
+                      {entry.label || 'Descuentos'}, {entry.count} {entry.count === 1 ? 'cuenta' : 'cuentas'}
+                      {entry.percent !== null && entry.percent !== undefined ? ` (${entry.percent}% de ${money.format(Number(entry.consumed))} consumidos)` : ''}
+                    </span>
+                    <span />
+                    <strong>{money.format(-Number(entry.amount))}</strong>
+                  </li>
+                ))
+              : Number(summary.discounts) > 0 && <li><span>Descuentos y cortesías</span><span /><strong>{money.format(-Number(summary.discounts))}</strong></li>}
             {summary.cancelled > 0 && <li><span>Cuentas canceladas</span><span /><strong>{summary.cancelled}</strong></li>}
           </ul>
 
-          {summary.openOrders > 0 ? (
-            <p className="pos-alert pos-alert-error" role="alert">
-              Hay {summary.openOrders === 1 ? '1 cuenta abierta' : `${summary.openOrders} cuentas abiertas`}. Cóbralas o cancélalas antes de cerrar el turno.
+          {summary.openOrders > 0 && (
+            <p className="pos-alert pos-alert-error" role="status">
+              Hay {summary.openOrders === 1 ? '1 cuenta abierta' : `${summary.openOrders} cuentas abiertas`}. Puedes hacer el corte así: {summary.openOrders === 1 ? 'esa cuenta pasa' : 'esas cuentas pasan'} al siguiente turno y se {summary.openOrders === 1 ? 'cobra' : 'cobran'} ahí. No {summary.openOrders === 1 ? 'entra' : 'entran'} en este corte.
             </p>
-          ) : (
-            <form
+          )}
+          <form
               className="pos-form-stack"
               onSubmit={(event) => {
                 event.preventDefault()
                 if (!typed) return
                 act(async () => {
-                  const data = await posApi.closeTurn(token, locationId, Number(amount), notes.trim())
+                  const data = await posApi.closeTurn(token, locationId, Number(amount), notes.trim(), summary.openOrders > 0)
                   const gap = Number(data.turn.difference)
                   return gap === 0 ? 'Turno cerrado. La caja cuadra.' : `Turno cerrado con ${gap > 0 ? 'sobrante' : 'faltante'} de ${money.format(Math.abs(gap))}.`
                 })
@@ -127,9 +138,8 @@ export function TurnPanel({ token, locationId, onClose, onChanged }: { token: st
                 </p>
               )}
               <input aria-label="Notas del cierre" placeholder="Notas (opcional)" maxLength={500} value={notes} onChange={(event) => setNotes(event.target.value)} />
-              <button type="submit" className="pos-btn pos-btn-primary" disabled={busy || !typed}>Cerrar turno</button>
-            </form>
-          )}
+              <button type="submit" className="pos-btn pos-btn-primary" disabled={busy || !typed}>{summary.openOrders > 0 ? `Guardar corte y pasar ${summary.openOrders === 1 ? '1 cuenta' : `${summary.openOrders} cuentas`} al siguiente turno` : 'Guardar corte y cerrar turno'}</button>
+          </form>
         </>
       )}
     </section>
