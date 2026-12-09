@@ -18,6 +18,7 @@ import type {
   Order,
   OrderSummary,
   TurnInfo,
+  ReadyTicket,
   WebOrder,
   PayMethod,
   TableShape,
@@ -199,6 +200,10 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
   const [takeout, setTakeout] = useState<OrderSummary[]>([])
   // Pedidos del menú web que esperan a que alguien los acepte.
   const [webOrders, setWebOrders] = useState<WebOrder[]>([])
+  const [ready, setReady] = useState<ReadyTicket[]>([])
+  const [passing, setPassing] = useState(false)
+  const [passIds, setPassIds] = useState<string[]>([])
+  const [passTo, setPassTo] = useState('')
   const [webOpenId, setWebOpenId] = useState('')
   // Pestaña de pedidos para llevar y a domicilio, junto a las salas.
   const [sideView, setSideView] = useState('')
@@ -278,6 +283,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
     setTakeout(data.ordersWithoutTable || [])
     setTurn(data.turn ?? null)
     posApi.webOrders(token, location.id).then((web) => setWebOrders(web.orders)).catch(() => undefined)
+    posApi.ready(token, location.id).then((data) => setReady(data.tickets)).catch(() => undefined)
     setLoaded(true)
   }, [token, location])
 
@@ -442,6 +448,16 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
       // Hay tabletas que no permiten avisos del sistema.
     }
   }, [webOrders, chime])
+  // Lo que cocina o barra ya terminó: al mesero le avisa lo suyo, a gerencia y administración todo.
+  const readyForMe = useMemo(() => (staff && !staff.manager ? ready.filter((ticket) => ticket.mine) : ready), [ready, staff])
+  const knownReady = useRef<Set<string> | null>(null)
+  useEffect(() => {
+    const ids = readyForMe.flatMap((ticket) => ticket.items.map((item) => item.id))
+    const seen = knownReady.current
+    const fresh = ids.some((itemId) => !seen || !seen.has(itemId))
+    knownReady.current = new Set(ids)
+    if (fresh) chime()
+  }, [readyForMe, chime])
   const webPending = webOrders.length
   useEffect(() => {
     if (!webPending) return
@@ -502,6 +518,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
     setCancelId('')
     setNoteId('')
     setMoving(false)
+    setPassing(false)
     setSearch('')
     setError('')
     setNotice('')
@@ -1076,6 +1093,32 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
     })
   }
 
+  function passItems() {
+    if (!token || !order || !passTo || !passIds.length) return
+    run(async () => {
+      const data = await posApi.moveItems(token, order.id, passTo, passIds)
+      await loadFloor()
+      setOrder(data.order)
+      setPassing(false)
+      setPassIds([])
+      setPassTo('')
+      const target = areas.flatMap((item) => item.tables).find((table) => table.id === passTo)
+      setNotice(`${passIds.length === 1 ? 'Producto pasado' : `${passIds.length} productos pasados`} a ${target ? target.name : 'la otra mesa'}`)
+    })
+  }
+
+  function markDelivered(ticket: ReadyTicket, itemIds?: string[]) {
+    if (!token) return
+    run(async () => {
+      await posApi.markDelivered(token, ticket.orderId, itemIds)
+      await loadFloor()
+      if (order && order.id === ticket.orderId) {
+        const data = await posApi.order(token, order.id)
+        setOrder(data.order)
+      }
+    })
+  }
+
   // ---------- Render ----------
 
   if (!locations.length) {
@@ -1114,9 +1157,12 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
   const showTakeout = sideView === 'takeout' && !editMode
   const showStaff = sideView === 'staff' && !editMode
   const shownAccount = editMode ? undefined : accounts.find((item) => sideView === `account:${item.id}`)
-  const sideOpen = showTakeout || showStaff || Boolean(shownAccount)
+  const showReady = sideView === 'ready' && !editMode
+  const sideOpen = showTakeout || showStaff || showReady || Boolean(shownAccount)
   const ordering = Boolean(!editMode && selectedTable && order)
   const inKitchen = order ? order.items.filter((item) => item.status === 'ENVIADO').length : 0
+  // Destinos para pasar productos: cualquier mesa menos esta y las de otro mesero.
+  const passTables = areas.flatMap((item) => item.tables.filter((table) => table.id !== selectedTableId && !table.order?.locked).map((table) => ({ id: table.id, label: `${item.name}: ${table.name}${table.order ? ' (con cuenta abierta)' : ''}` })))
   const freeTables = areas.flatMap((item) => item.tables.filter((table) => !table.order).map((table) => ({ id: table.id, label: `${item.name}: ${table.name}` })))
   const query = plain(search.trim())
   const found = query
@@ -1297,6 +1343,13 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
         </div>
       )}
 
+      {!editMode && readyForMe.length > 0 && !showReady && (
+        <div className="pos-web-alert is-ready" role="status">
+          <strong>Listo para llevar: {readyForMe.map((ticket) => `${ticket.place} (${ticket.items.length})`).join(', ')}</strong>
+          <button type="button" className="pos-btn" onClick={() => (ordering ? tryLeave('map') : selectTable(''), setSideView('ready'))}>Ver entregas</button>
+        </div>
+      )}
+
       <div className="pos-body">
         {!ordering && (
           <section className="pos-main" aria-label="Mapa de mesas">
@@ -1363,6 +1416,10 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
               })}
               {!editMode && (
                 <>
+                  <button type="button" className={`pos-tab pos-tab-takeout${showReady ? ' is-active' : ''}`} onClick={() => { setSideView('ready'); selectTable('') }}>
+                    Entregas
+                    {readyForMe.length > 0 && <span className="pos-count" aria-label={`${readyForMe.length} mesas con algo listo`}>{readyForMe.length}</span>}
+                  </button>
                   <button type="button" className={`pos-tab pos-tab-takeout${showTakeout ? ' is-active' : ''}`} onClick={() => { setSideView('takeout'); selectTable('') }}>
                     Para llevar y domicilio
                     {takeoutList.length > 0 && <span className="pos-count" aria-label={`${takeoutList.length} pedidos abiertos`}>{takeoutList.length}</span>}
@@ -1396,6 +1453,41 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                 </span>
               )}
             </div>
+
+            {showReady && (
+              <section className="pos-ready" aria-label="Entregas pendientes">
+                <p className="pos-hint">Lo que cocina y barra ya terminaron. Toca "Ya lo llevé" cuando esté en la mesa.</p>
+                {!ready.length && <p className="pos-ready-empty">No hay nada esperando. Aquí aparece cada platillo en cuanto lo marcan listo.</p>}
+                <div className="pos-ready-list">
+                  {[...ready].sort((a, b) => Number(b.mine) - Number(a.mine) || b.minutes - a.minutes).map((ticket) => (
+                    <article key={ticket.orderId} className={`pos-ready-card${ticket.minutes >= 5 ? ' is-late' : ''}${staff && !staff.manager && !ticket.mine ? ' is-other' : ''}`}>
+                      <header>
+                        <h3>{ticket.place}</h3>
+                        <span className="q-mono">{ticket.minutes < 1 ? 'recién salió' : `${ticket.minutes} min esperando`}</span>
+                      </header>
+                      <p className="pos-hint">{[ticket.area, ticket.waiter ? `Atiende ${ticket.waiter}` : ''].filter(Boolean).join(', ')}</p>
+                      <ul>
+                        {ticket.items.map((item) => (
+                          <li key={item.id}>
+                            <div>
+                              <strong>{item.quantity} {item.name}</strong>
+                              {(item.details.length > 0 || item.notes) && <small>{[...item.details, item.notes].filter(Boolean).join(', ')}</small>}
+                              {item.station && <small>Sale de {item.station}</small>}
+                            </div>
+                            {ticket.items.length > 1 && (
+                              <button type="button" className="pos-link" disabled={busy} onClick={() => markDelivered(ticket, [item.id])}>Solo este</button>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                      <button type="button" className="pos-btn pos-btn-primary pos-btn-block" disabled={busy} onClick={() => markDelivered(ticket)}>
+                        {ticket.items.length > 1 ? `Ya llevé los ${ticket.items.length}` : 'Ya lo llevé'}
+                      </button>
+                    </article>
+                  ))}
+                </div>
+              </section>
+            )}
 
             {showTakeout && (
               <div className="pos-takeout">
@@ -1498,6 +1590,8 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                       ? 'locked'
                       : table.order.unsent > 0
                       ? 'unsent'
+                      : (table.order.ready || 0) > 0
+                      ? 'ready'
                       : table.order.status === 'PIDIO_CUENTA'
                       ? 'bill'
                       : table.order.pendingInKitchen > 0
@@ -1536,7 +1630,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                         <>
                           <span className="pos-table-meta q-mono">{fmtShort(table.order.total)}</span>
                           <span className="pos-table-meta">
-                            {table.order.unsent > 0 ? `${table.order.unsent} sin enviar` : `${minutesSince(table.order.openedAt)} min`}
+                            {table.order.unsent > 0 ? `${table.order.unsent} sin enviar` : (table.order.ready || 0) > 0 ? `${table.order.ready} por llevar` : `${minutesSince(table.order.openedAt)} min`}
                           </span>
                         </>
                       ) : (
@@ -1551,6 +1645,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
             {area && !editMode && !sideOpen && (
               <ul className="pos-legend">
                 <li><span className="pos-dot is-unsent"><TableIcon state="unsent" /></span> Falta enviar a cocina</li>
+                <li><span className="pos-dot is-ready"><TableIcon state="ready" /></span> Listo para llevar</li>
                 <li><span className="pos-dot is-free" /> Libre</li>
                 <li><span className="pos-dot is-busy"><TableIcon state="busy" /></span> Ocupada</li>
                 <li><span className="pos-dot is-kitchen"><TableIcon state="kitchen" /></span> Esperando cocina</li>
@@ -2143,7 +2238,40 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                   </div>
                 )}
 
-                {!payRows && !moving && (
+                {!payRows && passing && (
+                  <div className="pos-sheet">
+                    <h3>Pasar productos a otra mesa</h3>
+                    <p className="pos-hint">Marca lo que se va. Si la otra mesa ya tiene cuenta, se suma a esa; si está libre, se le abre una.</p>
+                    <ul className="pos-pass-list">
+                      {liveItems.filter((item) => !item.paidAt).map((item) => (
+                        <li key={item.id}>
+                          <label>
+                            <input
+                              type="checkbox"
+                              checked={passIds.includes(item.id)}
+                              onChange={(event) => setPassIds(event.target.checked ? [...passIds, item.id] : passIds.filter((itemId) => itemId !== item.id))}
+                            />
+                            <span>{item.quantity} {item.name}</span>
+                          </label>
+                        </li>
+                      ))}
+                    </ul>
+                    <select aria-label="Mesa de destino" value={passTo} onChange={(event) => setPassTo(event.target.value)}>
+                      <option value="">Elige la mesa de destino</option>
+                      {passTables.map((table) => (
+                        <option key={table.id} value={table.id}>{table.label}</option>
+                      ))}
+                    </select>
+                    <div className="pos-actions">
+                      <button type="button" className="pos-btn" onClick={() => setPassing(false)}>Regresar</button>
+                      <button type="button" className="pos-btn pos-btn-primary" disabled={busy || !passTo || !passIds.length} onClick={passItems}>
+                        Pasar{passIds.length ? ` (${passIds.length})` : ''}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {!payRows && !moving && !passing && (
                   <div className="pos-foot">
                     <div className="pos-total">
                       <span>{Number(order.paid || 0) > 0 ? 'Falta por cobrar' : 'Total'}</span>
@@ -2171,6 +2299,11 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                     >
                       Imprimir cuenta
                     </button>
+                    {!isTakeout && liveItems.some((item) => !item.paidAt) && (
+                      <button type="button" className="pos-link" onClick={() => { setPassing(true); setPassIds([]); setPassTo('') }}>
+                        Pasar productos a otra mesa
+                      </button>
+                    )}
                     {!isTakeout && (
                       <button type="button" className="pos-link" onClick={() => { setMoving(true); setMoveTo('') }}>
                         Cambiar de mesa
@@ -2266,6 +2399,8 @@ const tableIcons: Record<string, { label: string; paths: string[] }> = {
   kitchen: { label: 'Esperando cocina', paths: ['M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z', 'M12 7v5l3 2'] },
   // Impresora: ya se imprimió la cuenta.
   bill: { label: 'Pidió la cuenta', paths: ['M7 8V3h10v5', 'M7 17H4V8h16v9h-3', 'M7 14h10v7H7z'] },
+  // Campanilla de servicio: ya salió de cocina o barra y falta llevarlo.
+  ready: { label: 'Listo para llevar', paths: ['M4 18h16', 'M5 18a7 7 0 0 1 14 0', 'M12 8v3', 'M10 8h4'] },
   // Candado: la atiende otro mesero.
   locked: { label: 'De otro mesero', paths: ['M6 11h12v10H6z', 'M8 11V7a4 4 0 0 1 8 0v4'] },
 }
@@ -2274,7 +2409,7 @@ function TableIcon({ state }: { state: string }) {
   const icon = tableIcons[state]
   if (!icon) return null
   return (
-    <svg className="pos-table-icon" viewBox="0 0 24 24" role="img" aria-label={icon.label} fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+    <svg className="pos-table-icon" width="20" height="20" viewBox="0 0 24 24" role="img" aria-label={icon.label} fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
       {icon.paths.map((d) => <path key={d} d={d} />)}
     </svg>
   )

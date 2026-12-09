@@ -1040,6 +1040,52 @@ async function main() {
       JSON.stringify({ waiter: waiterWithdraws.status, tooMuch: tooMuch.status, withdrawn: withdrawn.status, total: withdrawn.json.total, summary: turnAfterMove.json.summary?.cashWithdrawn, boss: logForBoss.status, actions: [...new Set(actions)] }),
     );
 
+    console.log('\nEntrega y pasar productos');
+    const tokenForRunner = staffToken;
+    staffToken = '';
+    const runOrder = await call('POST', `/locations/${location.id}/pos/orders`, { tableId: tableId0 });
+    const runId = runOrder.json.order?.id;
+    const runItems = await call('POST', `/pos/orders/${runId}/items`, { items: [{ productId: alitas.json.product?.id, quantity: 1 }, { productId: cerveza.json.product?.id, quantity: 1 }] });
+    await call('POST', `/pos/orders/${runId}/send`);
+    const runAlitas = runItems.json.order?.items?.find((item) => item.productId === alitas.json.product?.id);
+    const runCerveza = runItems.json.order?.items?.find((item) => item.productId === cerveza.json.product?.id);
+    const readyBefore = await call('GET', `/locations/${location.id}/pos/ready`);
+    await call('POST', `/pos/order-items/${runAlitas?.id}/ready`);
+    const readyFloor = await call('GET', `/locations/${location.id}/pos/floor`);
+    const readyOnMap = (readyFloor.json.areas || []).flatMap((item) => item.tables).find((item) => item.order?.id === runId)?.order?.ready;
+    const readyList = await call('GET', `/locations/${location.id}/pos/ready`);
+    const readyTicket = (readyList.json.tickets || []).find((ticket) => ticket.orderId === runId);
+    const passed1 = await call('POST', `/pos/orders/${runId}/delivered`, {});
+    const readyAfter = await call('GET', `/locations/${location.id}/pos/ready`);
+    const runAfter = await call('GET', `/pos/orders/${runId}`);
+    check(
+      'lo que cocina marca listo aparece para el mesero con su mesa, y al marcarlo como llevado sale de la lista',
+      !(readyBefore.json.tickets || []).some((ticket) => ticket.orderId === runId) && readyOnMap === 1 && readyTicket?.items?.length === 1 && Boolean(readyTicket?.place) &&
+        passed1.status === 200 && passed1.json.delivered === 1 && !(readyAfter.json.tickets || []).some((ticket) => ticket.orderId === runId) &&
+        runAfter.json.order?.items?.find((item) => item.id === runAlitas?.id)?.status === 'ENTREGADO',
+      JSON.stringify({ before: readyBefore.status, map: readyOnMap, ticket: readyTicket?.items?.length, passed: passed1.status, delivered: passed1.json.delivered }),
+    );
+    const passTable = await call('POST', `/pos/areas/${area.json.area?.id}/tables`, { name: 'Mesa para pasar', seats: 2 });
+    const passTableId = passTable.json.table?.id;
+    const sameTable = await call('POST', `/pos/orders/${runId}/move-items`, { tableId: tableId0, itemIds: [runCerveza?.id] });
+    const strangeItem = await call('POST', `/pos/orders/${runId}/move-items`, { tableId: passTableId, itemIds: ['no-existe'] });
+    const passedItems = await call('POST', `/pos/orders/${runId}/move-items`, { tableId: passTableId, itemIds: [runCerveza?.id] });
+    const passFloor = await call('GET', `/locations/${location.id}/pos/floor`);
+    const passTarget = (passFloor.json.areas || []).flatMap((item) => item.tables).find((item) => item.id === passTableId)?.order;
+    const passedAgain = await call('POST', `/pos/orders/${runId}/move-items`, { tableId: passTableId, itemIds: [runAlitas?.id] });
+    const passLog = await call('GET', `/locations/${location.id}/pos/log`);
+    check(
+      'pasar productos a otra mesa: abre cuenta si estaba libre, se suman si ya tenía, y queda en la bitácora',
+      sameTable.status === 400 && strangeItem.status === 400 && passedItems.status === 200 && passedItems.json.order?.items?.length === 1 && passedItems.json.target?.items?.length === 1 &&
+        Boolean(passTarget?.id) && passTarget.id === passedItems.json.target?.id && passedAgain.status === 200 && passedAgain.json.target?.items?.length === 2 && passedAgain.json.target?.id === passTarget.id &&
+        Number(passedAgain.json.order?.subtotal) === 0 && (passLog.json.entries || []).some((entry) => entry.action === 'PRODUCTOS_MOVIDOS'),
+      JSON.stringify({ same: sameTable.status, strange: strangeItem.status, passed: passedItems.status, left: passedItems.json.order?.items?.length, target: passedItems.json.target?.items?.length, again: passedAgain.status, why: why(passedItems) }),
+    );
+    await call('DELETE', `/pos/orders/${runId}`);
+    await call('POST', `/pos/orders/${passedAgain.json.target?.id}/cancel`, { reason: 'Prueba' });
+    await call('PATCH', `/pos/tables/${passTableId}`, { active: false });
+    staffToken = tokenForRunner;
+
     console.log('\nTurno con ventas');
     const tokenAtEnd = staffToken;
     staffToken = '';

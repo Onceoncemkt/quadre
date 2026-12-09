@@ -50,6 +50,8 @@ export type OrderSummary = {
   total: string
   pendingInKitchen: number
   unsent: number
+  // Productos que ya salieron de cocina o barra y falta llevar a la mesa.
+  ready?: number
   employeeId?: string | null
   accountId?: string | null
 }
@@ -71,6 +73,18 @@ export type ModifierOption = { id: string; name: string; priceDelta: string }
 export type ModifierGroup = { id: string; name: string; minSelect: number; maxSelect: number; options: ModifierOption[] }
 export type MenuProduct = { id: string; name: string; price: string; soldOut?: boolean; modifierGroups: Array<{ groupId: string }> }
 export type MenuCategory = { id: string; name: string; products: MenuProduct[] }
+
+// Una mesa con productos listos para llevar.
+export type ReadyTicket = {
+  orderId: string
+  folio: number
+  place: string
+  area: string | null
+  waiter: string | null
+  mine: boolean
+  minutes: number
+  items: Array<{ id: string; name: string; quantity: number; notes: string | null; details: string[]; station: string | null; readyAt: string | null }>
+}
 
 export type OrderItem = {
   id: string
@@ -521,6 +535,11 @@ export const posApi = {
     request<{ item: OrderItem }>(token, 'POST', `/pos/order-items/${itemId}/cancel`, { reason }),
   moveOrder: (token: string, orderId: string, tableId: string) =>
     request<{ order: Order }>(token, 'POST', `/pos/orders/${orderId}/move`, { tableId }),
+  moveItems: (token: string, orderId: string, tableId: string, itemIds: string[]) =>
+    request<{ order: Order; target: Order }>(token, 'POST', `/pos/orders/${orderId}/move-items`, { tableId, itemIds }),
+  ready: (token: string, locationId: string) => request<{ tickets: ReadyTicket[]; total: number }>(token, 'GET', `/locations/${locationId}/pos/ready`),
+  markDelivered: (token: string, orderId: string, itemIds?: string[]) =>
+    request<{ delivered: number }>(token, 'POST', `/pos/orders/${orderId}/delivered`, itemIds ? { itemIds } : {}),
   pay: (
     token: string,
     orderId: string,

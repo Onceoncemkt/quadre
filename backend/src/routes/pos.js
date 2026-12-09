@@ -147,6 +147,8 @@ const addItemsSchema = z.object({
 });
 const cancelSchema = z.object({ reason: z.string().trim().min(1) });
 const moveSchema = z.object({ tableId: id });
+const moveItemsSchema = z.object({ tableId: id, itemIds: z.array(id).min(1).max(80) });
+const deliveredSchema = z.object({ itemIds: z.array(id).max(80).optional() });
 const itemNoteSchema = z.object({ notes: z.string().trim().max(200) });
 const paySchema = z.object({
   discount: z.coerce.number().min(0).optional(),
@@ -1545,6 +1547,8 @@ posRouter.get(
       accountId: order.accountId,
       pendingInKitchen: order.items.filter((item) => item.status === 'ENVIADO').length,
       unsent: order.items.filter((item) => item.status === 'CAPTURADO').length,
+      // Ya salió de cocina o barra y falta llevarlo a la mesa.
+      ready: order.items.filter((item) => item.status === 'LISTO').length,
     }));
     const byTable = new Map(summaries.filter((s) => s.tableId).map((s) => [s.tableId, s]));
     res.json({
@@ -1852,6 +1856,117 @@ posRouter.post(
     const origin = order.tableId ? await prisma.posTable.findUnique({ where: { id: order.tableId }, select: { name: true } }) : null;
     await audit(req, location, 'CAMBIO_MESA', `Cuenta ${order.folio}: de ${origin ? origin.name : 'sin mesa'} a ${table.name}`, { orderId: order.id });
     res.json({ ok: true, order: presentOrder(updated) });
+  }),
+);
+
+// Pasa algunos productos a otra mesa: a la cuenta que ya tenga abierta o, si
+// está libre, a una cuenta nueva del mismo mesero.
+posRouter.post(
+  '/pos/orders/:orderId/move-items',
+  posAuth,
+  handler(async (req, res) => {
+    const { order, location } = await requireOrderAccess(req.userId, req.params.orderId);
+    await requireOwnOrder(req, order, location.businessId);
+    if (!openOrderStatuses.includes(order.status)) throw new HttpError(409, 'La orden ya está cerrada');
+    if (isTab(order)) throw new HttpError(400, 'De esta cuenta no se pasan productos a una mesa');
+    const { tableId, itemIds } = moveItemsSchema.parse(req.body);
+    if (tableId === order.tableId) throw new HttpError(400, 'Esos productos ya están en esa mesa');
+    const wanted = [...new Set(itemIds)];
+    const items = await prisma.posOrderItem.findMany({ where: { id: { in: wanted }, orderId: order.id } });
+    if (items.length !== wanted.length) throw new HttpError(400, 'Alguno de esos productos no es de esta cuenta');
+    if (items.some((item) => item.status === 'CANCELADO')) throw new HttpError(400, 'Un producto cancelado no se puede pasar');
+    if (items.some((item) => item.paidAt)) throw new HttpError(409, 'Un producto ya pagado no se puede pasar');
+    const table = await prisma.posTable.findFirst({
+      where: { id: tableId, active: true, area: { locationId: order.locationId, active: true } },
+    });
+    if (!table) throw new HttpError(400, 'La mesa no pertenece a esta sucursal');
+    let target = await prisma.posOrder.findFirst({ where: { tableId, status: { in: openOrderStatuses } } });
+    if (target) {
+      await requireOwnOrder(req, target, location.businessId);
+    } else {
+      await requireOpenTurn(location.id);
+      for (let attempt = 0; attempt < 3 && !target; attempt += 1) {
+        const last = await prisma.posOrder.aggregate({ where: { locationId: location.id }, _max: { folio: true } });
+        try {
+          target = await prisma.posOrder.create({
+            data: { type: 'MESA', tableId, locationId: location.id, folio: (last._max.folio || 0) + 1, openedById: accountId(req), staffId: order.staffId },
+          });
+        } catch (error) {
+          if (!error || error.code !== 'P2002' || attempt === 2) throw error;
+        }
+      }
+    }
+    // En la otra mesa los comensales son otros: el producto llega "para compartir".
+    await prisma.posOrderItem.updateMany({ where: { id: { in: wanted }, orderId: order.id }, data: { orderId: target.id, seat: null } });
+    const [from, to] = await Promise.all([
+      prisma.posOrder.findUnique({ where: { id: order.id }, include: orderInclude }),
+      prisma.posOrder.findUnique({ where: { id: target.id }, include: orderInclude }),
+    ]);
+    const names = items.map((item) => `${item.quantity} ${item.name}`).join(', ');
+    await audit(req, location, 'PRODUCTOS_MOVIDOS', `De ${placeName(from) || `cuenta ${from.folio}`} a ${table.name}: ${names}`, { orderId: order.id, amount: fromCents(orderSubtotalCents(items)) });
+    res.json({ ok: true, order: presentOrder(from), target: presentOrder(to) });
+  }),
+);
+
+// Lo que ya salió de cocina o barra y falta llevar a la mesa.
+posRouter.get(
+  '/locations/:locationId/pos/ready',
+  posAuth,
+  handler(async (req, res) => {
+    const { location } = await requireLocationAccess(req.userId, req.params.locationId);
+    const staff = await staffFrom(req, location.businessId);
+    const items = await prisma.posOrderItem.findMany({
+      where: { status: 'LISTO', order: { locationId: location.id, status: { in: openOrderStatuses } } },
+      orderBy: { readyAt: 'asc' },
+      include: {
+        modifiers: true,
+        station: { select: { name: true } },
+        order: { include: { table: { select: { name: true, area: { select: { name: true } } } }, staff: { select: { id: true, name: true } }, openedBy: { select: { name: true } } } },
+      },
+    });
+    const now = Date.now();
+    const tickets = new Map();
+    items.forEach(({ order, ...item }) => {
+      if (!tickets.has(order.id)) {
+        tickets.set(order.id, {
+          orderId: order.id,
+          folio: order.folio,
+          place: placeName(order) || `Cuenta ${order.folio}`,
+          area: order.table && order.table.area ? order.table.area.name : null,
+          waiter: order.staff ? order.staff.name : order.openedBy ? order.openedBy.name : null,
+          // Con PIN de mesero: lo suyo va primero. Lo que no tiene mesero es de todos.
+          mine: Boolean(staff && (!order.staffId || order.staffId === staff.id)),
+          since: item.readyAt,
+          items: [],
+        });
+      }
+      tickets.get(order.id).items.push({
+        id: item.id,
+        name: item.name,
+        quantity: item.quantity,
+        notes: item.notes,
+        details: item.modifiers.map((modifier) => modifier.name),
+        station: item.station ? item.station.name : null,
+        readyAt: item.readyAt,
+      });
+    });
+    const list = [...tickets.values()].map((ticket) => ({ ...ticket, minutes: ticket.since ? Math.floor((now - new Date(ticket.since).getTime()) / 60000) : 0 }));
+    res.json({ ok: true, tickets: list, total: items.length });
+  }),
+);
+
+// El mesero marca que ya llevó a la mesa todo lo que estaba listo (o solo algunos productos).
+posRouter.post(
+  '/pos/orders/:orderId/delivered',
+  posAuth,
+  handler(async (req, res) => {
+    const { order } = await requireOrderAccess(req.userId, req.params.orderId);
+    const { itemIds } = deliveredSchema.parse(req.body || {});
+    const done = await prisma.posOrderItem.updateMany({
+      where: { orderId: order.id, status: 'LISTO', ...(itemIds && itemIds.length ? { id: { in: itemIds } } : {}) },
+      data: { status: 'ENTREGADO', deliveredAt: new Date() },
+    });
+    res.json({ ok: true, delivered: done.count });
   }),
 );
 
