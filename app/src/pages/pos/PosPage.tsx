@@ -387,6 +387,68 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
     }
   }, [token, location, fail])
 
+  // Aviso de pedido web: suena al entrar uno nuevo y repite mientras siga sin aceptar.
+  const knownWeb = useRef<Set<string> | null>(null)
+  const audio = useRef<AudioContext | null>(null)
+  const chime = useCallback(() => {
+    try {
+      const ctx = audio.current
+      if (!ctx || ctx.state !== 'running') return
+      ;[0, 0.22, 0.44].forEach((delay, index) => {
+        const osc = ctx.createOscillator()
+        const gain = ctx.createGain()
+        osc.frequency.value = index === 2 ? 1175 : 880
+        gain.gain.setValueAtTime(0.0001, ctx.currentTime + delay)
+        gain.gain.exponentialRampToValueAtTime(0.5, ctx.currentTime + delay + 0.02)
+        gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + delay + 0.2)
+        osc.connect(gain).connect(ctx.destination)
+        osc.start(ctx.currentTime + delay)
+        osc.stop(ctx.currentTime + delay + 0.22)
+      })
+    } catch {
+      // Sin sonido el aviso en pantalla sigue ahí.
+    }
+  }, [])
+  // El navegador solo deja sonar después de un toque en la pantalla.
+  useEffect(() => {
+    function unlock() {
+      try {
+        if (!audio.current) {
+          const Ctor = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+          if (Ctor) audio.current = new Ctor()
+        }
+        audio.current?.resume().catch(() => undefined)
+        // Una sola vez: permiso para avisar aunque la pantalla esté en otra pestaña.
+        if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission().catch(() => undefined)
+      } catch {
+        // Tableta sin audio.
+      }
+    }
+    window.addEventListener('pointerdown', unlock)
+    return () => window.removeEventListener('pointerdown', unlock)
+  }, [])
+  useEffect(() => {
+    const seen = knownWeb.current
+    const fresh = webOrders.filter((web) => !seen || !seen.has(web.id))
+    knownWeb.current = new Set(webOrders.map((web) => web.id))
+    if (!fresh.length) return
+    chime()
+    try {
+      if ('Notification' in window && Notification.permission === 'granted' && document.hidden) {
+        const first = fresh[0]
+        new Notification('Pedido web nuevo', { body: `${first.customerName}, ${first.mode === 'DOMICILIO' ? 'a domicilio' : 'para recoger'}, ${fmt(Number(first.total))}`, tag: `web-${first.id}` })
+      }
+    } catch {
+      // Hay tabletas que no permiten avisos del sistema.
+    }
+  }, [webOrders, chime])
+  const webPending = webOrders.length
+  useEffect(() => {
+    if (!webPending) return
+    const timer = window.setInterval(chime, 20000)
+    return () => window.clearInterval(timer)
+  }, [webPending, chime])
+
   // La sala se refresca sola para ver lo que hacen otros meseros y la cocina.
   useEffect(() => {
     if (editMode) return
@@ -1226,6 +1288,15 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
         </section>
       )}
 
+      {!editMode && webOrders.length > 0 && (ordering || sideOpen) && (
+        <div className="pos-web-alert" role="alert">
+          <strong>
+            {webOrders.length === 1 ? `Pedido web nuevo de ${webOrders[0].customerName}` : `${webOrders.length} pedidos web por aceptar`}
+          </strong>
+          <button type="button" className="pos-btn" onClick={() => (ordering ? tryLeave('map') : (setSideView(''), selectTable('')))}>Ver en el mapa</button>
+        </div>
+      )}
+
       <div className="pos-body">
         {!ordering && (
           <section className="pos-main" aria-label="Mapa de mesas">
@@ -1457,6 +1528,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                       onPointerUp={onTablePointerUp}
                       onPointerCancel={onTablePointerUp}
                     >
+                      <TableIcon state={state} />
                       <span className="pos-table-name">{table.name.replace(/^Mesa\s+/i, '')}</span>
                       {lockedBy ? (
                         <span className="pos-table-meta">{lockedBy.split(' ')[0]}</span>
@@ -1478,12 +1550,12 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
 
             {area && !editMode && !sideOpen && (
               <ul className="pos-legend">
-                <li><span className="pos-dot is-unsent" /> Falta enviar a cocina</li>
+                <li><span className="pos-dot is-unsent"><TableIcon state="unsent" /></span> Falta enviar a cocina</li>
                 <li><span className="pos-dot is-free" /> Libre</li>
-                <li><span className="pos-dot is-busy" /> Ocupada</li>
-                <li><span className="pos-dot is-kitchen" /> Esperando cocina</li>
-                <li><span className="pos-dot is-bill" /> Pidió la cuenta</li>
-                {staff && !staff.manager && <li><span className="pos-dot is-locked" /> De otro mesero</li>}
+                <li><span className="pos-dot is-busy"><TableIcon state="busy" /></span> Ocupada</li>
+                <li><span className="pos-dot is-kitchen"><TableIcon state="kitchen" /></span> Esperando cocina</li>
+                <li><span className="pos-dot is-bill"><TableIcon state="bill" /></span> Pidió la cuenta</li>
+                {staff && !staff.manager && <li><span className="pos-dot is-locked"><TableIcon state="locked" /></span> De otro mesero</li>}
               </ul>
             )}
 
@@ -2181,5 +2253,29 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
         </section>
       )}
     </div>
+  )
+}
+
+// Un dibujo por estado, para leer el mapa sin depender solo del color.
+const tableIcons: Record<string, { label: string; paths: string[] }> = {
+  // Campana: hay productos sin mandar a cocina.
+  unsent: { label: 'Falta enviar a cocina', paths: ['M6 16V11a6 6 0 0 1 12 0v5l2 2H4z', 'M10 21h4', 'M12 2v3'] },
+  // Cubiertos: están comiendo, todo entregado.
+  busy: { label: 'Ocupada', paths: ['M7 3v7a2 2 0 0 0 4 0V3', 'M9 3v18', 'M17 21V3c-2 1-3 4-3 8h3'] },
+  // Reloj: cocina todavía debe algo.
+  kitchen: { label: 'Esperando cocina', paths: ['M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z', 'M12 7v5l3 2'] },
+  // Impresora: ya se imprimió la cuenta.
+  bill: { label: 'Pidió la cuenta', paths: ['M7 8V3h10v5', 'M7 17H4V8h16v9h-3', 'M7 14h10v7H7z'] },
+  // Candado: la atiende otro mesero.
+  locked: { label: 'De otro mesero', paths: ['M6 11h12v10H6z', 'M8 11V7a4 4 0 0 1 8 0v4'] },
+}
+
+function TableIcon({ state }: { state: string }) {
+  const icon = tableIcons[state]
+  if (!icon) return null
+  return (
+    <svg className="pos-table-icon" viewBox="0 0 24 24" role="img" aria-label={icon.label} fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+      {icon.paths.map((d) => <path key={d} d={d} />)}
+    </svg>
   )
 }
