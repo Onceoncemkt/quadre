@@ -1086,6 +1086,25 @@ async function main() {
     await call('PATCH', `/pos/tables/${passTableId}`, { active: false });
     staffToken = tokenForRunner;
 
+    console.log('\nReportes');
+    const tokenForReport = staffToken;
+    staffToken = bossToken;
+    const reportForBoss = await call('GET', `/locations/${location.id}/pos/report`);
+    staffToken = '';
+    const report = await call('GET', `/locations/${location.id}/pos/report`);
+    const reportSales = await call('GET', `/locations/${location.id}/pos/sales`);
+    staffToken = tokenForReport;
+    const rep = report.json;
+    check(
+      'el reporte del día cuadra con las ventas, compara con la semana pasada, reparte por hora y por mesero y mide a cocina',
+      reportForBoss.status === 403 && report.status === 200 && Number(rep.summary?.total) > 0 && Math.round(Number(rep.summary?.total) * 100) === Math.round(Number(reportSales.json.summary?.total) * 100) &&
+        rep.summary?.orders === reportSales.json.summary?.sales && rep.lastWeek?.change === null &&
+        Math.round((rep.byHour || []).reduce((sum, slot) => sum + Number(slot.total), 0) * 100) === Math.round(Number(rep.summary?.total) * 100) &&
+        (rep.byWaiter || []).length > 0 && (rep.byWaiter || []).every((row) => typeof row.cancelled === 'number') &&
+        (rep.kitchen?.byStation || []).some((station) => station.items > 0 && station.averageMinutes !== null) && rep.kitchen?.delivered >= 1,
+      JSON.stringify({ boss: reportForBoss.status, status: report.status, total: rep.summary?.total, sales: reportSales.json.summary?.total, orders: rep.summary?.orders, salesCount: reportSales.json.summary?.sales, hours: (rep.byHour || []).length, waiters: (rep.byWaiter || []).length, stations: rep.kitchen?.byStation, delivered: rep.kitchen?.delivered }).slice(0, 500),
+    );
+
     console.log('\nTurno con ventas');
     const tokenAtEnd = staffToken;
     staffToken = '';

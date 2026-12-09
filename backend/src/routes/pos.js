@@ -3436,6 +3436,122 @@ function mexicoDayRange(dateString) {
   return { start, end: new Date(start.getTime() + 24 * 60 * 60 * 1000) };
 }
 
+// Reporte del día para la administración: cómo va contra la semana pasada,
+// a qué hora se vende, cómo le fue a cada mesero y qué tan rápido sale cocina.
+posRouter.get(
+  '/locations/:locationId/pos/report',
+  posAuth,
+  handler(async (req, res) => {
+    const { location } = await requireLocationAccess(req.userId, req.params.locationId, managerRoles);
+    if (await staffFrom(req, location.businessId)) throw new HttpError(403, 'Los reportes se ven desde la cuenta de administración, sin PIN');
+    const date = typeof req.query.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.date) ? req.query.date : mexicoToday();
+    const range = mexicoDayRange(date);
+    if (!range) throw new HttpError(400, 'Fecha inválida');
+    const week = 7 * 24 * 60 * 60 * 1000;
+    const [orders, before, stations] = await Promise.all([
+      prisma.posOrder.findMany({
+        where: { locationId: location.id, openedAt: { gte: range.start, lt: range.end } },
+        include: { staff: { select: { name: true } }, openedBy: { select: { name: true } }, items: { include: { modifiers: true } }, payments: true },
+      }),
+      prisma.posOrder.findMany({
+        where: { locationId: location.id, status: 'PAGADA', openedAt: { gte: new Date(range.start.getTime() - week), lt: new Date(range.end.getTime() - week) } },
+        select: { total: true, openedAt: true },
+      }),
+      prisma.posStation.findMany({ where: { locationId: location.id }, select: { id: true, name: true, lateAfterMin: true } }),
+    ]);
+    const minutesBetween = (from, to) => (new Date(to).getTime() - new Date(from).getTime()) / 60000;
+    const average = (list) => (list.length ? Math.round((list.reduce((sum, value) => sum + value, 0) / list.length) * 10) / 10 : null);
+    const mexicoHour = (value) => (new Date(value).getUTCHours() + 18) % 24;
+
+    const paid = orders.filter((order) => order.status === 'PAGADA');
+    const totalCents = paid.reduce((sum, order) => sum + toCents(order.total), 0);
+    const tipCents = paid.reduce((sum, order) => sum + order.payments.reduce((inner, payment) => inner + toCents(payment.tip), 0), 0);
+    // Lo que se dio como descuento o cortesía; las cuentas de empleado y comunes llevan su regla aparte.
+    const discountCents = paid.filter((order) => !isTab(order)).reduce((sum, order) => sum + toCents(order.discount), 0);
+    const lostItems = orders.flatMap((order) => order.items.filter((item) => item.status === 'CANCELADO' && item.sentAt));
+    const beforeCents = before.reduce((sum, order) => sum + toCents(order.total), 0);
+
+    const hours = new Map();
+    paid.forEach((order) => {
+      const hour = mexicoHour(order.openedAt);
+      const slot = hours.get(hour) || { hour, total: 0, orders: 0, before: 0 };
+      slot.total += toCents(order.total);
+      slot.orders += 1;
+      hours.set(hour, slot);
+    });
+    before.forEach((order) => {
+      const hour = mexicoHour(order.openedAt);
+      const slot = hours.get(hour) || { hour, total: 0, orders: 0, before: 0 };
+      slot.before += toCents(order.total);
+      hours.set(hour, slot);
+    });
+
+    const waiters = new Map();
+    orders.forEach((order) => {
+      if (isTab(order)) return;
+      const name = order.staff ? order.staff.name : order.openedBy ? order.openedBy.name : 'Sin mesero';
+      const row = waiters.get(name) || { name, sales: 0, orders: 0, tips: 0, discounts: 0, cancelled: 0, cancelledAmount: 0, waits: [] };
+      if (order.status === 'PAGADA') {
+        row.sales += toCents(order.total);
+        row.orders += 1;
+        row.tips += order.payments.reduce((sum, payment) => sum + toCents(payment.tip), 0);
+        row.discounts += toCents(order.discount);
+      }
+      order.items.forEach((item) => {
+        if (item.status === 'CANCELADO' && item.sentAt) {
+          row.cancelled += 1;
+          row.cancelledAmount += lineCents(item);
+        }
+        if (item.readyAt && item.deliveredAt) row.waits.push(minutesBetween(item.readyAt, item.deliveredAt));
+      });
+      waiters.set(name, row);
+    });
+
+    // Cocina y barra: del envío a "listo". Solo cuenta lo que sí marcaron listo.
+    const made = orders.flatMap((order) => order.items.filter((item) => item.status !== 'CANCELADO' && item.sentAt && item.readyAt && item.stationId));
+    const byStation = stations
+      .map((station) => {
+        const own = made.filter((item) => item.stationId === station.id);
+        const times = own.map((item) => minutesBetween(item.sentAt, item.readyAt));
+        return { name: station.name, items: own.length, averageMinutes: average(times), late: times.filter((minutes) => minutes >= station.lateAfterMin).length, lateAfter: station.lateAfterMin };
+      })
+      .filter((station) => station.items > 0);
+    const products = new Map();
+    made.forEach((item) => {
+      const row = products.get(item.name) || { name: item.name, times: [] };
+      row.times.push(minutesBetween(item.sentAt, item.readyAt));
+      products.set(item.name, row);
+    });
+    const slowest = [...products.values()]
+      .map((row) => ({ name: row.name, items: row.times.length, averageMinutes: average(row.times) }))
+      .sort((a, b) => b.averageMinutes - a.averageMinutes)
+      .slice(0, 8);
+    const allWaits = [...waiters.values()].flatMap((row) => row.waits);
+
+    res.json({
+      ok: true,
+      date,
+      summary: {
+        total: fromCents(totalCents),
+        orders: paid.length,
+        averageTicket: fromCents(paid.length ? Math.round(totalCents / paid.length) : 0),
+        tips: fromCents(tipCents),
+        discounts: fromCents(discountCents),
+        cancelledItems: lostItems.length,
+        cancelledAmount: fromCents(lostItems.reduce((sum, item) => sum + lineCents(item), 0)),
+        cancelledOrders: orders.filter((order) => order.status === 'CANCELADA').length,
+        open: orders.filter((order) => openOrderStatuses.includes(order.status)).length,
+      },
+      lastWeek: { total: fromCents(beforeCents), orders: before.length, change: beforeCents > 0 ? Math.round(((totalCents - beforeCents) / beforeCents) * 1000) / 10 : null },
+      byHour: [...hours.values()].sort((a, b) => a.hour - b.hour).map((slot) => ({ hour: slot.hour, total: fromCents(slot.total), orders: slot.orders, lastWeek: fromCents(slot.before) })),
+      byWaiter: [...waiters.values()]
+        .sort((a, b) => b.sales - a.sales)
+        .map((row) => ({ name: row.name, sales: fromCents(row.sales), orders: row.orders, averageTicket: fromCents(row.orders ? Math.round(row.sales / row.orders) : 0), tips: fromCents(row.tips), discounts: fromCents(row.discounts), cancelled: row.cancelled, cancelledAmount: fromCents(row.cancelledAmount), deliveryMinutes: average(row.waits), delivered: row.waits.length })),
+      kitchen: { byStation, slowest, deliveryMinutes: average(allWaits), delivered: allWaits.length },
+    });
+  }),
+);
+
 // Borrador del corte: lo cobrado ese día que todavía no entra a ningún cierre,
 // agrupado como lo pide el cierre de turno (canal y forma de pago).
 posRouter.get(
