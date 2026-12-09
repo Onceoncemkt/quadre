@@ -1271,6 +1271,27 @@ async function main() {
       JSON.stringify({ empty: hookEmpty.status, local: hookLocal.status, private: hookPrivate.status, noTest: hookNoTest.status, saved: hookSaved.status, boss: hookBoss.status, cleared: hookCleared.status }),
     );
 
+    console.log('\nIngreso a caja');
+    const tokenForDeposit = staffToken;
+    staffToken = '';
+    const depositBefore = (await call('GET', `/locations/${location.id}/pos/turn`)).json.summary;
+    staffToken = waiterToken;
+    const depositWaiter = await call('POST', `/locations/${location.id}/pos/cash-moves`, { kind: 'INGRESO', amount: 120, reason: 'Cambio' });
+    staffToken = bossToken;
+    const depositNoReason = await call('POST', `/locations/${location.id}/pos/cash-moves`, { kind: 'INGRESO', amount: 120, reason: '' });
+    const deposited = await call('POST', `/locations/${location.id}/pos/cash-moves`, { kind: 'INGRESO', amount: 120, reason: 'Cambio que trajo la dueña' });
+    staffToken = '';
+    const depositAfter = (await call('GET', `/locations/${location.id}/pos/turn`)).json.summary;
+    const depositLog = await call('GET', `/locations/${location.id}/pos/log`);
+    staffToken = tokenForDeposit;
+    check(
+      'ingreso a caja: un gerente mete efectivo con su motivo, sube lo que debe haber en caja sin contar como venta, y queda en la bitácora',
+      depositWaiter.status === 403 && depositNoReason.status === 400 && deposited.status === 201 && deposited.json.added === '120.00' && deposited.json.moves?.[0]?.kind === 'INGRESO' &&
+        Math.round((Number(depositAfter?.expectedCash) - Number(depositBefore?.expectedCash)) * 100) === 12000 && depositAfter?.sales === depositBefore?.sales && depositAfter?.cashWithdrawn === depositBefore?.cashWithdrawn &&
+        (depositLog.json.entries || []).some((entry) => entry.action === 'INGRESO_CAJA'),
+      JSON.stringify({ waiter: depositWaiter.status, noReason: depositNoReason.status, deposited: deposited.status, added: deposited.json.added, before: depositBefore?.expectedCash, after: depositAfter?.expectedCash }),
+    );
+
     console.log('\nReportes');
     const tokenForReport = staffToken;
     staffToken = bossToken;
@@ -1300,9 +1321,9 @@ async function main() {
     const closeBusy = stillOpen ? await call('POST', `/locations/${location.id}/pos/turn/close`, { countedCash: 0 }) : null;
     staffToken = tokenAtEnd;
     check(
-      'el turno suma lo cobrado y calcula el efectivo esperado: fondo más efectivo menos gastos y retiros de caja',
+      'el turno suma lo cobrado y calcula el efectivo esperado: fondo más efectivo e ingresos, menos gastos y retiros de caja',
       Number(sum.sales) > 0 && Number(sum.cash) > 0 &&
-        Math.round(Number(sum.expectedCash) * 100) === Math.round((500 + Number(sum.cash) - Number(sum.cashExpenses) - Number(sum.cashWithdrawn)) * 100) &&
+        Math.round(Number(sum.expectedCash) * 100) === Math.round((500 + Number(sum.cash) + Number(sum.cashAdded) - Number(sum.cashExpenses) - Number(sum.cashWithdrawn)) * 100) && Number(sum.cashAdded) === 120 &&
         sum.openOrders === stillOpen && (!closeBusy || closeBusy.status === 409),
       JSON.stringify(sum).slice(0, 300),
     );

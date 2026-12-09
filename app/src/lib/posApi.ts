@@ -228,7 +228,7 @@ export type CustomerHistory = {
   favorites: Array<{ name: string; quantity: number }>
   orders: Array<{ id: string; folio: number; at: string; type: string; status: string; total: string; detail: string }>
 }
-export type CashMoves = { turnOpen: boolean; total: string; moves: Array<{ id: string; amount: string; reason: string; by: string; at: string }> }
+export type CashMoves = { turnOpen: boolean; total: string; added?: string; moves: Array<{ id: string; kind?: 'RETIRO' | 'INGRESO'; amount: string; reason: string; by: string; at: string }> }
 export type LogEntry = { id: string; at: string; by: string; action: string; detail: string; amount: string | null }
 export type PosAccountInfo = { id: string; name: string; discountPct?: number }
 export type TurnInfo = { id: string; openedAt: string; openedByName: string; openingCash?: string }
@@ -251,6 +251,8 @@ export type TurnSummary = {
   cash: string
   cashExpenses: string
   cashWithdrawn?: string
+  // Efectivo que se metió a la caja durante el turno (cambio, más fondo).
+  cashAdded?: string
   expectedCash: string
 }
 export type TurnState = { turn: TurnInfo | null; summary: TurnSummary | null; last: TurnRecord | null }
@@ -626,8 +628,8 @@ export const posApi = {
       ...(extra.courtesy ? { courtesy: true } : {}),
     }),
   cashMoves: (token: string, locationId: string) => request<CashMoves>(token, 'GET', `/locations/${locationId}/pos/cash-moves`),
-  addCashMove: (token: string, locationId: string, amount: number, reason: string) =>
-    request<CashMoves>(token, 'POST', `/locations/${locationId}/pos/cash-moves`, { amount, reason }),
+  addCashMove: (token: string, locationId: string, amount: number, reason: string, kind: 'RETIRO' | 'INGRESO' = 'RETIRO') =>
+    request<CashMoves>(token, 'POST', `/locations/${locationId}/pos/cash-moves`, { amount, reason, kind }),
   summaryWebhook: (token: string, locationId: string) => request<{ url: string }>(token, 'GET', `/locations/${locationId}/pos/summary-webhook`),
   saveSummaryWebhook: (token: string, locationId: string, url: string) => request<{ url: string }>(token, 'PUT', `/locations/${locationId}/pos/summary-webhook`, { url }),
   testSummaryWebhook: (token: string, locationId: string) => request<{ text: string }>(token, 'POST', `/locations/${locationId}/pos/summary-webhook/test`),

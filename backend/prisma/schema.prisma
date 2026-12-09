@@ -897,6 +897,8 @@ model PosAccount {
 model PosCashMove {
   id         String   @id @default(cuid())
   locationId String
+  // RETIRO saca efectivo de la caja; INGRESO lo mete (cambio, más fondo).
+  kind       String   @default("RETIRO")
   amount     Decimal  @db.Decimal(12, 2)
   reason     String
   byName     String

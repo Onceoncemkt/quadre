@@ -221,6 +221,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
   const [discountReason, setDiscountReason] = useState('')
   const [courtesy, setCourtesy] = useState(false)
   const [movesOpen, setMovesOpen] = useState(false)
+  const [movesKind, setMovesKind] = useState<'RETIRO' | 'INGRESO'>('RETIRO')
   // En una cuenta común: de quién es lo que se está comandando.
   const [forWhom, setForWhom] = useState('')
   // Motivo al cancelar toda la cuenta; null = no se está cancelando.
@@ -1268,7 +1269,8 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
           {canAuthorize && (
             <>
               <button type="button" className="pos-btn" aria-expanded={cashOpen} onClick={() => { setCashOpen(!cashOpen); setMovesOpen(false) }}>Gasto de caja</button>
-              <button type="button" className="pos-btn" aria-expanded={movesOpen} onClick={() => { setMovesOpen(!movesOpen); setCashOpen(false) }}>Retiro de caja</button>
+              <button type="button" className="pos-btn" aria-expanded={movesOpen && movesKind === 'RETIRO'} onClick={() => { setMovesOpen(!(movesOpen && movesKind === 'RETIRO')); setMovesKind('RETIRO'); setCashOpen(false) }}>Retiro de caja</button>
+              <button type="button" className="pos-btn" aria-expanded={movesOpen && movesKind === 'INGRESO'} onClick={() => { setMovesOpen(!(movesOpen && movesKind === 'INGRESO')); setMovesKind('INGRESO'); setCashOpen(false) }}>Ingreso a caja</button>
             </>
           )}
           {staff && (
@@ -1363,7 +1365,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
         </div>
       )}
 
-      {movesOpen && canAuthorize && token && location && <CashMoves token={token} locationId={location.id} onClose={() => setMovesOpen(false)} />}
+      {movesOpen && canAuthorize && token && location && <CashMoves key={movesKind} token={token} locationId={location.id} kind={movesKind} onClose={() => setMovesOpen(false)} />}
 
       {cashOpen && canAuthorize && token && location && <CashExpenses token={token} locationId={location.id} onClose={() => setCashOpen(false)} />}
 
