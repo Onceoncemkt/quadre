@@ -1343,10 +1343,15 @@ async function main() {
     const stalePay = await call('POST', `/pos/orders/${staleOrder.json.order?.id}/pay`, { payments: [{ method: 'TARJETA', amount: Number(staleDue?.total) }] });
     await prisma.posTurn.update({ where: { id: staleTurnRow.id }, data: { openedAt: staleTurnRow.openedAt } });
     const freshAgain = await call('GET', `/locations/${location.id}/pos/turn`);
+    const cutList = await call('GET', `/locations/${location.id}/pos/turns`);
+    staffToken = bossToken;
+    const cutListBoss = await call('GET', `/locations/${location.id}/pos/turns`);
+    staffToken = '';
     staffToken = tokenForStale;
     check(
-      'con el turno de un día anterior no se abren cuentas nuevas, pero sí se termina y se cobra lo que estaba abierto para poder cerrarlo',
-      staleState.json.turn?.stale === true && staleNew.status === 409 && staleAdd.status === 200 && stalePay.status === 200 && freshAgain.json.turn?.stale === false,
+      'con el turno de un día anterior no se abren cuentas nuevas, pero sí se cobra lo abierto para poder cerrarlo; cada turno cerrado queda como un corte en el historial',
+      staleState.json.turn?.stale === true && staleNew.status === 409 && staleAdd.status === 200 && stalePay.status === 200 && freshAgain.json.turn?.stale === false &&
+        cutList.status === 200 && (cutList.json.turns || []).length >= 1 && cutList.json.turns[0].summary !== null && cutList.json.turns[0].difference !== null && Boolean(cutList.json.turns[0].closedAt) && cutListBoss.status === 403,
       JSON.stringify({ stale: staleState.json.turn?.stale, newOrder: staleNew.status, add: staleAdd.status, pay: stalePay.status, why: why(stalePay), fresh: freshAgain.json.turn?.stale }),
     );
 

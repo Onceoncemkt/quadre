@@ -48,7 +48,7 @@ export function TurnPanel({ token, locationId, onClose, onChanged }: { token: st
   return (
     <section className="pos-mine" aria-label="Turno">
       <div className="pos-mine-head">
-        <h2>{state?.turn ? 'Cerrar turno' : 'Abrir turno'}</h2>
+        <h2>{state?.turn ? 'Corte de caja: cerrar el turno' : 'Abrir turno'}</h2>
         <button type="button" className="pos-btn" onClick={onClose}>Volver</button>
       </div>
       {error && <p className="pos-alert pos-alert-error" role="alert">{error}</p>}
@@ -127,7 +127,7 @@ export function TurnPanel({ token, locationId, onClose, onChanged }: { token: st
                 </p>
               )}
               <input aria-label="Notas del cierre" placeholder="Notas (opcional)" maxLength={500} value={notes} onChange={(event) => setNotes(event.target.value)} />
-              <button type="submit" className="pos-btn pos-btn-primary" disabled={busy || !typed}>Cerrar turno</button>
+              <button type="submit" className="pos-btn pos-btn-primary" disabled={busy || !typed}>Guardar corte y cerrar turno</button>
             </form>
           )}
         </>

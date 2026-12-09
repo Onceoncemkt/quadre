@@ -2659,6 +2659,18 @@ posRouter.post(
   }),
 );
 
+// Historial de cortes: los turnos cerrados, del más reciente al más viejo.
+posRouter.get(
+  '/locations/:locationId/pos/turns',
+  posAuth,
+  handler(async (req, res) => {
+    const { location } = await requireLocationAccess(req.userId, req.params.locationId, managerRoles);
+    if (await staffFrom(req, location.businessId)) throw new HttpError(403, 'Los cortes se ven desde la cuenta de administración, sin PIN');
+    const turns = await prisma.posTurn.findMany({ where: { locationId: location.id, closedAt: { not: null } }, orderBy: { closedAt: 'desc' }, take: 90 });
+    res.json({ ok: true, turns: turns.map((turn) => ({ ...presentTurn(turn), notes: turn.notes || null, summary: turn.summary || null })) });
+  }),
+);
+
 // ---------- Resumen al cerrar el turno ----------
 
 // Solo direcciones https públicas: el servidor no debe llamar a su propia red.

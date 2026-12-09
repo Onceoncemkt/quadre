@@ -1382,7 +1382,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
             <span><strong>No hay turno abierto.</strong> {canAuthorize ? 'Ábrelo para poder abrir mesas y cobrar.' : 'Pídele a un gerente que lo abra para poder abrir mesas y cobrar.'}</span>
           )}
           {canAuthorize && (
-            <button type="button" className={`pos-btn${turn ? '' : ' pos-btn-primary'}`} onClick={() => setTurnOpen(true)}>{turn ? 'Cerrar turno' : 'Abrir turno'}</button>
+            <button type="button" className={`pos-btn${turn ? '' : ' pos-btn-primary'}`} onClick={() => setTurnOpen(true)}>{turn ? 'Corte de caja' : 'Abrir turno'}</button>
           )}
         </div>
       )}
