@@ -1512,6 +1512,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                       onPointerUp={onTablePointerUp}
                       onPointerCancel={onTablePointerUp}
                     >
+                      <TableIcon state={state} />
                       <span className="pos-table-name">{table.name.replace(/^Mesa\s+/i, '')}</span>
                       {lockedBy ? (
                         <span className="pos-table-meta">{lockedBy.split(' ')[0]}</span>
@@ -1533,12 +1534,12 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
 
             {area && !editMode && !sideOpen && (
               <ul className="pos-legend">
-                <li><span className="pos-dot is-unsent" /> Falta enviar a cocina</li>
+                <li><span className="pos-dot is-unsent"><TableIcon state="unsent" /></span> Falta enviar a cocina</li>
                 <li><span className="pos-dot is-free" /> Libre</li>
-                <li><span className="pos-dot is-busy" /> Ocupada</li>
-                <li><span className="pos-dot is-kitchen" /> Esperando cocina</li>
-                <li><span className="pos-dot is-bill" /> Pidió la cuenta</li>
-                {staff && !staff.manager && <li><span className="pos-dot is-locked" /> De otro mesero</li>}
+                <li><span className="pos-dot is-busy"><TableIcon state="busy" /></span> Ocupada</li>
+                <li><span className="pos-dot is-kitchen"><TableIcon state="kitchen" /></span> Esperando cocina</li>
+                <li><span className="pos-dot is-bill"><TableIcon state="bill" /></span> Pidió la cuenta</li>
+                {staff && !staff.manager && <li><span className="pos-dot is-locked"><TableIcon state="locked" /></span> De otro mesero</li>}
               </ul>
             )}
 
@@ -2217,5 +2218,29 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
         </section>
       )}
     </div>
+  )
+}
+
+// Un dibujo por estado, para leer el mapa sin depender solo del color.
+const tableIcons: Record<string, { label: string; paths: string[] }> = {
+  // Campana: hay productos sin mandar a cocina.
+  unsent: { label: 'Falta enviar a cocina', paths: ['M6 16V11a6 6 0 0 1 12 0v5l2 2H4z', 'M10 21h4', 'M12 2v3'] },
+  // Cubiertos: están comiendo, todo entregado.
+  busy: { label: 'Ocupada', paths: ['M7 3v7a2 2 0 0 0 4 0V3', 'M9 3v18', 'M17 21V3c-2 1-3 4-3 8h3'] },
+  // Reloj: cocina todavía debe algo.
+  kitchen: { label: 'Esperando cocina', paths: ['M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z', 'M12 7v5l3 2'] },
+  // Impresora: ya se imprimió la cuenta.
+  bill: { label: 'Pidió la cuenta', paths: ['M7 8V3h10v5', 'M7 17H4V8h16v9h-3', 'M7 14h10v7H7z'] },
+  // Candado: la atiende otro mesero.
+  locked: { label: 'De otro mesero', paths: ['M6 11h12v10H6z', 'M8 11V7a4 4 0 0 1 8 0v4'] },
+}
+
+function TableIcon({ state }: { state: string }) {
+  const icon = tableIcons[state]
+  if (!icon) return null
+  return (
+    <svg className="pos-table-icon" viewBox="0 0 24 24" role="img" aria-label={icon.label} fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+      {icon.paths.map((d) => <path key={d} d={d} />)}
+    </svg>
   )
 }
