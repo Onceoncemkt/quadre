@@ -346,6 +346,18 @@ async function requireOpenTurn(locationId) {
   return turn;
 }
 
+// Día de operación en México: cambia a las 5 a.m., para que la madrugada siga
+// contando como la noche anterior.
+const operatingDay = (value) => new Date(new Date(value).getTime() - 11 * 60 * 60 * 1000).toISOString().slice(0, 10);
+const turnIsStale = (turn) => operatingDay(turn.openedAt) !== operatingDay(Date.now());
+
+// Para abrir cuentas nuevas el turno tiene que ser de hoy. Cobrar y cerrar sí se puede con el de ayer.
+async function requireFreshTurn(locationId) {
+  const turn = await requireOpenTurn(locationId);
+  if (turnIsStale(turn)) throw new HttpError(409, 'El turno abierto es de un día anterior. Ciérralo y abre el de hoy para poder abrir cuentas nuevas.');
+  return turn;
+}
+
 // Nombre de quien hace algo: el del PIN o, sin PIN, el de la cuenta.
 async function actorName(req, staff) {
   if (staff) return staff.name;
@@ -410,6 +422,8 @@ const presentTurn = (turn) =>
   turn && {
     id: turn.id,
     openedAt: turn.openedAt,
+    // Sigue abierto desde un día anterior: hay que cerrarlo antes de abrir cuentas nuevas.
+    stale: !turn.closedAt && turnIsStale(turn),
     openedByName: turn.openedByName,
     openingCash: money2(turn.openingCash),
     closedAt: turn.closedAt,
@@ -1588,7 +1602,7 @@ posRouter.post(
   posAuth,
   handler(async (req, res) => {
     const { location } = await requireLocationAccess(req.userId, req.params.locationId);
-    await requireOpenTurn(location.id);
+    await requireFreshTurn(location.id);
     const { customerPhone, customerAddress, ...data } = orderSchema.parse(req.body);
     const staff = await staffFrom(req, location.businessId);
     const type = data.type || (data.tableId ? 'MESA' : 'MOSTRADOR');
@@ -1904,7 +1918,7 @@ posRouter.post(
     if (target) {
       await requireOwnOrder(req, target, location.businessId);
     } else {
-      await requireOpenTurn(location.id);
+      await requireFreshTurn(location.id);
       for (let attempt = 0; attempt < 3 && !target; attempt += 1) {
         const last = await prisma.posOrder.aggregate({ where: { locationId: location.id }, _max: { folio: true } });
         try {
@@ -3211,7 +3225,8 @@ posRouter.post(
       const table = data.tableId ? await prisma.posTable.findFirst({ where: { id: data.tableId, active: true, area: { locationId: location.id, active: true } } }) : null;
       if (!table) throw new HttpError(404, 'No encontramos esa mesa. Pídele ayuda a tu mesero.');
       // Solo con el restaurante abierto, y un pedido a la vez por mesa: así nadie llena de pedidos una mesa ajena.
-      if (!(await openTurnOf(location.id))) throw new HttpError(409, 'En este momento no estamos recibiendo pedidos desde la mesa. Llama a tu mesero.');
+      const liveTurn = await openTurnOf(location.id);
+      if (!liveTurn || turnIsStale(liveTurn)) throw new HttpError(409, 'En este momento no estamos recibiendo pedidos desde la mesa. Llama a tu mesero.');
       const waiting = await prisma.posWebOrder.findFirst({ where: { locationId: location.id, status: 'PENDIENTE', mode: 'MESA', payload: { path: ['tableId'], equals: table.id } }, select: { id: true } });
       if (waiting) throw new HttpError(409, 'Ya hay un pedido de esta mesa esperando a tu mesero. En cuanto lo acepte puedes mandar otro.');
       payload.tableName = table.name;
@@ -3284,7 +3299,7 @@ posRouter.post(
   posAuth,
   handler(async (req, res) => {
     const { row, location } = await requireWebOrder(req);
-    await requireOpenTurn(location.id);
+    await requireFreshTurn(location.id);
     const data = row.payload;
     const staff = await staffFrom(req, location.businessId);
     const [products, stations] = await Promise.all([

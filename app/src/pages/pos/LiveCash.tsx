@@ -57,7 +57,7 @@ export function LiveCash({ token, locationId, refreshKey = 0 }: { token: string;
       </div>
       {turnSince(state.turn.openedAt).stale && (
         <p className="pos-alert pos-alert-error" role="alert">
-          Este turno sigue abierto desde {turnSince(state.turn.openedAt).text}: por eso junta las ventas y los gastos de varios días. Ciérralo en Sala y abre uno nuevo para que el arqueo sea solo de hoy.
+          Este turno sigue abierto desde {turnSince(state.turn.openedAt).text}: por eso junta las ventas y los gastos de varios días. Mientras no se cierre no se pueden abrir cuentas nuevas. Ciérralo en Sala y abre el de hoy.
         </p>
       )}
       <div className="pos-live-grid">

@@ -1,4 +1,5 @@
-const dayKey = (value: Date) => value.toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' })
+// El día de operación cambia a las 5 a.m.: la madrugada cuenta como la noche anterior.
+const dayKey = (value: Date) => new Date(value.getTime() - 5 * 60 * 60 * 1000).toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' })
 const clock = new Intl.DateTimeFormat('es-MX', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Mexico_City' })
 const dayName = new Intl.DateTimeFormat('es-MX', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'America/Mexico_City' })
 

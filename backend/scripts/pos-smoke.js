@@ -1327,6 +1327,29 @@ async function main() {
       JSON.stringify({ waiter: earlyWaiter.status, noReason: earlyNoReason.status, tooMuch: earlyTooMuch.status, set: earlySet.status, total: [earlyFull?.total, earlySet.json.order?.total], byItem: earlyByItem.status, wrong: earlyWrong.status, paid: earlyPaid.status, why: why(earlyPaid), cleared: earlyCleared.status }),
     );
 
+    console.log('\nTurno de un día anterior');
+    const tokenForStale = staffToken;
+    staffToken = '';
+    const staleOrder = await call('POST', `/locations/${location.id}/pos/orders`, { tableId: tableId0 });
+    await call('POST', `/pos/orders/${staleOrder.json.order?.id}/items`, { items: [{ productId: cerveza.json.product?.id, quantity: 1 }] });
+    await call('POST', `/pos/orders/${staleOrder.json.order?.id}/send`);
+    const staleTurnRow = await prisma.posTurn.findFirst({ where: { locationId: location.id, closedAt: null } });
+    await prisma.posTurn.update({ where: { id: staleTurnRow.id }, data: { openedAt: new Date(Date.now() - 30 * 60 * 60 * 1000) } });
+    const staleState = await call('GET', `/locations/${location.id}/pos/turn`);
+    const staleNew = await call('POST', `/locations/${location.id}/pos/orders`, { type: 'PARA_LLEVAR', customerName: 'No debe abrir' });
+    const staleAdd = await call('POST', `/pos/orders/${staleOrder.json.order?.id}/items`, { items: [{ productId: cerveza.json.product?.id, quantity: 1 }] });
+    await call('POST', `/pos/orders/${staleOrder.json.order?.id}/send`);
+    const staleDue = (await call('GET', `/pos/orders/${staleOrder.json.order?.id}`)).json.order;
+    const stalePay = await call('POST', `/pos/orders/${staleOrder.json.order?.id}/pay`, { payments: [{ method: 'TARJETA', amount: Number(staleDue?.total) }] });
+    await prisma.posTurn.update({ where: { id: staleTurnRow.id }, data: { openedAt: staleTurnRow.openedAt } });
+    const freshAgain = await call('GET', `/locations/${location.id}/pos/turn`);
+    staffToken = tokenForStale;
+    check(
+      'con el turno de un día anterior no se abren cuentas nuevas, pero sí se termina y se cobra lo que estaba abierto para poder cerrarlo',
+      staleState.json.turn?.stale === true && staleNew.status === 409 && staleAdd.status === 200 && stalePay.status === 200 && freshAgain.json.turn?.stale === false,
+      JSON.stringify({ stale: staleState.json.turn?.stale, newOrder: staleNew.status, add: staleAdd.status, pay: stalePay.status, why: why(stalePay), fresh: freshAgain.json.turn?.stale }),
+    );
+
     console.log('\nReportes');
     const tokenForReport = staffToken;
     staffToken = bossToken;

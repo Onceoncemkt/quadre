@@ -1376,7 +1376,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
           {turn ? (
             <span>
               Turno abierto por {turn.openedByName} desde {turnSince(turn.openedAt).text}
-              {turnSince(turn.openedAt).stale && <strong>. Viene de otro día: ciérralo y abre uno nuevo para que la caja de hoy cuadre sola.</strong>}
+              {turnSince(turn.openedAt).stale && <strong>. Viene de otro día: mientras no se cierre no se pueden abrir cuentas nuevas. Cobra lo pendiente, ciérralo y abre el de hoy.</strong>}
             </span>
           ) : (
             <span><strong>No hay turno abierto.</strong> {canAuthorize ? 'Ábrelo para poder abrir mesas y cobrar.' : 'Pídele a un gerente que lo abra para poder abrir mesas y cobrar.'}</span>
