@@ -2322,6 +2322,7 @@ a.pos-link {
   .pos-web-alert {
     animation: none;
   }
+}
 
 /* Dibujo del estado en la esquina de cada mesa y en la leyenda. */
 .pos-table-icon {
@@ -2357,4 +2358,104 @@ a.pos-link {
 .pos-table.is-redonda .pos-table-icon {
   top: 15%;
   right: 15%;
+}
+
+/* Listo para llevar: lo que ya salió de cocina o barra. */
+.pos-table.is-ready,
+.pos-dot.is-ready {
+  background: #9bd8ff;
+}
+
+.pos-web-alert.is-ready {
+  background: #9bd8ff;
+}
+
+.pos-ready {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.pos-ready-empty {
+  margin: 0;
+  padding: 28px 16px;
+  border: 2px dashed var(--rule);
+  border-radius: 10px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.pos-ready-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 14px;
+  align-items: start;
+}
+
+.pos-ready-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+  border: 2px solid var(--ink);
+  border-radius: 10px;
+  background: var(--sheet);
+}
+
+.pos-ready-card.is-late {
+  border-color: var(--red);
+  box-shadow: inset 6px 0 0 var(--red);
+}
+
+.pos-ready-card.is-other {
+  opacity: 0.6;
+}
+
+.pos-ready-card header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.pos-ready-card h3,
+.pos-ready-card p {
+  margin: 0;
+}
+
+.pos-ready-card ul,
+.pos-pass-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.pos-ready-card li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0;
+  border-top: 1px dotted var(--rule);
+}
+
+.pos-ready-card li small {
+  display: block;
+  color: var(--muted);
+}
+
+.pos-pass-list label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.pos-pass-list input {
+  width: 22px;
+  height: 22px;
 }
