@@ -589,6 +589,8 @@ const logLabels: Record<string, string> = {
   CUENTA_ELIMINADA: 'Eliminó una cuenta sin consumo',
   CUENTA_DE_LA_CASA: 'Cambió una cuenta de la casa',
   DESCUENTO_DE_CUENTA: 'Cambió el descuento de una cuenta común',
+  PRODUCTOS_MOVIDOS: 'Pasó productos a otra mesa',
+  MESAS_JUNTAS: 'Juntó dos mesas',
 }
 // Lo que conviene mirar dos veces.
 const logWatch = ['REIMPRESION', 'CORTESIA', 'DESCUENTO', 'CAMBIO_PRECIO', 'CUENTA_ELIMINADA', 'CUENTA_DE_LA_CASA', 'DESCUENTO_DE_CUENTA']

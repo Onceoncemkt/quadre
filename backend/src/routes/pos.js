@@ -1908,6 +1908,40 @@ posRouter.post(
   }),
 );
 
+// Junta esta cuenta con la de otra mesa: todo lo que tenía se va a la otra
+// cuenta y esta mesa queda libre.
+posRouter.post(
+  '/pos/orders/:orderId/merge',
+  posAuth,
+  handler(async (req, res) => {
+    const { order, location } = await requireOrderAccess(req.userId, req.params.orderId);
+    await requireOwnOrder(req, order, location.businessId);
+    if (!openOrderStatuses.includes(order.status)) throw new HttpError(409, 'La orden ya está cerrada');
+    if (isTab(order)) throw new HttpError(400, 'Esta cuenta no se junta con una mesa');
+    const { tableId } = moveSchema.parse(req.body);
+    if (tableId === order.tableId) throw new HttpError(400, 'Es la misma mesa');
+    const target = await prisma.posOrder.findFirst({ where: { tableId, locationId: order.locationId, status: { in: openOrderStatuses } }, include: { table: { select: { name: true } } } });
+    if (!target) throw new HttpError(409, 'Esa mesa no tiene cuenta abierta. Para pasarla a una mesa libre usa "Cambiar de mesa".');
+    await requireOwnOrder(req, target, location.businessId);
+    const [payments, items] = await Promise.all([
+      prisma.posPayment.count({ where: { orderId: order.id } }),
+      prisma.posOrderItem.findMany({ where: { orderId: order.id } }),
+    ]);
+    if (payments > 0) throw new HttpError(409, 'Esta cuenta ya tiene cobros; termina de cobrarla en su mesa');
+    const live = items.filter((item) => item.status !== 'CANCELADO');
+    const origin = placeName({ ...order, table: order.tableId ? await prisma.posTable.findUnique({ where: { id: order.tableId }, select: { name: true } }) : null }) || `Cuenta ${order.folio}`;
+    // Lo cancelado también se va, para que su historial no se pierda al cerrar esta cuenta.
+    await prisma.$transaction([
+      prisma.posOrderItem.updateMany({ where: { orderId: order.id }, data: { orderId: target.id, seat: null } }),
+      prisma.posOrder.update({ where: { id: target.id }, data: { guests: Math.min(99, target.guests + order.guests), status: 'ABIERTA' } }),
+      prisma.posOrder.delete({ where: { id: order.id } }),
+    ]);
+    const merged = await prisma.posOrder.findUnique({ where: { id: target.id }, include: orderInclude });
+    await audit(req, location, 'MESAS_JUNTAS', `${origin} (cuenta ${order.folio}) se juntó con ${target.table ? target.table.name : `cuenta ${target.folio}`}: ${live.length} productos`, { orderId: target.id, amount: fromCents(orderSubtotalCents(live)) });
+    res.json({ ok: true, order: presentOrder(merged) });
+  }),
+);
+
 // Lo que ya salió de cocina o barra y falta llevar a la mesa.
 posRouter.get(
   '/locations/:locationId/pos/ready',
