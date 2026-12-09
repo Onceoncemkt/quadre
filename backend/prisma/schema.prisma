@@ -171,6 +171,7 @@ model Location {
   posTipShare      Json?
   posWebOrders     PosWebOrder[]
   posReservations  PosReservation[]
+  posTipHandovers  PosTipHandover[]
   posTurns         PosTurn[]
   posAccounts      PosAccount[]
   posCashMoves     PosCashMove[]
@@ -962,6 +963,21 @@ model PosWebOrder {
 
   @@unique([locationId, code])
   @@index([locationId, status, createdAt])
+}
+
+// Lo que cada mesero entregó de sus propinas a barra y cocina, anotado a mano por día.
+model PosTipHandover {
+  id         String   @id @default(cuid())
+  locationId String
+  day        String   // AAAA-MM-DD, hora de México
+  waiter     String   // nombre del mesero, como sale en el reporte
+  amount     Decimal  @db.Decimal(12, 2)
+  byName     String?
+  updatedAt  DateTime @updatedAt
+
+  location   Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
+
+  @@unique([locationId, day, waiter])
 }
 
 // Reservación de mesa. Las que llegan del sitio entran por confirmar; las que

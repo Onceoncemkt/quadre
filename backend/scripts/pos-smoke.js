@@ -1226,6 +1226,31 @@ async function main() {
       JSON.stringify({ days: tipDefault.json.days, bad: tipBad.status, saved: tipSaved.status, waiter: tipWaiterSets.status, share: tipReport.json.tipShare, mine: [tipMine.json.tips, tipMine.json.tipShare, tipMine.json.tipSharePct] }),
     );
 
+    console.log('\nPropinas entregadas');
+    const tokenForHand = staffToken;
+    staffToken = '';
+    const handDay = new Date(Date.now() - 6 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const handWho = ((await call('GET', `/locations/${location.id}/pos/report`)).json.byWaiter || []).find((row) => Number(row.tips) > 0);
+    staffToken = waiterToken;
+    const handByWaiter = await call('PUT', `/locations/${location.id}/pos/tip-handover`, { date: handDay, waiter: handWho?.name, amount: 5 });
+    staffToken = bossToken;
+    const handSaved = await call('PUT', `/locations/${location.id}/pos/tip-handover`, { date: handDay, waiter: handWho?.name, amount: 7.5 });
+    const handLogBoss = await call('GET', `/locations/${location.id}/pos/tip-log`);
+    staffToken = '';
+    const handFixed = await call('PUT', `/locations/${location.id}/pos/tip-handover`, { date: handDay, waiter: handWho?.name, amount: 12 });
+    const handReport = await call('GET', `/locations/${location.id}/pos/report`);
+    const handRow = (handReport.json.byWaiter || []).find((row) => row.name === handWho?.name);
+    const handLog = await call('GET', `/locations/${location.id}/pos/tip-log?from=${handDay}&to=${handDay}`);
+    const handLogRow = (handLog.json.rows || []).find((row) => row.waiter === handWho?.name);
+    staffToken = tokenForHand;
+    check(
+      'propinas entregadas: un gerente anota cuánto dejó cada mesero, se puede corregir, y el registro compara lo entregado con lo que tocaba',
+      Boolean(handWho) && handByWaiter.status === 403 && handSaved.status === 200 && handLogBoss.status === 403 && handFixed.status === 200 && Number(handRow?.tipDelivered) === 12 && Boolean(handRow?.tipDeliveredBy) &&
+        handLog.status === 200 && Number(handLogRow?.delivered) === 12 && Math.round(Number(handLogRow?.due) * 100) === Math.round(Number(handRow?.tipShare) * 100) &&
+        Math.round(Number(handLogRow?.difference) * 100) === Math.round((12 - Number(handRow?.tipShare)) * 100) && Number(handLog.json.totals?.delivered) === 12 && (handLog.json.byWaiter || []).length > 0,
+      JSON.stringify({ who: handWho?.name, waiter: handByWaiter.status, saved: handSaved.status, boss: handLogBoss.status, fixed: handFixed.status, row: [handRow?.tipDelivered, handRow?.tipShare], log: handLog.status, logRow: handLogRow, totals: handLog.json.totals }),
+    );
+
     console.log('\nReportes');
     const tokenForReport = staffToken;
     staffToken = bossToken;
