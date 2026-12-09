@@ -368,14 +368,15 @@ async function audit(req, location, action, detail, extra = {}) {
 // Las propinas se cuentan aparte: no forman parte del efectivo esperado.
 async function turnSummary(turn, until = new Date()) {
   const during = { gte: turn.openedAt, lt: until };
-  const [payments, paidOrders, cancelled, expenses, openOrders, withdrawals] = await Promise.all([
+  const [payments, paidOrders, cancelled, expenses, openOrders, withdrawals, deposits] = await Promise.all([
     prisma.posPayment.findMany({ where: { createdAt: during, order: { locationId: turn.locationId } }, select: { method: true, amount: true, tip: true } }),
     prisma.posOrder.findMany({ where: { locationId: turn.locationId, status: 'PAGADA', closedAt: during }, select: { discount: true } }),
     prisma.posOrder.count({ where: { locationId: turn.locationId, status: 'CANCELADA', cancelledAt: during } }),
     prisma.expense.aggregate({ where: { locationId: turn.locationId, paidFromCash: true, createdAt: during }, _sum: { amount: true } }),
     // Las cuentas de empleado duran toda la semana: no impiden cerrar el turno.
     prisma.posOrder.count({ where: { locationId: turn.locationId, status: { in: openOrderStatuses }, type: { notIn: tabTypes } } }),
-    prisma.posCashMove.aggregate({ where: { locationId: turn.locationId, createdAt: during }, _sum: { amount: true } }),
+    prisma.posCashMove.aggregate({ where: { locationId: turn.locationId, createdAt: during, kind: 'RETIRO' }, _sum: { amount: true } }),
+    prisma.posCashMove.aggregate({ where: { locationId: turn.locationId, createdAt: during, kind: 'INGRESO' }, _sum: { amount: true } }),
   ]);
   const methods = new Map();
   let tips = 0;
@@ -387,6 +388,7 @@ async function turnSummary(turn, until = new Date()) {
   const cash = methods.get('EFECTIVO') || 0;
   const cashExpenses = toCents(expenses._sum.amount || 0);
   const cashWithdrawn = toCents(withdrawals._sum.amount || 0);
+  const cashAdded = toCents(deposits._sum.amount || 0);
   return {
     orders: paidOrders.length,
     cancelled,
@@ -398,7 +400,8 @@ async function turnSummary(turn, until = new Date()) {
     cash: fromCents(cash),
     cashExpenses: fromCents(cashExpenses),
     cashWithdrawn: fromCents(cashWithdrawn),
-    expectedCash: fromCents(toCents(turn.openingCash) + cash - cashExpenses - cashWithdrawn),
+    cashAdded: fromCents(cashAdded),
+    expectedCash: fromCents(toCents(turn.openingCash) + cash + cashAdded - cashExpenses - cashWithdrawn),
   };
 }
 
@@ -2641,6 +2644,7 @@ function turnDigest(location, turn, summary) {
     '',
     `Gastos de caja: ${peso(summary.cashExpenses)}`,
     `Retiros de caja: ${peso(summary.cashWithdrawn)}`,
+    ...(Number(summary.cashAdded) > 0 ? [`Ingresos a caja: ${peso(summary.cashAdded)}`] : []),
     `Efectivo esperado: ${peso(turn.expectedCash)}`,
     `Efectivo contado: ${peso(turn.countedCash)}`,
     difference === 0 ? 'La caja cuadró.' : difference < 0 ? `FALTAN ${peso(Math.abs(difference) / 100)} en caja.` : `Sobran ${peso(difference / 100)} en caja.`,
@@ -2662,6 +2666,7 @@ function turnDigest(location, turn, summary) {
     methods: summary.methods,
     cashExpenses: summary.cashExpenses,
     cashWithdrawn: summary.cashWithdrawn,
+    cashAdded: summary.cashAdded || '0.00',
     expectedCash: money2(turn.expectedCash),
     countedCash: money2(turn.countedCash),
     difference: money2(turn.difference),
@@ -2737,8 +2742,9 @@ async function cashMovesOf(location) {
   const moves = turn ? await prisma.posCashMove.findMany({ where: { locationId: location.id, createdAt: { gte: turn.openedAt } }, orderBy: { createdAt: 'desc' } }) : [];
   return {
     turnOpen: Boolean(turn),
-    total: fromCents(moves.reduce((sum, move) => sum + toCents(move.amount), 0)),
-    moves: moves.map((move) => ({ id: move.id, amount: money2(move.amount), reason: move.reason, by: move.byName, at: move.createdAt })),
+    total: fromCents(moves.filter((move) => move.kind !== 'INGRESO').reduce((sum, move) => sum + toCents(move.amount), 0)),
+    added: fromCents(moves.filter((move) => move.kind === 'INGRESO').reduce((sum, move) => sum + toCents(move.amount), 0)),
+    moves: moves.map((move) => ({ id: move.id, kind: move.kind === 'INGRESO' ? 'INGRESO' : 'RETIRO', amount: money2(move.amount), reason: move.reason, by: move.byName, at: move.createdAt })),
   };
 }
 
@@ -2756,13 +2762,13 @@ posRouter.post(
   posAuth,
   handler(async (req, res) => {
     const location = await requireCashAccess(req);
-    const { amount, reason } = z.object({ amount: z.coerce.number().positive().max(1000000), reason: z.string().trim().min(2).max(200) }).parse(req.body);
+    const { amount, reason, kind } = z.object({ amount: z.coerce.number().positive().max(1000000), reason: z.string().trim().min(2).max(200), kind: z.enum(['RETIRO', 'INGRESO']).default('RETIRO') }).parse(req.body);
     const turn = await requireOpenTurn(location.id);
     const summary = await turnSummary(turn);
-    if (toCents(amount) > toCents(summary.expectedCash)) throw new HttpError(400, `En caja debe haber $${summary.expectedCash}; no se puede retirar más que eso`);
+    if (kind === 'RETIRO' && toCents(amount) > toCents(summary.expectedCash)) throw new HttpError(400, `En caja debe haber $${summary.expectedCash}; no se puede retirar más que eso`);
     const staff = await staffFrom(req, location.businessId);
-    await prisma.posCashMove.create({ data: { locationId: location.id, amount: fromCents(toCents(amount)), reason, byName: await actorName(req, staff) } });
-    await audit(req, location, 'RETIRO', reason, { amount: fromCents(toCents(amount)) });
+    await prisma.posCashMove.create({ data: { locationId: location.id, kind, amount: fromCents(toCents(amount)), reason, byName: await actorName(req, staff) } });
+    await audit(req, location, kind === 'INGRESO' ? 'INGRESO_CAJA' : 'RETIRO', reason, { amount: fromCents(toCents(amount)) });
     res.status(201).json({ ok: true, ...(await cashMovesOf(location)) });
   }),
 );

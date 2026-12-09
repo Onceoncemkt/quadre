@@ -95,6 +95,7 @@ export function TurnPanel({ token, locationId, onClose, onChanged }: { token: st
             <li><span>Fondo de caja</span><span /><strong>{money.format(Number(state.turn.openingCash || 0))}</strong></li>
             <li><span>Gastos pagados de la caja</span><span /><strong>{money.format(-Number(summary.cashExpenses))}</strong></li>
             {Number(summary.cashWithdrawn || 0) > 0 && <li><span>Retiros de caja</span><span /><strong>{money.format(-Number(summary.cashWithdrawn))}</strong></li>}
+            {Number(summary.cashAdded || 0) > 0 && <li><span>Ingresos a caja</span><span /><strong>{money.format(Number(summary.cashAdded))}</strong></li>}
             {Number(summary.discounts) > 0 && <li><span>Descuentos dados</span><span /><strong>{money.format(Number(summary.discounts))}</strong></li>}
             {summary.cancelled > 0 && <li><span>Cuentas canceladas</span><span /><strong>{summary.cancelled}</strong></li>}
           </ul>

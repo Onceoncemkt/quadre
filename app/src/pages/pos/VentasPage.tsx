@@ -585,6 +585,7 @@ const logLabels: Record<string, string> = {
   DESCUENTO: 'Dio un descuento',
   CORTESIA: 'Dio una cortesía',
   RETIRO: 'Retiró efectivo de la caja',
+  INGRESO_CAJA: 'Metió efectivo a la caja',
   CAMBIO_PRECIO: 'Cambió un precio',
   IMPRESION_CUENTA: 'Imprimió una cuenta',
   REIMPRESION: 'Volvió a imprimir una cuenta',
