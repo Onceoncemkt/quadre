@@ -115,7 +115,8 @@ export type DayReport = {
   summary: { total: string; orders: number; averageTicket: string; tips: string; discounts: string; cancelledItems: number; cancelledAmount: string; cancelledOrders: number; open: number }
   lastWeek: { total: string; orders: number; change: number | null }
   byHour: Array<{ hour: number; total: string; orders: number; lastWeek: string }>
-  byWaiter: Array<{ name: string; sales: string; orders: number; averageTicket: string; tips: string; discounts: string; cancelled: number; cancelledAmount: string; deliveryMinutes: number | null; delivered: number }>
+  byWaiter: Array<{ name: string; sales: string; orders: number; averageTicket: string; tips: string; discounts: string; cancelled: number; cancelledAmount: string; deliveryMinutes: number | null; delivered: number; tipsNotCash: string; tipShare: string; tipKeeps: string }>
+  tipShare: { percent: number; pool: string }
   kitchen: {
     byStation: Array<{ name: string; items: number; averageMinutes: number | null; late: number; lateAfter: number }>
     slowest: Array<{ name: string; items: number; averageMinutes: number | null }>
@@ -313,6 +314,9 @@ export type MySales = {
   sales: number
   total: string
   tips: string
+  // Parte de sus propinas que hoy entrega a barra y cocina.
+  tipSharePct?: number
+  tipShare?: string
   open: number
   openTotal: string
   orders: Array<{ id: string; folio: number; paid: boolean; table: string | null; total: string; tips: string }>
@@ -612,6 +616,8 @@ export const posApi = {
   cashMoves: (token: string, locationId: string) => request<CashMoves>(token, 'GET', `/locations/${locationId}/pos/cash-moves`),
   addCashMove: (token: string, locationId: string, amount: number, reason: string) =>
     request<CashMoves>(token, 'POST', `/locations/${locationId}/pos/cash-moves`, { amount, reason }),
+  tipShare: (token: string, locationId: string) => request<{ days: number[]; today: number }>(token, 'GET', `/locations/${locationId}/pos/tip-share`),
+  saveTipShare: (token: string, locationId: string, days: number[]) => request<{ days: number[] }>(token, 'PUT', `/locations/${locationId}/pos/tip-share`, { days }),
   report: (token: string, locationId: string, date: string) => request<DayReport>(token, 'GET', `/locations/${locationId}/pos/report?date=${date}`),
   log: (token: string, locationId: string, date: string) => request<{ entries: LogEntry[] }>(token, 'GET', `/locations/${locationId}/pos/log?date=${date}`),
   updateAccount: (token: string, locationId: string, accountId: string, discountPct: number) =>

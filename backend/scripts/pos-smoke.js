@@ -1177,6 +1177,27 @@ async function main() {
       JSON.stringify({ web: rsvWebBooking.status, again: rsvWebAgain.status, noPhone: rsvWebNoPhone.status, past: rsvWebPast.status, badKey: rsvWebBadKey.status, pending: rsvPendingBooking?.status, waiter: rsvWaiterConfirms.status, rsvConfirmed: rsvConfirmed.status, today: rsvTodayBooking.status, reserved: rsvReservedTable?.reservation, rsvArrived: rsvArrived.status, why: why(rsvWebBooking) }),
     );
 
+    console.log('\nReparto de propinas');
+    const tokenForTips = staffToken;
+    staffToken = '';
+    const tipDefault = await call('GET', `/locations/${location.id}/pos/tip-share`);
+    const tipBad = await call('PUT', `/locations/${location.id}/pos/tip-share`, { days: [10, 10] });
+    const tipSaved = await call('PUT', `/locations/${location.id}/pos/tip-share`, { days: [20, 20, 20, 20, 20, 20, 20] });
+    const tipReport = await call('GET', `/locations/${location.id}/pos/report`);
+    const tipRows = tipReport.json.byWaiter || [];
+    staffToken = waiterToken;
+    const tipWaiterSets = await call('PUT', `/locations/${location.id}/pos/tip-share`, { days: [0, 0, 0, 0, 0, 0, 0] });
+    const tipMine = await call('GET', `/locations/${location.id}/pos/my-sales`);
+    staffToken = tokenForTips;
+    check(
+      'reparto de propinas: 15% lunes, sábado y domingo y 10% el resto si no se cambia; la administración lo ajusta y el reporte y el mesero ven cuánto toca entregar',
+      JSON.stringify(tipDefault.json.days) === JSON.stringify([15, 15, 10, 10, 10, 10, 15]) && tipBad.status === 400 && tipSaved.status === 200 && tipWaiterSets.status === 403 &&
+        tipReport.json.tipShare?.percent === 20 && tipRows.length > 0 && tipRows.every((row) => Math.round(Number(row.tipShare) * 100) === Math.round(Number(row.tips) * 20) && Math.round((Number(row.tipShare) + Number(row.tipKeeps)) * 100) === Math.round(Number(row.tips) * 100)) &&
+        Math.round(Number(tipReport.json.tipShare?.pool) * 100) === tipRows.reduce((sum, row) => sum + Math.round(Number(row.tipShare) * 100), 0) && tipRows.some((row) => Number(row.tips) > 0) &&
+        tipMine.json.tipSharePct === 20 && Math.round(Number(tipMine.json.tipShare) * 100) === Math.round(Number(tipMine.json.tips) * 20),
+      JSON.stringify({ days: tipDefault.json.days, bad: tipBad.status, saved: tipSaved.status, waiter: tipWaiterSets.status, share: tipReport.json.tipShare, mine: [tipMine.json.tips, tipMine.json.tipShare, tipMine.json.tipSharePct] }),
+    );
+
     console.log('\nReportes');
     const tokenForReport = staffToken;
     staffToken = bossToken;

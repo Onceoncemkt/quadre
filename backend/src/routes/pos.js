@@ -3696,6 +3696,40 @@ function mexicoDayRange(dateString) {
   return { start, end: new Date(start.getTime() + 24 * 60 * 60 * 1000) };
 }
 
+// ---------- Reparto de propinas ----------
+// Cada mesero se queda sus propinas y entrega un porcentaje a barra y cocina.
+// El porcentaje depende del día: de domingo (0) a sábado (6).
+const defaultTipShare = [15, 15, 10, 10, 10, 10, 15];
+function tipShareOf(location) {
+  const saved = Array.isArray(location.posTipShare) ? location.posTipShare : [];
+  return defaultTipShare.map((fallback, day) => (Number.isInteger(saved[day]) && saved[day] >= 0 && saved[day] <= 100 ? saved[day] : fallback));
+}
+// Día de la semana, en hora de México, de una fecha "AAAA-MM-DD".
+const weekdayOf = (date) => new Date(`${date}T12:00:00.000-06:00`).getUTCDay();
+const tipCut = (tipCents, pct) => Math.round((tipCents * pct) / 100);
+
+posRouter.get(
+  '/locations/:locationId/pos/tip-share',
+  posAuth,
+  handler(async (req, res) => {
+    const { location } = await requireLocationAccess(req.userId, req.params.locationId);
+    res.json({ ok: true, days: tipShareOf(location), today: tipShareOf(location)[weekdayOf(mexicoToday())] });
+  }),
+);
+
+posRouter.put(
+  '/locations/:locationId/pos/tip-share',
+  posAuth,
+  handler(async (req, res) => {
+    const { location } = await requireLocationAccess(req.userId, req.params.locationId, managerRoles);
+    if (await staffFrom(req, location.businessId)) throw new HttpError(403, 'Esto se cambia desde la cuenta de administración, sin PIN');
+    const { days } = z.object({ days: z.array(z.coerce.number().int().min(0).max(100)).length(7) }).parse(req.body);
+    await prisma.location.update({ where: { id: location.id }, data: { posTipShare: days } });
+    await audit(req, location, 'REPARTO_PROPINAS', `Parte para barra y cocina, de domingo a sábado: ${days.map((value) => `${value}%`).join(', ')}`);
+    res.json({ ok: true, days });
+  }),
+);
+
 // Reporte del día para la administración: cómo va contra la semana pasada,
 // a qué hora se vende, cómo le fue a cada mesero y qué tan rápido sale cocina.
 posRouter.get(
@@ -3746,15 +3780,18 @@ posRouter.get(
       hours.set(hour, slot);
     });
 
+    const sharePct = tipShareOf(location)[weekdayOf(date)];
     const waiters = new Map();
     orders.forEach((order) => {
       if (isTab(order)) return;
       const name = order.staff ? order.staff.name : order.openedBy ? order.openedBy.name : 'Sin mesero';
-      const row = waiters.get(name) || { name, sales: 0, orders: 0, tips: 0, discounts: 0, cancelled: 0, cancelledAmount: 0, waits: [] };
+      const row = waiters.get(name) || { name, sales: 0, orders: 0, tips: 0, tipsNotCash: 0, discounts: 0, cancelled: 0, cancelledAmount: 0, waits: [] };
       if (order.status === 'PAGADA') {
         row.sales += toCents(order.total);
         row.orders += 1;
         row.tips += order.payments.reduce((sum, payment) => sum + toCents(payment.tip), 0);
+        // Propina que no entró en efectivo: la tiene el restaurante y hay que dársela al mesero.
+        row.tipsNotCash += order.payments.filter((payment) => payment.method !== 'EFECTIVO').reduce((sum, payment) => sum + toCents(payment.tip), 0);
         row.discounts += toCents(order.discount);
       }
       order.items.forEach((item) => {
@@ -3806,7 +3843,8 @@ posRouter.get(
       byHour: [...hours.values()].sort((a, b) => a.hour - b.hour).map((slot) => ({ hour: slot.hour, total: fromCents(slot.total), orders: slot.orders, lastWeek: fromCents(slot.before) })),
       byWaiter: [...waiters.values()]
         .sort((a, b) => b.sales - a.sales)
-        .map((row) => ({ name: row.name, sales: fromCents(row.sales), orders: row.orders, averageTicket: fromCents(row.orders ? Math.round(row.sales / row.orders) : 0), tips: fromCents(row.tips), discounts: fromCents(row.discounts), cancelled: row.cancelled, cancelledAmount: fromCents(row.cancelledAmount), deliveryMinutes: average(row.waits), delivered: row.waits.length })),
+        .map((row) => ({ name: row.name, sales: fromCents(row.sales), orders: row.orders, averageTicket: fromCents(row.orders ? Math.round(row.sales / row.orders) : 0), tips: fromCents(row.tips), tipsNotCash: fromCents(row.tipsNotCash), tipShare: fromCents(tipCut(row.tips, sharePct)), tipKeeps: fromCents(row.tips - tipCut(row.tips, sharePct)), discounts: fromCents(row.discounts), cancelled: row.cancelled, cancelledAmount: fromCents(row.cancelledAmount), deliveryMinutes: average(row.waits), delivered: row.waits.length })),
+      tipShare: { percent: sharePct, pool: fromCents([...waiters.values()].reduce((sum, row) => sum + tipCut(row.tips, sharePct), 0)) },
       kitchen: { byStation, slowest, deliveryMinutes: average(allWaits), delivered: allWaits.length },
     });
   }),
@@ -3898,6 +3936,9 @@ posRouter.get(
       sales: totals.sales,
       total: fromCents(totals.total),
       tips: fromCents(totals.tips),
+      // Lo que le toca entregar hoy a barra y cocina.
+      tipSharePct: tipShareOf(location)[weekdayOf(mexicoToday())],
+      tipShare: fromCents(tipCut(totals.tips, tipShareOf(location)[weekdayOf(mexicoToday())])),
       open: totals.open,
       openTotal: fromCents(totals.openTotal),
       orders: rows,

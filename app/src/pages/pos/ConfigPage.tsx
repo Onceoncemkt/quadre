@@ -241,6 +241,84 @@ function StaffRow({ member, busy, onSave, onRemove }: { member: StaffMember; bus
 }
 
 // Cuentas comunes: grupos que consumen a crédito durante la semana, como un negocio vecino.
+const weekDays = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado']
+// Empieza en lunes, como la semana laboral.
+const weekOrder = [1, 2, 3, 4, 5, 6, 0]
+
+// Parte de sus propinas que cada mesero entrega a barra y cocina, por día.
+function TipShareCard({ token, locationId }: { token: string; locationId: string }) {
+  const [days, setDays] = useState<string[] | null>(null)
+  const [saved, setSaved] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    let cancelled = false
+    posApi
+      .tipShare(token, locationId)
+      .then((data) => {
+        if (cancelled) return
+        setDays(data.days.map(String))
+        setSaved(data.days.join(','))
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [token, locationId])
+
+  if (!days) return null
+  const values = days.map((value) => Math.round(Number(value)))
+  const valid = values.every((value) => Number.isFinite(value) && value >= 0 && value <= 100)
+  const changed = values.join(',') !== saved
+
+  return (
+    <section className="pos-card" aria-label="Reparto de propinas">
+      <h3>Reparto de propinas</h3>
+      <p className="pos-hint">Cada mesero se queda sus propinas y entrega este porcentaje a barra y cocina. Lo ve en "Mis ventas" y tú en Ventas, en Reporte.</p>
+      {error && <p className="pos-alert pos-alert-error" role="alert">{error}</p>}
+      <div className="pos-inline-form">
+        {weekOrder.map((day) => (
+          <label key={day} className="pos-field">
+            {weekDays[day]}
+            <input
+              aria-label={`Porcentaje del ${weekDays[day].toLowerCase()}`}
+              type="number"
+              min={0}
+              max={100}
+              step={1}
+              inputMode="numeric"
+              style={{ width: 72 }}
+              value={days[day]}
+              onChange={(event) => setDays(days.map((value, index) => (index === day ? event.target.value : value)))}
+            />
+            %
+          </label>
+        ))}
+      </div>
+      <button
+        type="button"
+        className="pos-btn pos-btn-primary"
+        disabled={busy || !valid || !changed}
+        onClick={async () => {
+          setBusy(true)
+          setError('')
+          try {
+            const data = await posApi.saveTipShare(token, locationId, values)
+            setSaved(data.days.join(','))
+          } catch (caught) {
+            setError(caught instanceof Error ? caught.message : 'No se pudo guardar')
+          } finally {
+            setBusy(false)
+          }
+        }}
+      >
+        {changed ? 'Guardar reparto' : 'Guardado'}
+      </button>
+    </section>
+  )
+}
+
 function AccountsCard({ token, locationId }: { token: string; locationId: string }) {
   const [accounts, setAccounts] = useState<Array<{ id: string; name: string; discountPct?: number }>>([])
   const [name, setName] = useState('')
@@ -716,6 +794,7 @@ export function ConfigPage({ section = 'config' }: { section?: 'menu' | 'cliente
       )}
 
       {tab === 'team' && token && location && <AccountsCard token={token} locationId={location.id} />}
+      {tab === 'team' && token && location && <TipShareCard token={token} locationId={location.id} />}
 
       {tab === 'options' && (
         <ModifiersPanel token={token} businessId={businessId} groups={config?.modifierGroups || []} categories={categories} busy={busy} save={save} />

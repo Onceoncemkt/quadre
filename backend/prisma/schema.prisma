@@ -167,6 +167,8 @@ model Location {
   posBillPrinterId String?
   // Llave pública con la que el menú web manda pedidos a esta sucursal.
   webOrderKey      String?   @unique
+  // Parte de sus propinas que cada mesero entrega a barra y cocina, por día de la semana (domingo a sábado).
+  posTipShare      Json?
   posWebOrders     PosWebOrder[]
   posReservations  PosReservation[]
   posTurns         PosTurn[]
