@@ -2614,3 +2614,165 @@ a.pos-link {
     display: none;
   }
 }
+
+/* Tiempos: entrada, fuerte, postre. */
+.pos-course {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0;
+}
+
+.pos-course .pos-tab {
+  min-height: 36px;
+  padding: 4px 12px;
+}
+
+.pos-item-course {
+  padding: 1px 6px;
+  border: 1px solid var(--ink);
+  border-radius: 4px;
+  font-weight: 600;
+}
+
+.pos-table.is-held,
+.pos-dot.is-held {
+  background: var(--lime);
+  border-style: dashed;
+}
+
+.pos-item-links {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.pos-chip {
+  white-space: nowrap;
+}
+
+/* Reservaciones. */
+.pos-table.is-reserved,
+.pos-dot.is-reserved {
+  background: #ead9ff;
+}
+
+.pos-book {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 16px;
+}
+
+.pos-book h3,
+.pos-book h4,
+.pos-book p {
+  margin: 0;
+}
+
+.pos-book h4 small {
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.pos-book-pending {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pos-book-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 12px;
+  border-top: 2px solid var(--ink);
+}
+
+.pos-book-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 12px;
+  padding: 14px;
+  border: 2px solid var(--ink);
+  border-radius: 10px;
+  background: var(--sheet);
+}
+
+.pos-book-form .pos-book-notes,
+.pos-book-form .pos-actions {
+  grid-column: 1 / -1;
+}
+
+.pos-book-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.pos-book-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+  border: 2px solid var(--ink);
+  border-radius: 10px;
+  background: var(--sheet);
+}
+
+.pos-book-card.is-pending {
+  background: #ead9ff;
+}
+
+.pos-book-card header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.pos-book-list .pos-book-card {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  gap: 6px 14px;
+  border: 0;
+  border-bottom: 1px solid var(--rule);
+  border-radius: 0;
+  background: none;
+  padding: 14px 0;
+}
+
+.pos-book-list .pos-actions {
+  grid-column: 2;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.pos-book-time {
+  font-weight: 700;
+}
+
+.pos-book-card.is-cancelada h4,
+.pos-book-card.is-no-llego h4 {
+  text-decoration: line-through;
+  color: var(--muted);
+}
+
+.pos-book select {
+  max-width: 260px;
+}
+
+.pos-book-form .pos-field {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+}
+
+.pos-book-form .pos-field input,
+.pos-book-form .pos-field select {
+  width: 100%;
+  max-width: none;
+}
