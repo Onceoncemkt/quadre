@@ -2708,6 +2708,30 @@ posRouter.get(
   }),
 );
 
+// Corregir un corte ya cerrado: el efectivo contado y la nota. Lo vendido y lo
+// esperado no se tocan. Solo la administración, y queda en la bitácora con el valor anterior.
+posRouter.patch(
+  '/locations/:locationId/pos/turns/:turnId',
+  posAuth,
+  handler(async (req, res) => {
+    const { location } = await requireLocationAccess(req.userId, req.params.locationId, managerRoles);
+    if (await staffFrom(req, location.businessId)) throw new HttpError(403, 'Los cortes se corrigen desde la cuenta de administración, sin PIN');
+    const data = z
+      .object({ countedCash: z.coerce.number().min(0).max(10000000), notes: z.string().trim().max(500).optional() })
+      .parse(req.body);
+    const turn = await prisma.posTurn.findFirst({ where: { id: req.params.turnId, locationId: location.id, closedAt: { not: null } } });
+    if (!turn) throw new HttpError(404, 'Ese corte no existe o el turno sigue abierto');
+    const counted = toCents(data.countedCash);
+    const expected = toCents(turn.expectedCash);
+    const saved = await prisma.posTurn.update({
+      where: { id: turn.id },
+      data: { countedCash: fromCents(counted), difference: fromCents(counted - expected), notes: data.notes === undefined ? turn.notes : data.notes || null },
+    });
+    await audit(req, location, 'CORTE_CORREGIDO', `Corte del ${operatingDay(turn.openedAt)}: efectivo contado pasó de ${fromCents(toCents(turn.countedCash))} a ${fromCents(counted)}`, { amount: fromCents(counted) });
+    res.json({ ok: true, turn: { ...presentTurn(saved), notes: saved.notes || null, summary: saved.summary || null } });
+  }),
+);
+
 // ---------- Resumen al cerrar el turno ----------
 
 // Solo direcciones https públicas: el servidor no debe llamar a su propia red.

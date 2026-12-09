@@ -1347,6 +1347,20 @@ async function main() {
     staffToken = bossToken;
     const cutListBoss = await call('GET', `/locations/${location.id}/pos/turns`);
     staffToken = '';
+    const cutFirst = (cutList.json.turns || [])[0];
+    const cutCounted = Math.max(0, Number(cutFirst?.expectedCash || 0)) + 15;
+    const cutFixed = await call('PATCH', `/locations/${location.id}/pos/turns/${cutFirst?.id}`, { countedCash: cutCounted, notes: 'Se contó mal' });
+    const cutFixBad = await call('PATCH', `/locations/${location.id}/pos/turns/${cutFirst?.id}`, { countedCash: -5 });
+    staffToken = bossToken;
+    const cutFixBoss = await call('PATCH', `/locations/${location.id}/pos/turns/${cutFirst?.id}`, { countedCash: 1 });
+    staffToken = '';
+    const cutLog = await call('GET', `/locations/${location.id}/pos/log`);
+    check(
+      'un corte cerrado se corrige: cambia lo contado y la nota, recalcula la diferencia sin mover lo vendido, queda en la bitácora y solo lo hace la administración',
+      cutFixed.status === 200 && cutFixed.json.turn?.difference === (cutCounted - Number(cutFirst?.expectedCash || 0)).toFixed(2) && cutFixed.json.turn?.notes === 'Se contó mal' && cutFixed.json.turn?.expectedCash === cutFirst?.expectedCash &&
+        cutFixed.json.turn?.summary?.sales === cutFirst?.summary?.sales && cutFixBad.status === 400 && cutFixBoss.status === 403 && (cutLog.json.entries || []).some((entry) => entry.action === 'CORTE_CORREGIDO'),
+      JSON.stringify({ fix: cutFixed.status, why: why(cutFixed), diff: cutFixed.json.turn?.difference, bad: cutFixBad.status, boss: cutFixBoss.status }),
+    );
     staffToken = tokenForStale;
     check(
       'con el turno de un día anterior no se abren cuentas nuevas, pero sí se cobra lo abierto para poder cerrarlo; cada turno cerrado queda como un corte en el historial',

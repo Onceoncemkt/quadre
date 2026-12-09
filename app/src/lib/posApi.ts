@@ -656,6 +656,8 @@ export const posApi = {
   saveSummaryWebhook: (token: string, locationId: string, url: string) => request<{ url: string }>(token, 'PUT', `/locations/${locationId}/pos/summary-webhook`, { url }),
   testSummaryWebhook: (token: string, locationId: string) => request<{ text: string }>(token, 'POST', `/locations/${locationId}/pos/summary-webhook/test`),
   turns: (token: string, locationId: string) => request<{ turns: ClosedTurn[] }>(token, 'GET', `/locations/${locationId}/pos/turns`),
+  fixTurn: (token: string, locationId: string, turnId: string, countedCash: number, notes: string) =>
+    request<{ turn: ClosedTurn }>(token, 'PATCH', `/locations/${locationId}/pos/turns/${turnId}`, { countedCash, notes }),
   tipShare: (token: string, locationId: string) => request<{ days: number[]; today: number }>(token, 'GET', `/locations/${locationId}/pos/tip-share`),
   saveTipShare: (token: string, locationId: string, days: number[]) => request<{ days: number[] }>(token, 'PUT', `/locations/${locationId}/pos/tip-share`, { days }),
   tipHandover: (token: string, locationId: string, date: string, waiter: string, amount: number) =>
