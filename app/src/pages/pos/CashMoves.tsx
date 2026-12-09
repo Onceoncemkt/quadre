@@ -1,5 +1,8 @@
 import { useEffect, useState } from 'react'
 import { posApi } from '../../lib/posApi'
+import type { LoanSource } from '../../lib/posApi'
+import { LoanSourcePicker } from './Loans'
+import { cleanLoanSource, loanSourceReady } from '../../lib/loanSource'
 import type { CashMoves as Data } from '../../lib/posApi'
 
 const money = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' })
@@ -12,6 +15,8 @@ export function CashMoves({ token, locationId, kind = 'RETIRO', onClose }: { tok
   const [data, setData] = useState<Data | null>(null)
   const [amount, setAmount] = useState('')
   const [reason, setReason] = useState('')
+  const [isLoan, setIsLoan] = useState(false)
+  const [source, setSource] = useState<LoanSource>({})
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -30,7 +35,7 @@ export function CashMoves({ token, locationId, kind = 'RETIRO', onClose }: { tok
     }
   }, [token, locationId])
 
-  const valid = Number(amount) > 0 && reason.trim().length >= 2
+  const valid = Number(amount) > 0 && reason.trim().length >= 2 && (!isLoan || loanSourceReady(source))
 
   return (
     <section className="pos-mine" aria-label={adding ? 'Ingresos a caja del turno' : 'Retiros de caja del turno'}>
@@ -54,7 +59,9 @@ export function CashMoves({ token, locationId, kind = 'RETIRO', onClose }: { tok
             setBusy(true)
             setError('')
             try {
-              setData(await posApi.addCashMove(token, locationId, Number(amount), reason.trim(), kind))
+              setData(await posApi.addCashMove(token, locationId, Number(amount), reason.trim(), kind, adding && isLoan ? cleanLoanSource(source) : {}))
+              setIsLoan(false)
+              setSource({})
               setAmount('')
               setReason('')
             } catch (caught) {
@@ -70,6 +77,13 @@ export function CashMoves({ token, locationId, kind = 'RETIRO', onClose }: { tok
           </label>
           <input aria-label={adding ? 'De dónde viene o por qué' : 'A dónde va o por qué'} placeholder={adding ? 'De dónde viene o por qué' : 'A dónde va o por qué'} maxLength={200} value={reason} onChange={(event) => setReason(event.target.value)} />
           <button type="submit" className="pos-btn pos-btn-primary" disabled={busy || !valid}>{adding ? 'Registrar ingreso' : 'Registrar retiro'}</button>
+          {adding && (
+            <label className="pos-check">
+              <input type="checkbox" checked={isLoan} onChange={(event) => setIsLoan(event.target.checked)} />
+              Es un préstamo: hay que regresarlo a quien lo puso
+            </label>
+          )}
+          {adding && isLoan && <LoanSourcePicker token={token} locationId={locationId} value={source} onChange={setSource} />}
         </form>
       )}
       {data && data.moves.length > 0 && (

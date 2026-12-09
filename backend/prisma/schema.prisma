@@ -177,6 +177,7 @@ model Location {
   posTurns         PosTurn[]
   posAccounts      PosAccount[]
   posCashMoves     PosCashMove[]
+  posCashLoans     PosCashLoan[]
   posLogs          PosLog[]
   posPrinters      PosPrinter[]
   posPrintJobs     PosPrintJob[]
@@ -907,6 +908,28 @@ model PosCashMove {
   location   Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
 
   @@index([locationId, createdAt])
+}
+
+// Préstamo a la caja: alguien puso efectivo para cubrir pagos. Se va pagando
+// de la caja de los días siguientes, o se marca como pagado por fuera.
+model PosCashLoan {
+  id         String    @id @default(cuid())
+  locationId String
+  lender     String
+  // Si el dinero salió de un sobre de ahorro, cuál; al pagarlo de la caja regresa a ese sobre.
+  envelopeId String?
+  amount     Decimal   @db.Decimal(12, 2)
+  paid       Decimal   @default(0) @db.Decimal(12, 2)
+  reason     String?
+  byName     String
+  // Cada pago: { at, amount, fromCash, by }
+  payments   Json      @default("[]")
+  createdAt  DateTime  @default(now())
+  settledAt  DateTime?
+
+  location   Location  @relation(fields: [locationId], references: [id], onDelete: Cascade)
+
+  @@index([locationId, settledAt])
 }
 
 // Bitácora: quién hizo qué y cuándo, para tener control.

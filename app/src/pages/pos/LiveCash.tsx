@@ -9,7 +9,7 @@ const clock = new Intl.DateTimeFormat('es-MX', { hour: '2-digit', minute: '2-dig
 
 // Cómo va la caja en este momento: lo vendido en el turno menos lo gastado,
 // y el efectivo que debería haber si se contara ahora. Se actualiza solo.
-export function LiveCash({ token, locationId, refreshKey = 0 }: { token: string; locationId: string; refreshKey?: number }) {
+export function LiveCash({ token, locationId, refreshKey = 0, onCut }: { token: string; locationId: string; refreshKey?: number; onCut?: () => void }) {
   const [state, setState] = useState<TurnState | null>(null)
   const [readAt, setReadAt] = useState<Date | null>(null)
 
@@ -37,7 +37,10 @@ export function LiveCash({ token, locationId, refreshKey = 0 }: { token: string;
   if (!state.turn || !state.summary) {
     return (
       <section className="pos-live" aria-label="Arqueo al momento">
-        <h3>Arqueo al momento</h3>
+        <div className="pos-live-head">
+          <h3>Arqueo al momento</h3>
+          {onCut && <button type="button" className="pos-btn pos-btn-primary" onClick={onCut}>Abrir turno</button>}
+        </div>
         <p className="pos-hint">
           No hay turno abierto, así que no hay caja que contar.
           {state.last?.closedAt ? ` El último turno cerró con ${fmt(state.last.countedCash || 0)} contados${Number(state.last.difference) === 0 ? ' y cuadró.' : `, ${Number(state.last.difference) > 0 ? 'sobraron' : 'faltaron'} ${fmt(Math.abs(Number(state.last.difference)))}.`}` : ''}
@@ -54,6 +57,7 @@ export function LiveCash({ token, locationId, refreshKey = 0 }: { token: string;
       <div className="pos-live-head">
         <h3>Arqueo al momento</h3>
         <span className="pos-hint">Turno de {state.turn.openedByName}, desde {turnSince(state.turn.openedAt).text}{readAt ? `, actualizado a las ${clock.format(readAt)}` : ''}</span>
+        {onCut && <button type="button" className="pos-btn pos-btn-primary" onClick={onCut}>Corte de caja</button>}
       </div>
       {turnSince(state.turn.openedAt).stale && (
         <p className="pos-alert pos-alert-error" role="alert">

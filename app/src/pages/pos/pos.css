@@ -3177,3 +3177,112 @@ a.pos-link {
   flex-basis: 100%;
   margin: 0;
 }
+
+/* Préstamos a la caja y sobres de ahorro. */
+.pos-loans {
+  border: 2px solid var(--ink);
+  border-radius: 12px;
+  padding: 1rem 1.25rem;
+  margin: 1rem 0;
+  background: var(--sheet);
+}
+.pos-loans h3,
+.pos-loans h4 {
+  margin: 0 0 0.3rem;
+}
+.pos-loans h4 {
+  margin-top: 1rem;
+}
+.pos-loans ul,
+.pos-envelopes,
+.pos-envelope-moves ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.pos-loans li,
+.pos-envelopes > li {
+  border-top: 1px solid var(--rule);
+  padding: 0.6rem 0;
+}
+.pos-loan-row,
+.pos-envelope-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 0.75rem 1rem;
+}
+.pos-loan-row small,
+.pos-envelope-row small {
+  display: block;
+  color: var(--muted);
+  font-weight: 400;
+}
+.pos-envelope-saved {
+  font-size: 1.25rem;
+}
+.pos-envelope-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.pos-loan-pay,
+.pos-loan-source {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.6rem;
+  margin-top: 0.6rem;
+}
+.pos-loan-pay label,
+.pos-loan-source label {
+  display: grid;
+  gap: 0.2rem;
+}
+.pos-loan-pay label.is-wide {
+  flex: 1 1 14rem;
+}
+.pos-loan-pay input,
+.pos-loan-pay select,
+.pos-loan-source input,
+.pos-loan-source select {
+  min-height: 44px;
+  width: 100%;
+}
+.pos-loan-pay .pos-hint {
+  flex-basis: 100%;
+  margin: 0;
+}
+.pos-envelope-moves {
+  margin-top: 0.5rem;
+  padding-left: 0.75rem;
+  border-left: 2px solid var(--rule);
+}
+.pos-envelope-moves li {
+  display: grid;
+  grid-template-columns: 7.5rem minmax(0, 1fr) auto;
+  gap: 0.75rem;
+  padding: 0.3rem 0;
+  border-bottom: 1px solid var(--rule);
+}
+.pos-envelope-moves .is-short {
+  color: var(--red);
+}
+@media (max-width: 640px) {
+  .pos-loan-row,
+  .pos-envelope-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .pos-loan-row .pos-btn,
+  .pos-envelope-actions {
+    grid-column: 1 / -1;
+  }
+  .pos-envelope-moves li {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .pos-envelope-moves li span:first-child {
+    grid-column: 1 / -1;
+    color: var(--muted);
+  }
+}
