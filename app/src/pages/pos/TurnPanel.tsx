@@ -86,7 +86,7 @@ export function TurnPanel({ token, locationId, onClose, onChanged }: { token: st
           <dl className="pos-mine-nums">
             <div><dt>Cobrado en el turno</dt><dd>{money.format(Number(summary.sales))}</dd><small>{summary.orders === 1 ? '1 cuenta' : `${summary.orders} cuentas`}</small></div>
             <div><dt>Propinas</dt><dd>{money.format(Number(summary.tips))}</dd><small>van aparte del efectivo esperado</small></div>
-            <div><dt>Efectivo esperado</dt><dd>{money.format(Number(summary.expectedCash))}</dd><small>fondo + efectivo − gastos de caja</small></div>
+            <div><dt>Efectivo esperado</dt><dd>{money.format(Number(summary.expectedCash))}</dd><small>fondo + efectivo − gastos y retiros de caja</small></div>
           </dl>
           <ul className="pos-mine-list">
             {summary.methods.map((line) => (
@@ -94,6 +94,7 @@ export function TurnPanel({ token, locationId, onClose, onChanged }: { token: st
             ))}
             <li><span>Fondo de caja</span><span /><strong>{money.format(Number(state.turn.openingCash || 0))}</strong></li>
             <li><span>Gastos pagados de la caja</span><span /><strong>{money.format(-Number(summary.cashExpenses))}</strong></li>
+            {Number(summary.cashWithdrawn || 0) > 0 && <li><span>Retiros de caja</span><span /><strong>{money.format(-Number(summary.cashWithdrawn))}</strong></li>}
             {Number(summary.discounts) > 0 && <li><span>Descuentos dados</span><span /><strong>{money.format(Number(summary.discounts))}</strong></li>}
             {summary.cancelled > 0 && <li><span>Cuentas canceladas</span><span /><strong>{summary.cancelled}</strong></li>}
           </ul>

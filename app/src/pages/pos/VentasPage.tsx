@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { posApi } from '../../lib/posApi'
-import type { ClosingDraft, DayAlert, Order, OrderStatus, PayMethod, SalesDay } from '../../lib/posApi'
+import type { ClosingDraft, DayAlert, LogEntry, Order, OrderStatus, PayMethod, SalesDay } from '../../lib/posApi'
 import { getPosStaff } from '../../lib/posStaff'
 import { useAuth } from '../../state/auth'
 import { ProductStats } from './ProductStats'
@@ -39,6 +39,7 @@ const alertLabels: Record<DayAlert['kind'], string> = {
   SOBRANTE_CAJA: 'Sobrante en caja',
   EMPLEADO_VENCIDO: 'Cuenta de la semana vencida',
   CUENTA_DE_LA_CASA: 'Cuenta de la casa, sin cobro',
+  CORTESIA: 'Cortesía',
 }
 
 export function VentasPage() {
@@ -58,7 +59,7 @@ export function VentasPage() {
   const staff = getPosStaff()
   // Administrar (ventas, corte, configuración, mapa) es solo de la cuenta; quien entra con PIN no.
   const canManage = !staff && Boolean(location && managerRoles.includes(location.role))
-  const [view, setView] = useState<'day' | 'alerts' | 'products'>('day')
+  const [view, setView] = useState<'day' | 'alerts' | 'log' | 'products'>('day')
   const [date, setDate] = useState(todayInMexico)
   const [day, setDay] = useState<SalesDay | null>(null)
   const [error, setError] = useState('')
@@ -221,6 +222,7 @@ export function VentasPage() {
           <button type="button" className={`pos-tab${view === 'alerts' ? ' is-active' : ''}`} aria-pressed={view === 'alerts'} onClick={() => { setView('alerts'); setDraft(null) }}>
             Alertas{alerts.length > 0 && <span className="pos-alert-count">{alerts.length}</span>}
           </button>
+          <button type="button" className={`pos-tab${view === 'log' ? ' is-active' : ''}`} aria-pressed={view === 'log'} onClick={() => { setView('log'); setDraft(null) }}>Bitácora</button>
           <button type="button" className={`pos-tab${view === 'products' ? ' is-active' : ''}`} aria-pressed={view === 'products'} onClick={() => { setView('products'); setDraft(null) }}>Por producto</button>
           <label className="pos-field" hidden={view === 'products'}>
             Día
@@ -243,6 +245,8 @@ export function VentasPage() {
       {notice && <p className="pos-alert" role="status">{notice}</p>}
       {view === 'day' && !day && !error && <p className="pos-hint">Cargando las ventas…</p>}
       {view === 'products' && token && <ProductStats token={token} locationId={location.id} />}
+
+      {view === 'log' && token && <DayLog token={token} locationId={currentLocationId} date={date} />}
 
       {view === 'alerts' && day && (
         <section aria-label="Alertas del día">
@@ -566,5 +570,71 @@ function OrderDetail({ order }: { order: Order }) {
         )}
       </div>
     </div>
+  )
+}
+
+const logLabels: Record<string, string> = {
+  TURNO_ABIERTO: 'Abrió el turno',
+  TURNO_CERRADO: 'Cerró el turno',
+  DESCUENTO: 'Dio un descuento',
+  CORTESIA: 'Dio una cortesía',
+  RETIRO: 'Retiró efectivo de la caja',
+  CAMBIO_PRECIO: 'Cambió un precio',
+  IMPRESION_CUENTA: 'Imprimió una cuenta',
+  REIMPRESION: 'Volvió a imprimir una cuenta',
+  CAMBIO_MESA: 'Cambió una cuenta de mesa',
+  CUENTA_ELIMINADA: 'Eliminó una cuenta sin consumo',
+  CUENTA_DE_LA_CASA: 'Cambió una cuenta de la casa',
+  DESCUENTO_DE_CUENTA: 'Cambió el descuento de una cuenta común',
+}
+// Lo que conviene mirar dos veces.
+const logWatch = ['REIMPRESION', 'CORTESIA', 'DESCUENTO', 'CAMBIO_PRECIO', 'CUENTA_ELIMINADA', 'CUENTA_DE_LA_CASA', 'DESCUENTO_DE_CUENTA']
+
+// Bitácora del día: quién hizo qué y a qué hora.
+function DayLog({ token, locationId, date }: { token: string; locationId: string; date: string }) {
+  const [entries, setEntries] = useState<LogEntry[] | null>(null)
+  const [error, setError] = useState('')
+  const [only, setOnly] = useState(false)
+
+  useEffect(() => {
+    let cancelled = false
+    posApi
+      .log(token, locationId, date)
+      .then((data) => {
+        if (cancelled) return
+        setEntries(data.entries)
+        setError('')
+      })
+      .catch((caught) => {
+        if (!cancelled) setError(caught instanceof Error ? caught.message : 'No se pudo leer la bitácora')
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [token, locationId, date])
+
+  const shown = (entries || []).filter((entry) => !only || logWatch.includes(entry.action))
+  return (
+    <section aria-label="Bitácora del día">
+      <h3>Bitácora del día</h3>
+      <p className="pos-hint">Quién hizo cada movimiento sensible y a qué hora. Las cancelaciones están en Alertas.</p>
+      {error && <p className="pos-alert pos-alert-error" role="alert">{error}</p>}
+      {entries && entries.length > 0 && (
+        <button type="button" className={`pos-tab${only ? ' is-active' : ''}`} aria-pressed={only} onClick={() => setOnly(!only)}>Solo lo que conviene revisar</button>
+      )}
+      {entries && !shown.length && <p className="pos-hint">{entries.length ? 'Nada de eso este día.' : 'Sin movimientos registrados este día.'}</p>}
+      <ul className="pos-alerts">
+        {shown.map((entry) => (
+          <li key={entry.id} className={entry.action === 'REIMPRESION' || entry.action === 'CUENTA_ELIMINADA' ? 'is-serious' : ''}>
+            <span className="q-mono">{hour.format(new Date(entry.at))}</span>
+            <div>
+              <h4>{entry.by}: {(logLabels[entry.action] || entry.action).toLowerCase()}</h4>
+              <p>{entry.detail}</p>
+            </div>
+            <strong className="q-mono">{entry.amount !== null ? fmt(entry.amount) : ''}</strong>
+          </li>
+        ))}
+      </ul>
+    </section>
   )
 }

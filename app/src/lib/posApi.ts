@@ -95,7 +95,7 @@ export type Order = {
   tableId: string | null
   type?: string
   // Cuenta de empleado: descuento de la semana que pone el sistema.
-  employeeDeal?: { discount: string; thisWeek: string; fullPrice: string; promo?: string; house?: boolean; until: string }
+  employeeDeal?: { discount: string; thisWeek: string; fullPrice: string; promo?: string; house?: boolean; percent?: number; until: string }
   status: OrderStatus
   guests: number
   separate?: boolean
@@ -160,6 +160,9 @@ export type Printing = {
 export type AdminConfig = { businessId: string; stations: AdminStation[]; categories: AdminCategory[]; modifierGroups: ModifierGroup[]; print: PrintSettings }
 
 export type PosCustomer = { id: string; name: string; phone: string | null; email: string | null; address: string | null; notes: string | null; orders?: number }
+export type CashMoves = { turnOpen: boolean; total: string; moves: Array<{ id: string; amount: string; reason: string; by: string; at: string }> }
+export type LogEntry = { id: string; at: string; by: string; action: string; detail: string; amount: string | null }
+export type PosAccountInfo = { id: string; name: string; discountPct?: number }
 export type TurnInfo = { id: string; openedAt: string; openedByName: string; openingCash?: string }
 export type TurnRecord = TurnInfo & {
   closedAt: string | null
@@ -179,12 +182,13 @@ export type TurnSummary = {
   discounts: string
   cash: string
   cashExpenses: string
+  cashWithdrawn?: string
   expectedCash: string
 }
 export type TurnState = { turn: TurnInfo | null; summary: TurnSummary | null; last: TurnRecord | null }
 
 export type DayAlert = {
-  kind: 'CUENTA_CANCELADA' | 'TODO_CANCELADO' | 'PRODUCTO_CANCELADO' | 'DESCUENTO' | 'PEDIDO_WEB_RECHAZADO' | 'FALTANTE_CAJA' | 'SOBRANTE_CAJA' | 'EMPLEADO_VENCIDO' | 'CUENTA_DE_LA_CASA'
+  kind: 'CUENTA_CANCELADA' | 'TODO_CANCELADO' | 'PRODUCTO_CANCELADO' | 'DESCUENTO' | 'PEDIDO_WEB_RECHAZADO' | 'FALTANTE_CAJA' | 'SOBRANTE_CAJA' | 'EMPLEADO_VENCIDO' | 'CUENTA_DE_LA_CASA' | 'CORTESIA'
   orderId: string | null
   folio: number | null
   place: string
@@ -492,8 +496,9 @@ export const posApi = {
       | { type: 'CUENTA'; accountId: string },
   ) =>
     request<{ order: Order }>(token, 'POST', `/locations/${locationId}/pos/orders`, payload),
-  accounts: (token: string, locationId: string) => request<{ accounts: Array<{ id: string; name: string }> }>(token, 'GET', `/locations/${locationId}/pos/accounts`),
-  createAccount: (token: string, locationId: string, name: string) => request<{ account: { id: string; name: string } }>(token, 'POST', `/locations/${locationId}/pos/accounts`, { name }),
+  accounts: (token: string, locationId: string) => request<{ accounts: PosAccountInfo[] }>(token, 'GET', `/locations/${locationId}/pos/accounts`),
+  createAccount: (token: string, locationId: string, name: string, discountPct: number) =>
+    request<{ account: PosAccountInfo }>(token, 'POST', `/locations/${locationId}/pos/accounts`, { name, discountPct }),
   removeAccount: (token: string, locationId: string, accountId: string) => request<{ ok: true }>(token, 'DELETE', `/locations/${locationId}/pos/accounts/${accountId}`),
   employees: (token: string, locationId: string) => request<{ employees: Array<{ id: string; name: string }> }>(token, 'GET', `/locations/${locationId}/pos/employees`),
   closeHouse: (token: string, orderId: string) => request<{ order: Order }>(token, 'POST', `/pos/orders/${orderId}/close-house`),
@@ -521,5 +526,18 @@ export const posApi = {
     orderId: string,
     payments: Array<{ method: PayMethod; amount: number; tip?: number }>,
     discount = 0,
-  ) => request<{ order: Order }>(token, 'POST', `/pos/orders/${orderId}/pay`, { payments, ...(discount > 0 ? { discount } : {}) }),
+    extra: { reason?: string; courtesy?: boolean } = {},
+  ) =>
+    request<{ order: Order }>(token, 'POST', `/pos/orders/${orderId}/pay`, {
+      payments,
+      ...(discount > 0 ? { discount } : {}),
+      ...(extra.reason ? { discountReason: extra.reason } : {}),
+      ...(extra.courtesy ? { courtesy: true } : {}),
+    }),
+  cashMoves: (token: string, locationId: string) => request<CashMoves>(token, 'GET', `/locations/${locationId}/pos/cash-moves`),
+  addCashMove: (token: string, locationId: string, amount: number, reason: string) =>
+    request<CashMoves>(token, 'POST', `/locations/${locationId}/pos/cash-moves`, { amount, reason }),
+  log: (token: string, locationId: string, date: string) => request<{ entries: LogEntry[] }>(token, 'GET', `/locations/${locationId}/pos/log?date=${date}`),
+  updateAccount: (token: string, locationId: string, accountId: string, discountPct: number) =>
+    request<{ account: PosAccountInfo }>(token, 'PATCH', `/locations/${locationId}/pos/accounts/${accountId}`, { discountPct }),
 }

@@ -242,8 +242,9 @@ function StaffRow({ member, busy, onSave, onRemove }: { member: StaffMember; bus
 
 // Cuentas comunes: grupos que consumen a crédito durante la semana, como un negocio vecino.
 function AccountsCard({ token, locationId }: { token: string; locationId: string }) {
-  const [accounts, setAccounts] = useState<Array<{ id: string; name: string }>>([])
+  const [accounts, setAccounts] = useState<Array<{ id: string; name: string; discountPct?: number }>>([])
   const [name, setName] = useState('')
+  const [percent, setPercent] = useState('10')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [version, setVersion] = useState(0)
@@ -278,19 +279,44 @@ function AccountsCard({ token, locationId }: { token: string; locationId: string
   return (
     <div className="pos-cfg-card">
       <h3>Cuentas comunes</h3>
-      <p className="pos-hint">Para un grupo que consume durante la semana y paga junto, como el negocio de enfrente. Cada una aparece como pestaña en Sala y lleva la misma regla que las cuentas de empleado: mitad de precio si se paga dentro de la semana, completo si se pasa.</p>
+      <p className="pos-hint">Para un grupo que consume durante la semana y paga junto, como el negocio de enfrente. Cada una aparece como pestaña en Sala. Si paga dentro de la semana (lunes a domingo) lleva el descuento que le pongas aquí; lo que se pase de la semana se cobra completo.</p>
       {error && <p className="pos-alert pos-alert-error" role="alert">{error}</p>}
       <ul className="pos-cfg-rows">
         {!accounts.length && <li className="pos-hint">Aún no hay cuentas comunes.</li>}
         {accounts.map((account) => (
           <li key={account.id} className="pos-cfg-row">
             <strong>{account.name}</strong>
+            <label className="pos-field">
+              Descuento si paga en la semana
+              <input
+                key={`${account.id}-${account.discountPct}`}
+                aria-label={`Descuento de ${account.name}`}
+                type="number"
+                min={0}
+                max={100}
+                step={1}
+                inputMode="numeric"
+                style={{ width: 80 }}
+                defaultValue={account.discountPct ?? 10}
+                disabled={busy}
+                onBlur={(event) => {
+                  const next = Math.round(Number(event.target.value))
+                  if (Number.isFinite(next) && next >= 0 && next <= 100 && next !== (account.discountPct ?? 10)) act(() => posApi.updateAccount(token, locationId, account.id, next))
+                }}
+              />
+              %
+            </label>
             <button type="button" className="pos-link" disabled={busy} onClick={() => act(() => posApi.removeAccount(token, locationId, account.id))}>Quitar</button>
           </li>
         ))}
       </ul>
-      <form className="pos-inline-form" onSubmit={(event) => { event.preventDefault(); if (name.trim().length >= 2) act(() => posApi.createAccount(token, locationId, name.trim())) }}>
+      <form className="pos-inline-form" onSubmit={(event) => { event.preventDefault(); if (name.trim().length >= 2) act(() => posApi.createAccount(token, locationId, name.trim(), Math.min(100, Math.max(0, Math.round(Number(percent) || 0))))) }}>
         <input aria-label="Nombre de la cuenta común" placeholder="Nombre, ej. Las Uñas" maxLength={40} value={name} onChange={(event) => setName(event.target.value)} />
+        <label className="pos-field">
+          Descuento
+          <input aria-label="Descuento de la cuenta nueva" type="number" min={0} max={100} step={1} inputMode="numeric" style={{ width: 80 }} value={percent} onChange={(event) => setPercent(event.target.value)} />
+          %
+        </label>
         <button type="submit" className="pos-btn pos-btn-primary" disabled={busy || name.trim().length < 2}>Agregar cuenta</button>
       </form>
     </div>

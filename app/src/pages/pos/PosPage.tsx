@@ -6,6 +6,7 @@ import type { MySales, OrderItem, PrintSettings } from '../../lib/posApi'
 import { TicketFooter, TicketHeader, TicketStyle } from './ticket'
 import { CashExpenses } from './CashExpenses'
 import { TurnPanel } from './TurnPanel'
+import { CashMoves } from './CashMoves'
 import { TakeoutForm } from './TakeoutForm'
 import type { TakeoutRequest } from './TakeoutForm'
 import type {
@@ -202,7 +203,11 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
   // Pestaña de pedidos para llevar y a domicilio, junto a las salas.
   const [sideView, setSideView] = useState('')
   // Cuentas comunes (un negocio vecino, por ejemplo): cada una es una pestaña.
-  const [accounts, setAccounts] = useState<Array<{ id: string; name: string }>>([])
+  const [accounts, setAccounts] = useState<Array<{ id: string; name: string; discountPct?: number }>>([])
+  // Motivo del descuento, y si la cuenta se regala completa.
+  const [discountReason, setDiscountReason] = useState('')
+  const [courtesy, setCourtesy] = useState(false)
+  const [movesOpen, setMovesOpen] = useState(false)
   // En una cuenta común: de quién es lo que se está comandando.
   const [forWhom, setForWhom] = useState('')
   // Motivo al cancelar toda la cuenta; null = no se está cancelando.
@@ -914,6 +919,8 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
   function startPay() {
     if (!order) return
     setDiscount('')
+    setDiscountReason('')
+    setCourtesy(false)
     setSplitInto(2)
     setPicked(null)
     setPayRows([{ method: 'EFECTIVO', amount: Number(order.due ?? order.total).toFixed(2), tip: '' }])
@@ -928,7 +935,8 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
   // El descuento se escribe en pesos o en porcentaje; al servidor siempre va en pesos.
   const discountFor = (value: string, percent: boolean) =>
     clamp(percent ? Math.round((subtotalCents * clamp(Number(value || 0), 0, 100)) / 100) : Math.round(Number(value || 0) * 100), 0, subtotalCents)
-  const discountCents = discountFor(discount, discountPercent)
+  // Cortesía: se regala todo lo que falta por cobrar.
+  const discountCents = courtesy ? subtotalCents : discountFor(discount, discountPercent)
   const totalCents = subtotalCents - discountCents
   const paidCents = (payRows || []).reduce((sum, row) => sum + Math.round(Number(row.amount || 0) * 100), 0)
   const remainingCents = totalCents - paidCents
@@ -968,9 +976,10 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
         token,
         order.id,
         payRows
-          .filter((row) => Number(row.amount) > 0)
+          .filter((row) => !courtesy && Number(row.amount) > 0)
           .map((row) => ({ method: row.method, amount: Number(row.amount), ...(Number(row.tip) > 0 ? { tip: Number(row.tip) } : {}) })),
-        discountCents / 100,
+        courtesy ? 0 : discountCents / 100,
+        { reason: discountReason.trim(), courtesy },
       )
       setPayRows(null)
       setOrder(null)
@@ -1015,6 +1024,8 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
   // Abre el cobro con lo de ese comensal ya marcado.
   function startSeatPay(number: number | null) {
     setDiscount('')
+    setDiscountReason('')
+    setCourtesy(false)
     setPayRows([{ method: 'EFECTIVO', amount: Number(order?.due ?? order?.total ?? 0).toFixed(2), tip: '' }])
     setPicked(Object.fromEntries(seatItems(number).filter((item) => !item.paidAt).map((item) => [item.id, item.quantity])))
   }
@@ -1138,7 +1149,10 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
         </nav>
         <div className="pos-top-actions">
           {canAuthorize && (
-            <button type="button" className="pos-btn" aria-expanded={cashOpen} onClick={() => setCashOpen(!cashOpen)}>Gasto de caja</button>
+            <>
+              <button type="button" className="pos-btn" aria-expanded={cashOpen} onClick={() => { setCashOpen(!cashOpen); setMovesOpen(false) }}>Gasto de caja</button>
+              <button type="button" className="pos-btn" aria-expanded={movesOpen} onClick={() => { setMovesOpen(!movesOpen); setCashOpen(false) }}>Retiro de caja</button>
+            </>
           )}
           {staff && (
             <>
@@ -1231,6 +1245,8 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
           )}
         </div>
       )}
+
+      {movesOpen && canAuthorize && token && location && <CashMoves token={token} locationId={location.id} onClose={() => setMovesOpen(false)} />}
 
       {cashOpen && canAuthorize && token && location && <CashExpenses token={token} locationId={location.id} onClose={() => setCashOpen(false)} />}
 
@@ -1405,7 +1421,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
             )}
             {shownAccount && (
               <div className="pos-takeout">
-                <p className="pos-hint">Cuenta común de {shownAccount.name}: todo lo que pidan se va sumando aquí, con su fecha y para quién fue. Pagada dentro de la semana (lunes a domingo) va a mitad de precio; lo que se pase de la semana y las promociones se cobran completos.</p>
+                <p className="pos-hint">Cuenta común de {shownAccount.name}: todo lo que pidan se va sumando aquí, con su fecha y para quién fue. Pagada dentro de la semana (lunes a domingo) lleva {shownAccount.discountPct ?? 10}% de descuento; lo que se pase de la semana y las promociones se cobran completos.</p>
                 {accountTab(shownAccount.id) ? (
                   <div className="pos-takeout-list">
                     <button type="button" className="pos-takeout-card" onClick={() => selectTable(accountTab(shownAccount.id)?.id || '')}>
@@ -2027,8 +2043,27 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                         </label>
                         <button type="button" className={`pos-btn${discountPercent ? '' : ' is-active'}`} aria-pressed={!discountPercent} onClick={() => changeDiscount('', false)}>$</button>
                         <button type="button" className={`pos-btn${discountPercent ? ' is-active' : ''}`} aria-pressed={discountPercent} onClick={() => changeDiscount('', true)}>%</button>
-                        {discountCents > 0 && <span className="pos-hint">Se descuentan {fmt(discountCents / 100)}</span>}
+                        {discountCents > 0 && !courtesy && <span className="pos-hint">Se descuentan {fmt(discountCents / 100)}</span>}
+                        <button
+                          type="button"
+                          className={`pos-btn${courtesy ? ' is-active' : ''}`}
+                          aria-pressed={courtesy}
+                          onClick={() => {
+                            const next = !courtesy
+                            setCourtesy(next)
+                            setDiscount('')
+                            setPayRows((previous) => (previous ? [{ ...previous[0], amount: next ? '0.00' : (subtotalCents / 100).toFixed(2), tip: '' }] : previous))
+                          }}
+                        >
+                          Cortesía
+                        </button>
                       </div>
+                    )}
+                    {canAuthorize && !order.employeeDeal && discountCents > 0 && (
+                      <label className="pos-form-stack">
+                        <span className="pos-hint">{courtesy ? `Cortesía: la cuenta de ${fmt(subtotalCents / 100)} se cierra sin cobro. Escribe el motivo; queda a tu nombre.` : 'Motivo del descuento; queda a tu nombre.'}</span>
+                        <input aria-label={courtesy ? 'Motivo de la cortesía' : 'Motivo del descuento'} placeholder={courtesy ? 'Motivo de la cortesía' : 'Motivo del descuento'} maxLength={200} value={discountReason} onChange={(event) => setDiscountReason(event.target.value)} />
+                      </label>
                     )}
                     <div className="pos-inline-form">
                       <span className="pos-hint">Dividir entre</span>
@@ -2082,8 +2117,8 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                     <div className="pos-actions">
                       <button type="button" className="pos-btn" onClick={() => setPayRows(null)}>Regresar</button>
                       <button type="button" className="pos-btn" disabled={remainingCents <= 0} onClick={addPayRow}>Otro pago</button>
-                      <button type="button" className="pos-btn pos-btn-primary" disabled={busy || remainingCents !== 0} onClick={confirmPay}>
-                        Cobrar {fmt((totalCents + tipCents) / 100)}
+                      <button type="button" className="pos-btn pos-btn-primary" disabled={busy || remainingCents !== 0 || (discountCents > 0 && !order.employeeDeal && discountReason.trim().length < 2)} onClick={confirmPay}>
+                        {courtesy ? 'Cerrar como cortesía' : `Cobrar ${fmt((totalCents + tipCents) / 100)}`}
                       </button>
                     </div>
                   </div>
@@ -2175,7 +2210,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                     )}
                     {order.employeeDeal && (
                       <p className="pos-hint">
-                        {order.employeeDeal.house ? `Cuenta de la casa: todo va al 100% de descuento. Lleva ${fmt(order.employeeDeal.discount)} de consumo, que se cierra sin cobro.` : order.type === 'CUENTA' ? 'Cuenta común.' : 'Cuenta de empleado.'} {Number(order.employeeDeal.thisWeek) > 0 ? `Lo de esta semana va a mitad de precio: se descuentan ${fmt(order.employeeDeal.discount)} si se paga a más tardar el domingo.` : ''}
+                        {order.employeeDeal.house ? `Cuenta de la casa: todo va al 100% de descuento. Lleva ${fmt(order.employeeDeal.discount)} de consumo, que se cierra sin cobro.` : order.type === 'CUENTA' ? 'Cuenta común.' : 'Cuenta de empleado.'} {Number(order.employeeDeal.thisWeek) > 0 ? `Lo de esta semana lleva ${order.employeeDeal.percent ?? 50}% de descuento: se descuentan ${fmt(order.employeeDeal.discount)} si se paga a más tardar el domingo.` : ''}
                         {Number(order.employeeDeal.fullPrice) > 0 ? ` ${fmt(order.employeeDeal.fullPrice)} son de semanas anteriores y ya se cobran completos.` : ''}
                         {Number(order.employeeDeal.promo || 0) > 0 ? ` ${fmt(order.employeeDeal.promo || 0)} son de promociones, que se pagan completas.` : ''}
                       </p>
