@@ -376,13 +376,47 @@ async function audit(req, location, action, detail, extra = {}) {
   }
 }
 
+// Separa los descuentos de unas cuentas cobradas por tipo.
+function discountBreakdown(orders) {
+  const groups = new Map();
+  orders.forEach((order) => {
+    const amount = toCents(order.discount);
+    if (amount <= 0) return;
+    let key = 'given';
+    let label = 'Descuentos autorizados';
+    if (order.type === 'EMPLEADO' && order.houseAccount) {
+      key = 'house';
+      label = 'Cuentas de la casa (100%)';
+    } else if (order.type === 'EMPLEADO') {
+      key = 'staff';
+      label = 'Descuento de empleados';
+    } else if (order.type === 'CUENTA') {
+      const name = order.account ? order.account.name : 'Cuenta común';
+      key = `account:${name}`;
+      label = `Descuento de ${name}`;
+    } else if (order.discountKind === 'CORTESIA') {
+      key = 'courtesy';
+      label = 'Cortesías';
+    }
+    const group = groups.get(key) || { kind: key, label, count: 0, amount: 0, base: 0 };
+    group.count += 1;
+    group.amount += amount;
+    group.base += toCents(order.subtotal);
+    groups.set(key, group);
+  });
+  const order = ['given', 'courtesy', 'staff', 'house'];
+  return [...groups.values()]
+    .sort((a, b) => (order.indexOf(a.kind) === -1 ? 9 : order.indexOf(a.kind)) - (order.indexOf(b.kind) === -1 ? 9 : order.indexOf(b.kind)) || a.label.localeCompare(b.label))
+    .map((group) => ({ kind: group.kind, label: group.label, count: group.count, amount: fromCents(group.amount), consumed: fromCents(group.base), percent: group.base > 0 ? Math.round((group.amount / group.base) * 100) : null }));
+}
+
 // Lo cobrado desde que abrió el turno y el efectivo que debe haber en caja.
 // Las propinas se cuentan aparte: no forman parte del efectivo esperado.
 async function turnSummary(turn, until = new Date()) {
   const during = { gte: turn.openedAt, lt: until };
   const [payments, paidOrders, cancelled, expenses, openOrders, withdrawals, deposits] = await Promise.all([
     prisma.posPayment.findMany({ where: { createdAt: during, order: { locationId: turn.locationId } }, select: { method: true, amount: true, tip: true } }),
-    prisma.posOrder.findMany({ where: { locationId: turn.locationId, status: 'PAGADA', closedAt: during }, select: { discount: true, type: true, discountKind: true } }),
+    prisma.posOrder.findMany({ where: { locationId: turn.locationId, status: 'PAGADA', closedAt: during }, select: { discount: true, subtotal: true, type: true, houseAccount: true, discountKind: true, account: { select: { name: true } } } }),
     prisma.posOrder.count({ where: { locationId: turn.locationId, status: 'CANCELADA', cancelledAt: during } }),
     prisma.expense.aggregate({ where: { locationId: turn.locationId, paidFromCash: true, createdAt: during }, _sum: { amount: true } }),
     // Las cuentas de empleado duran toda la semana: no impiden cerrar el turno.
@@ -409,11 +443,8 @@ async function turnSummary(turn, until = new Date()) {
     sales: fromCents(sales),
     tips: fromCents(tips),
     discounts: fromCents(paidOrders.reduce((sum, order) => sum + toCents(order.discount), 0)),
-    // El mismo total, separado: lo que autorizó alguien, las cortesías y lo que rebaja el sistema a empleados y cuentas comunes.
-    discountDetail: ['given', 'courtesy', 'tabs'].map((kind) => {
-      const own = paidOrders.filter((order) => toCents(order.discount) > 0 && (tabTypes.includes(order.type) ? 'tabs' : order.discountKind === 'CORTESIA' ? 'courtesy' : 'given') === kind);
-      return { kind, count: own.length, amount: fromCents(own.reduce((sum, order) => sum + toCents(order.discount), 0)) };
-    }),
+    // El mismo total, separado por tipo: cuánto se rebajó, en cuántas cuentas y qué porcentaje fue de su consumo.
+    discountDetail: discountBreakdown(paidOrders),
     cash: fromCents(cash),
     cashExpenses: fromCents(cashExpenses),
     cashWithdrawn: fromCents(cashWithdrawn),
@@ -2692,7 +2723,6 @@ function summaryUrl(value) {
   return url.toString();
 }
 
-const discountLabels = { given: 'Descuentos autorizados', courtesy: 'Cortesías', tabs: 'Rebaja a empleados y cuentas comunes' };
 const peso = (value) => `$${Number(value || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 // Arma el resumen del turno: los números y un texto listo para WhatsApp.
@@ -2709,8 +2739,8 @@ function turnDigest(location, turn, summary) {
     `Ticket promedio: ${peso(average)}`,
     ...(summary.methods || []).map((entry) => `  ${turnMethodLabels[entry.method] || entry.method}: ${peso(entry.amount)}`),
     `Propinas: ${peso(summary.tips)}`,
-    ...((summary.discountDetail || []).some((entry) => entry.count > 0)
-      ? summary.discountDetail.filter((entry) => entry.count > 0).map((entry) => `${discountLabels[entry.kind]}: ${peso(entry.amount)} en ${entry.count} ${entry.count === 1 ? 'cuenta' : 'cuentas'}`)
+    ...((summary.discountDetail || []).length
+      ? summary.discountDetail.map((entry) => `${entry.label}: ${peso(entry.amount)} en ${entry.count} ${entry.count === 1 ? 'cuenta' : 'cuentas'}${entry.percent !== null && entry.percent !== undefined ? `, ${entry.percent}% de ${peso(entry.consumed)}` : ''}`)
       : [`Descuentos y cortesías: ${peso(summary.discounts)}`]),
     `Cuentas canceladas: ${summary.cancelled}`,
     '',

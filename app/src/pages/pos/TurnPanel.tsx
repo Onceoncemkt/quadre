@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react'
 import { posApi } from '../../lib/posApi'
 import type { TurnState } from '../../lib/posApi'
 
-const discountNames = { given: 'Descuentos autorizados', courtesy: 'Cortesías', tabs: 'Rebaja a empleados y cuentas comunes' }
 const money = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' })
 const when = new Intl.DateTimeFormat('es-MX', { weekday: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'America/Mexico_City' })
 const methodLabels: Record<string, string> = { EFECTIVO: 'Efectivo', TARJETA: 'Tarjeta', TRANSFERENCIA: 'Transferencia', APP: 'App', OTRO: 'Otro' }
@@ -97,10 +96,13 @@ export function TurnPanel({ token, locationId, onClose, onChanged }: { token: st
             <li><span>Gastos pagados de la caja</span><span /><strong>{money.format(-Number(summary.cashExpenses))}</strong></li>
             {Number(summary.cashWithdrawn || 0) > 0 && <li><span>Retiros de caja</span><span /><strong>{money.format(-Number(summary.cashWithdrawn))}</strong></li>}
             {Number(summary.cashAdded || 0) > 0 && <li><span>Ingresos a caja</span><span /><strong>{money.format(Number(summary.cashAdded))}</strong></li>}
-            {(summary.discountDetail || []).some((entry) => entry.count > 0)
-              ? (summary.discountDetail || []).filter((entry) => entry.count > 0).map((entry) => (
+            {(summary.discountDetail || []).length > 0
+              ? (summary.discountDetail || []).map((entry) => (
                   <li key={entry.kind}>
-                    <span>{discountNames[entry.kind]}, {entry.count} {entry.count === 1 ? 'cuenta' : 'cuentas'}</span>
+                    <span>
+                      {entry.label || 'Descuentos'}, {entry.count} {entry.count === 1 ? 'cuenta' : 'cuentas'}
+                      {entry.percent !== null && entry.percent !== undefined ? ` (${entry.percent}% de ${money.format(Number(entry.consumed))} consumidos)` : ''}
+                    </span>
                     <span />
                     <strong>{money.format(-Number(entry.amount))}</strong>
                   </li>
