@@ -2459,3 +2459,158 @@ a.pos-link {
   width: 22px;
   height: 22px;
 }
+
+/* Reporte del día. */
+.pos-report {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.pos-report h3 {
+  margin: 20px 0 0;
+}
+
+.pos-report h4 {
+  margin: 12px 0 0;
+}
+
+.pos-report-figures {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 0;
+  margin: 0;
+  border-top: 2px solid var(--ink);
+  border-bottom: 1px solid var(--rule);
+}
+
+.pos-report-figures > div {
+  padding: 14px 16px 14px 0;
+}
+
+.pos-report-figures dt {
+  color: var(--muted);
+}
+
+.pos-report-figures dd {
+  margin: 2px 0;
+  font-size: clamp(24px, 3vw, 34px);
+  font-weight: 700;
+}
+
+.pos-report-figures small,
+.pos-report-stations small,
+.pos-report-hours small,
+.pos-report-slow small {
+  color: var(--muted);
+}
+
+.pos-report .is-watch dd,
+.pos-report-stations .is-watch span {
+  color: var(--red);
+}
+
+.pos-report-hours,
+.pos-report-stations,
+.pos-report-slow {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.pos-report-hours li {
+  display: grid;
+  grid-template-columns: 64px minmax(80px, 1fr) 110px 90px;
+  gap: 12px;
+  align-items: center;
+  padding: 6px 0;
+  border-bottom: 1px dotted var(--rule);
+}
+
+.pos-report-hours li > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.pos-report-hours i {
+  display: block;
+  height: 12px;
+  min-width: 2px;
+  border-radius: 0 3px 3px 0;
+  background: var(--ink);
+}
+
+.pos-report-hours i.is-before {
+  height: 6px;
+  background: var(--rule);
+}
+
+.pos-report-hours strong {
+  text-align: right;
+}
+
+.pos-report-scroll {
+  overflow-x: auto;
+}
+
+.pos-report-table {
+  width: 100%;
+  border-collapse: collapse;
+  white-space: nowrap;
+}
+
+.pos-report-table th,
+.pos-report-table td {
+  padding: 10px 14px 10px 0;
+  border-bottom: 1px solid var(--rule);
+  text-align: right;
+}
+
+.pos-report-table th:first-child {
+  text-align: left;
+}
+
+.pos-report-table thead th {
+  color: var(--muted);
+  font-weight: 500;
+  border-bottom: 2px solid var(--ink);
+}
+
+.pos-report-stations {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 14px;
+}
+
+.pos-report-stations li {
+  display: flex;
+  flex-direction: column;
+  padding: 12px 14px;
+  border: 2px solid var(--ink);
+  border-radius: 10px;
+  background: var(--sheet);
+}
+
+.pos-report-stations span {
+  font-size: 26px;
+  font-weight: 700;
+}
+
+.pos-report-slow li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 90px 70px;
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px dotted var(--rule);
+}
+
+@media (max-width: 640px) {
+  .pos-report-hours li {
+    grid-template-columns: 56px minmax(60px, 1fr) 90px;
+  }
+
+  .pos-report-hours small {
+    display: none;
+  }
+}

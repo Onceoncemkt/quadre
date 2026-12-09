@@ -86,6 +86,21 @@ export type ReadyTicket = {
   items: Array<{ id: string; name: string; quantity: number; notes: string | null; details: string[]; station: string | null; readyAt: string | null }>
 }
 
+// Reporte del día para la administración.
+export type DayReport = {
+  date: string
+  summary: { total: string; orders: number; averageTicket: string; tips: string; discounts: string; cancelledItems: number; cancelledAmount: string; cancelledOrders: number; open: number }
+  lastWeek: { total: string; orders: number; change: number | null }
+  byHour: Array<{ hour: number; total: string; orders: number; lastWeek: string }>
+  byWaiter: Array<{ name: string; sales: string; orders: number; averageTicket: string; tips: string; discounts: string; cancelled: number; cancelledAmount: string; deliveryMinutes: number | null; delivered: number }>
+  kitchen: {
+    byStation: Array<{ name: string; items: number; averageMinutes: number | null; late: number; lateAfter: number }>
+    slowest: Array<{ name: string; items: number; averageMinutes: number | null }>
+    deliveryMinutes: number | null
+    delivered: number
+  }
+}
+
 export type OrderItem = {
   id: string
   name: string
@@ -556,6 +571,7 @@ export const posApi = {
   cashMoves: (token: string, locationId: string) => request<CashMoves>(token, 'GET', `/locations/${locationId}/pos/cash-moves`),
   addCashMove: (token: string, locationId: string, amount: number, reason: string) =>
     request<CashMoves>(token, 'POST', `/locations/${locationId}/pos/cash-moves`, { amount, reason }),
+  report: (token: string, locationId: string, date: string) => request<DayReport>(token, 'GET', `/locations/${locationId}/pos/report?date=${date}`),
   log: (token: string, locationId: string, date: string) => request<{ entries: LogEntry[] }>(token, 'GET', `/locations/${locationId}/pos/log?date=${date}`),
   updateAccount: (token: string, locationId: string, accountId: string, discountPct: number) =>
     request<{ account: PosAccountInfo }>(token, 'PATCH', `/locations/${locationId}/pos/accounts/${accountId}`, { discountPct }),

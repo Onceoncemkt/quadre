@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { posApi } from '../../lib/posApi'
-import type { ClosingDraft, DayAlert, LogEntry, Order, OrderStatus, PayMethod, SalesDay } from '../../lib/posApi'
+import type { ClosingDraft, DayAlert, DayReport, LogEntry, Order, OrderStatus, PayMethod, SalesDay } from '../../lib/posApi'
 import { getPosStaff } from '../../lib/posStaff'
 import { useAuth } from '../../state/auth'
 import { ProductStats } from './ProductStats'
@@ -59,7 +59,7 @@ export function VentasPage() {
   const staff = getPosStaff()
   // Administrar (ventas, corte, configuración, mapa) es solo de la cuenta; quien entra con PIN no.
   const canManage = !staff && Boolean(location && managerRoles.includes(location.role))
-  const [view, setView] = useState<'day' | 'alerts' | 'log' | 'products'>('day')
+  const [view, setView] = useState<'day' | 'report' | 'alerts' | 'log' | 'products'>('day')
   const [date, setDate] = useState(todayInMexico)
   const [day, setDay] = useState<SalesDay | null>(null)
   const [error, setError] = useState('')
@@ -222,6 +222,7 @@ export function VentasPage() {
           <button type="button" className={`pos-tab${view === 'alerts' ? ' is-active' : ''}`} aria-pressed={view === 'alerts'} onClick={() => { setView('alerts'); setDraft(null) }}>
             Alertas{alerts.length > 0 && <span className="pos-alert-count">{alerts.length}</span>}
           </button>
+          <button type="button" className={`pos-tab${view === 'report' ? ' is-active' : ''}`} aria-pressed={view === 'report'} onClick={() => { setView('report'); setDraft(null) }}>Reporte</button>
           <button type="button" className={`pos-tab${view === 'log' ? ' is-active' : ''}`} aria-pressed={view === 'log'} onClick={() => { setView('log'); setDraft(null) }}>Bitácora</button>
           <button type="button" className={`pos-tab${view === 'products' ? ' is-active' : ''}`} aria-pressed={view === 'products'} onClick={() => { setView('products'); setDraft(null) }}>Por producto</button>
           <label className="pos-field" hidden={view === 'products'}>
@@ -245,6 +246,8 @@ export function VentasPage() {
       {notice && <p className="pos-alert" role="status">{notice}</p>}
       {view === 'day' && !day && !error && <p className="pos-hint">Cargando las ventas…</p>}
       {view === 'products' && token && <ProductStats token={token} locationId={location.id} />}
+
+      {view === 'report' && token && <DayReportView token={token} locationId={currentLocationId} date={date} />}
 
       {view === 'log' && token && <DayLog token={token} locationId={currentLocationId} date={date} />}
 
@@ -635,6 +638,154 @@ function DayLog({ token, locationId, date }: { token: string; locationId: string
           </li>
         ))}
       </ul>
+    </section>
+  )
+}
+
+const minutes = (value: number | null) => (value === null ? 'sin dato' : `${value} min`)
+const hourLabel = (value: number) => `${value % 12 === 0 ? 12 : value % 12} ${value < 12 ? 'a.m.' : 'p.m.'}`
+
+// Reporte del día: resumen, comparación con la semana pasada, horas, meseros y cocina.
+function DayReportView({ token, locationId, date }: { token: string; locationId: string; date: string }) {
+  const [report, setReport] = useState<DayReport | null>(null)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    let cancelled = false
+    posApi
+      .report(token, locationId, date)
+      .then((data) => {
+        if (cancelled) return
+        setReport(data)
+        setError('')
+      })
+      .catch((caught) => {
+        if (!cancelled) setError(caught instanceof Error ? caught.message : 'No se pudo armar el reporte')
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [token, locationId, date])
+
+  if (error) return <p className="pos-alert pos-alert-error" role="alert">{error}</p>
+  if (!report) return <p className="pos-hint">Armando el reporte…</p>
+  const { summary, lastWeek, byHour, byWaiter, kitchen } = report
+  const peak = Math.max(1, ...byHour.map((slot) => Math.max(Number(slot.total), Number(slot.lastWeek))))
+  const best = byHour.reduce<DayReport['byHour'][number] | null>((top, slot) => (!top || Number(slot.total) > Number(top.total) ? slot : top), null)
+  return (
+    <section className="pos-report" aria-label="Reporte del día">
+      <h3>Resumen del día</h3>
+      <dl className="pos-report-figures">
+        <div>
+          <dt>Venta cobrada</dt>
+          <dd className="q-mono">{fmt(summary.total)}</dd>
+          <small>
+            {lastWeek.change === null
+              ? 'Sin venta el mismo día de la semana pasada'
+              : `${lastWeek.change >= 0 ? 'Arriba' : 'Abajo'} ${Math.abs(lastWeek.change)}% contra el mismo día de la semana pasada (${fmt(lastWeek.total)})`}
+          </small>
+        </div>
+        <div>
+          <dt>Cuentas cobradas</dt>
+          <dd className="q-mono">{summary.orders}</dd>
+          <small>Ticket promedio {fmt(summary.averageTicket)}{summary.open ? `, ${summary.open} todavía abiertas` : ''}</small>
+        </div>
+        <div>
+          <dt>Propinas</dt>
+          <dd className="q-mono">{fmt(summary.tips)}</dd>
+          <small>{Number(summary.total) > 0 ? `${Math.round((Number(summary.tips) / Number(summary.total)) * 100)}% de la venta` : 'Sin venta todavía'}</small>
+        </div>
+        <div className={Number(summary.cancelledAmount) + Number(summary.discounts) > 0 ? 'is-watch' : ''}>
+          <dt>Lo que no se cobró</dt>
+          <dd className="q-mono">{fmt(Number(summary.cancelledAmount) + Number(summary.discounts))}</dd>
+          <small>{fmt(summary.discounts)} en descuentos y cortesías, {fmt(summary.cancelledAmount)} en {summary.cancelledItems} productos cancelados ya enviados</small>
+        </div>
+      </dl>
+
+      <h3>Venta por hora</h3>
+      {!byHour.length && <p className="pos-hint">Todavía no hay cuentas cobradas este día.</p>}
+      {byHour.length > 0 && (
+        <>
+          <p className="pos-hint">
+            La hora cuenta desde que se abrió la cuenta. {best && Number(best.total) > 0 ? `La más fuerte: ${hourLabel(best.hour)}, con ${fmt(best.total)}.` : ''} La barra clara es la semana pasada.
+          </p>
+          <ul className="pos-report-hours">
+            {byHour.map((slot) => (
+              <li key={slot.hour}>
+                <span>{hourLabel(slot.hour)}</span>
+                <div>
+                  <i style={{ width: `${(Number(slot.total) / peak) * 100}%` }} />
+                  <i className="is-before" style={{ width: `${(Number(slot.lastWeek) / peak) * 100}%` }} />
+                </div>
+                <strong className="q-mono">{fmt(slot.total)}</strong>
+                <small>{slot.orders} {slot.orders === 1 ? 'cuenta' : 'cuentas'}</small>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+
+      <h3>Por mesero</h3>
+      {!byWaiter.length && <p className="pos-hint">Sin cuentas este día.</p>}
+      {byWaiter.length > 0 && (
+        <div className="pos-report-scroll">
+          <table className="pos-report-table">
+            <thead>
+              <tr>
+                <th>Mesero</th>
+                <th>Venta</th>
+                <th>Cuentas</th>
+                <th>Ticket promedio</th>
+                <th>Propinas</th>
+                <th>Descuentos</th>
+                <th>Cancelado ya enviado</th>
+                <th>Tarda en llevar</th>
+              </tr>
+            </thead>
+            <tbody>
+              {byWaiter.map((row) => (
+                <tr key={row.name}>
+                  <th>{row.name}</th>
+                  <td className="q-mono">{fmt(row.sales)}</td>
+                  <td className="q-mono">{row.orders}</td>
+                  <td className="q-mono">{fmt(row.averageTicket)}</td>
+                  <td className="q-mono">{fmt(row.tips)}</td>
+                  <td className="q-mono">{fmt(row.discounts)}</td>
+                  <td className="q-mono">{row.cancelled ? `${row.cancelled} (${fmt(row.cancelledAmount)})` : '0'}</td>
+                  <td className="q-mono">{row.delivered ? minutes(row.deliveryMinutes) : 'sin dato'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <p className="pos-hint">"Tarda en llevar" es el tiempo entre que cocina marca listo y el mesero marca "Ya lo llevé" en Entregas. Las cuentas de empleados y comunes no entran aquí.</p>
+
+      <h3>Cocina y barra</h3>
+      {!kitchen.byStation.length && <p className="pos-hint">Sin dato: aparece cuando cocina o barra marcan "listo" en su monitor.</p>}
+      {kitchen.byStation.length > 0 && (
+        <>
+          <ul className="pos-report-stations">
+            {kitchen.byStation.map((station) => (
+              <li key={station.name} className={station.late ? 'is-watch' : ''}>
+                <strong>{station.name}</strong>
+                <span className="q-mono">{minutes(station.averageMinutes)}</span>
+                <small>en promedio, {station.items} productos. {station.late ? `${station.late} pasaron de ${station.lateAfter} min` : 'Ninguno atrasado'}</small>
+              </li>
+            ))}
+          </ul>
+          <h4>Lo que más tarda en salir</h4>
+          <ol className="pos-report-slow">
+            {kitchen.slowest.map((product) => (
+              <li key={product.name}>
+                <span>{product.name}</span>
+                <strong className="q-mono">{minutes(product.averageMinutes)}</strong>
+                <small>{product.items} {product.items === 1 ? 'vez' : 'veces'}</small>
+              </li>
+            ))}
+          </ol>
+        </>
+      )}
     </section>
   )
 }
