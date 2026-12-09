@@ -1102,6 +1102,30 @@ async function main() {
     await call('PATCH', `/pos/tables/${passTableId}`, { active: false });
     staffToken = tokenForRunner;
 
+    console.log('\nTiempos');
+    const tokenForCourses = staffToken;
+    staffToken = '';
+    const courseOrder = await call('POST', `/locations/${location.id}/pos/orders`, { tableId: tableId0 });
+    const courseId = courseOrder.json.order?.id;
+    const courseItems = await call('POST', `/pos/orders/${courseId}/items`, { items: [{ productId: cerveza.json.product?.id, quantity: 1 }, { productId: alitas.json.product?.id, quantity: 1, course: 3 }] });
+    const lateItem = courseItems.json.order?.items?.find((item) => item.course === 3);
+    const toMain = await call('PATCH', `/pos/order-items/${lateItem?.id}`, { course: 2 });
+    const noDessert = await call('POST', `/pos/orders/${courseId}/send`, { course: 3 });
+    const firstOnly = await call('POST', `/pos/orders/${courseId}/send`, { course: 1 });
+    const courseFloor = await call('GET', `/locations/${location.id}/pos/floor`);
+    const courseOnMap = (courseFloor.json.areas || []).flatMap((item) => item.tables).find((item) => item.order?.id === courseId)?.order;
+    const payHeld = await call('POST', `/pos/orders/${courseId}/pay`, { payments: [{ method: 'EFECTIVO', amount: Number(firstOnly.json.order?.total) }] });
+    const mainSent = await call('POST', `/pos/orders/${courseId}/send`, { course: 2 });
+    const lockedCourse = await call('PATCH', `/pos/order-items/${lateItem?.id}`, { course: 3 });
+    check(
+      'tiempos: se manda solo la entrada, el fuerte espera sin poder cobrarse y sale cuando se pide; ya enviado no cambia de tiempo',
+      toMain.status === 200 && toMain.json.item?.course === 2 && noDessert.status === 409 && firstOnly.status === 200 && firstOnly.json.sent === 1 &&
+        courseOnMap?.unsent === 1 && courseOnMap?.held === 1 && payHeld.status !== 200 && mainSent.status === 200 && mainSent.json.sent === 1 && lockedCourse.status === 409,
+      JSON.stringify({ toMain: toMain.status, noDessert: noDessert.status, first: firstOnly.status, sent: firstOnly.json.sent, unsent: courseOnMap?.unsent, held: courseOnMap?.held, payHeld: payHeld.status, main: mainSent.status, locked: lockedCourse.status }),
+    );
+    await call('POST', `/pos/orders/${courseId}/cancel`, { reason: 'Prueba' });
+    staffToken = tokenForCourses;
+
     console.log('\nReportes');
     const tokenForReport = staffToken;
     staffToken = bossToken;

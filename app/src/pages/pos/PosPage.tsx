@@ -202,6 +202,8 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
   const [webOrders, setWebOrders] = useState<WebOrder[]>([])
   const [ready, setReady] = useState<ReadyTicket[]>([])
   const [passing, setPassing] = useState(false)
+  // Tiempo con el que entra lo que se agregue: 1 entrada, 2 fuerte, 3 postre.
+  const [course, setCourse] = useState(1)
   const [joining, setJoining] = useState(false)
   const [joinTo, setJoinTo] = useState('')
   const [passIds, setPassIds] = useState<string[]>([])
@@ -522,6 +524,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
     setMoving(false)
     setPassing(false)
     setJoining(false)
+    setCourse(1)
     setSearch('')
     setError('')
     setNotice('')
@@ -829,7 +832,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
         (() => {
           // En una cuenta común cada producto lleva anotado de quién es.
           const note = [order.type === 'CUENTA' ? forWhom.trim() : '', notes.trim()].filter(Boolean).join('. ')
-          return { productId: product.id, quantity, modifierOptionIds: optionIds, ...(note ? { notes: note } : {}), ...(order.separate && seat ? { seat } : {}) }
+          return { productId: product.id, quantity, modifierOptionIds: optionIds, ...(note ? { notes: note } : {}), ...(order.separate && seat ? { seat } : {}), ...(course > 1 && !isTakeout ? { course } : {}) }
         })(),
       ])
       setOrder(data.order)
@@ -849,17 +852,31 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
     })
   }
 
-  function sendToKitchen() {
+  function sendToKitchen(onlyCourse?: number) {
     if (!token || !order) return
     run(async () => {
-      const data = await posApi.send(token, order.id)
+      const data = await posApi.send(token, order.id, onlyCourse)
       setOrder(data.order)
       await loadFloor()
+      const left = data.order.items.filter((item) => item.status === 'CAPTURADO').length
       setNotice(
         data.withoutStation.length
           ? `Enviado. Sin estación asignada, no saldrán en ningún monitor: ${data.withoutStation.join(', ')}`
+          : left
+          ? `Enviado a cocina. ${left === 1 ? 'Queda 1 producto' : `Quedan ${left} productos`} en espera para mandar después.`
           : 'Enviado a cocina',
       )
+    })
+  }
+
+  function changeCourse(item: { id: string; course?: number }) {
+    if (!token || !order) return
+    const next = ((item.course || 1) % 3) + 1
+    run(async () => {
+      await posApi.courseItem(token, item.id, next)
+      const data = await posApi.order(token, order.id)
+      setOrder(data.order)
+      await loadFloor()
     })
   }
 
@@ -1162,6 +1179,8 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
   }
 
   const pendingToSend = order ? order.items.filter((item) => item.status === 'CAPTURADO').length : 0
+  // Tiempos distintos entre lo que falta enviar, del primero al último.
+  const pendingCourses = order ? [...new Set(order.items.filter((item) => item.status === 'CAPTURADO').map((item) => item.course || 1))].sort((a, b) => a - b) : []
   const visibleItems = order ? order.items.filter((item) => item.status !== 'CANCELADO') : []
   const pickGroups = picking
     ? picking.modifierGroups
@@ -1608,6 +1627,8 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                   const state = table.order
                     ? lockedBy
                       ? 'locked'
+                      : table.order.unsent > 0 && table.order.unsent === (table.order.held || 0)
+                      ? 'held'
                       : table.order.unsent > 0
                       ? 'unsent'
                       : (table.order.ready || 0) > 0
@@ -1650,7 +1671,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                         <>
                           <span className="pos-table-meta q-mono">{fmtShort(table.order.total)}</span>
                           <span className="pos-table-meta">
-                            {table.order.unsent > 0 ? `${table.order.unsent} sin enviar` : (table.order.ready || 0) > 0 ? `${table.order.ready} por llevar` : `${minutesSince(table.order.openedAt)} min`}
+                            {table.order.unsent > 0 && table.order.unsent === (table.order.held || 0) ? `${table.order.held} en espera` : table.order.unsent > 0 ? `${table.order.unsent} sin enviar` : (table.order.ready || 0) > 0 ? `${table.order.ready} por llevar` : `${minutesSince(table.order.openedAt)} min`}
                           </span>
                         </>
                       ) : (
@@ -1666,6 +1687,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
               <ul className="pos-legend">
                 <li><span className="pos-dot is-unsent"><TableIcon state="unsent" /></span> Falta enviar a cocina</li>
                 <li><span className="pos-dot is-ready"><TableIcon state="ready" /></span> Listo para llevar</li>
+                <li><span className="pos-dot is-held"><TableIcon state="held" /></span> Tiempo en espera</li>
                 <li><span className="pos-dot is-free" /> Libre</li>
                 <li><span className="pos-dot is-busy"><TableIcon state="busy" /></span> Ocupada</li>
                 <li><span className="pos-dot is-kitchen"><TableIcon state="kitchen" /></span> Esperando cocina</li>
@@ -1955,6 +1977,17 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                   <button type="button" className="pos-link pos-seats-toggle" disabled={busy} onClick={() => changeOrder({ separate: true })}>Separar cuentas por comensal</button>
                 ) : null}
 
+                {!isTakeout && (
+                  <div className="pos-course" role="group" aria-label="Tiempo de lo que agregues">
+                    <span className="pos-hint">Lo que agregues va como</span>
+                    {[1, 2, 3].map((value) => (
+                      <button key={value} type="button" className={`pos-tab${course === value ? ' is-active' : ''}`} aria-pressed={course === value} onClick={() => setCourse(value)}>
+                        {courseNames[value]}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
                 <ul className="pos-items">
                   {!visibleItems.length && <li className="pos-hint">Sin productos todavía. Agrégalos desde el menú.</li>}
                   {billItems.map((item, index) => (
@@ -1979,6 +2012,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                         <span>
                           <span className="q-mono">{item.quantity}</span> {item.name}
                           {order.employeeDeal && item.createdAt && <small className="pos-item-date"> {dayMonth.format(new Date(item.createdAt))}</small>}
+                          {(item.course || 1) > 1 && item.status !== 'CAPTURADO' && <small className="pos-item-course"> {courseNames[item.course || 1]}</small>}
                         </span>
                         <span className="q-mono">
                           {fmt((Number(item.unitPrice) + item.modifiers.reduce((sum, modifier) => sum + Number(modifier.priceDelta), 0)) * item.quantity)}
@@ -2009,6 +2043,11 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                           )}
                         </span>
                         <span className="pos-item-links">
+                          {item.status === 'CAPTURADO' && !isTakeout && noteId !== item.id && cancelId !== item.id && (
+                            <button type="button" className="pos-link" disabled={busy} aria-label={`Tiempo: ${courseNames[item.course || 1]}. Toca para cambiarlo`} onClick={() => changeCourse(item)}>
+                              {courseNames[item.course || 1]}
+                            </button>
+                          )}
                           {item.status === 'CAPTURADO' && noteId !== item.id && cancelId !== item.id && (
                             <button type="button" className="pos-link" onClick={() => { setNoteId(item.id); setNoteText(item.notes || ''); setCancelId('') }}>
                               {item.notes ? 'Editar comentario' : 'Comentario'}
@@ -2319,8 +2358,10 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                     </div>
                     {Number(order.paid || 0) > 0 && <p className="pos-hint">Total {fmt(order.total)}, ya cobrado {fmt(Number(order.paid))}.</p>}
                     <div className="pos-actions">
-                      <button type="button" className="pos-btn pos-btn-send" disabled={busy || pendingToSend === 0} onClick={sendToKitchen}>
-                        Enviar a cocina{pendingToSend ? ` (${pendingToSend})` : ''}
+                      <button type="button" className="pos-btn pos-btn-send" disabled={busy || pendingToSend === 0} onClick={() => sendToKitchen(pendingCourses.length > 1 ? pendingCourses[0] : undefined)}>
+                        {pendingCourses.length > 1
+                          ? `Enviar ${coursePlural[pendingCourses[0]]} (${order.items.filter((item) => item.status === 'CAPTURADO' && (item.course || 1) === pendingCourses[0]).length})`
+                          : `Enviar a cocina${pendingToSend ? ` (${pendingToSend})` : ''}`}
                       </button>
                       <button
                         type="button"
@@ -2331,6 +2372,11 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                         Cobrar
                       </button>
                     </div>
+                    {pendingCourses.length > 1 && (
+                      <button type="button" className="pos-link" disabled={busy} onClick={() => sendToKitchen()}>
+                        Enviar todo junto ({pendingToSend})
+                      </button>
+                    )}
                     <button
                       type="button"
                       className="pos-btn pos-btn-block pos-btn-print"
@@ -2434,6 +2480,9 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
   )
 }
 
+const courseNames: Record<number, string> = { 1: 'Entrada', 2: 'Fuerte', 3: 'Postre' }
+const coursePlural: Record<number, string> = { 1: 'entradas', 2: 'fuertes', 3: 'postres' }
+
 // Un dibujo por estado, para leer el mapa sin depender solo del color.
 const tableIcons: Record<string, { label: string; paths: string[] }> = {
   // Campana: hay productos sin mandar a cocina.
@@ -2444,6 +2493,8 @@ const tableIcons: Record<string, { label: string; paths: string[] }> = {
   kitchen: { label: 'Esperando cocina', paths: ['M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z', 'M12 7v5l3 2'] },
   // Impresora: ya se imprimió la cuenta.
   bill: { label: 'Pidió la cuenta', paths: ['M7 8V3h10v5', 'M7 17H4V8h16v9h-3', 'M7 14h10v7H7z'] },
+  // Pausa: hay fuerte o postre esperando a que el mesero lo mande.
+  held: { label: 'Tiempo en espera', paths: ['M9 5v14', 'M15 5v14'] },
   // Campanilla de servicio: ya salió de cocina o barra y falta llevarlo.
   ready: { label: 'Listo para llevar', paths: ['M4 18h16', 'M5 18a7 7 0 0 1 14 0', 'M12 8v3', 'M10 8h4'] },
   // Candado: la atiende otro mesero.

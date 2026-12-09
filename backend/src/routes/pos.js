@@ -149,7 +149,11 @@ const cancelSchema = z.object({ reason: z.string().trim().min(1) });
 const moveSchema = z.object({ tableId: id });
 const moveItemsSchema = z.object({ tableId: id, itemIds: z.array(id).min(1).max(80) });
 const deliveredSchema = z.object({ itemIds: z.array(id).max(80).optional() });
-const itemNoteSchema = z.object({ notes: z.string().trim().max(200) });
+const itemNoteSchema = z
+  .object({ notes: z.string().trim().max(200).optional(), course: z.coerce.number().int().min(1).max(3).optional() })
+  .refine((value) => value.notes !== undefined || value.course !== undefined, atLeastOne);
+const sendSchema = z.object({ course: z.coerce.number().int().min(1).max(3).optional() });
+const courseNames = { 1: 'Entrada', 2: 'Fuerte', 3: 'Postre' };
 const paySchema = z.object({
   discount: z.coerce.number().min(0).optional(),
   // Todo descuento lleva su motivo. Cortesía = la cuenta completa sin cobro.
@@ -1288,6 +1292,7 @@ async function queueKitchenTickets(order, itemIds, stations) {
           name: item.name,
           notes: item.notes,
           seat: order.separate ? item.seat : null,
+          course: item.course > 1 ? courseNames[item.course] || `Tiempo ${item.course}` : null,
           modifiers: item.modifiers.map((modifier) => modifier.name),
         })),
       }),
@@ -1547,6 +1552,8 @@ posRouter.get(
       accountId: order.accountId,
       pendingInKitchen: order.items.filter((item) => item.status === 'ENVIADO').length,
       unsent: order.items.filter((item) => item.status === 'CAPTURADO').length,
+      // Tiempos en espera: fuerte o postre capturados cuando ya se mandó algo de esta cuenta.
+      held: order.items.some((item) => item.sentAt && item.status !== 'CANCELADO') ? order.items.filter((item) => item.status === 'CAPTURADO' && item.course > 1).length : 0,
       // Ya salió de cocina o barra y falta llevarlo a la mesa.
       ready: order.items.filter((item) => item.status === 'LISTO').length,
     }));
@@ -1747,10 +1754,12 @@ posRouter.post(
     const { order, location } = await requireOrderAccess(req.userId, req.params.orderId);
     await requireOwnOrder(req, order, location.businessId);
     if (!openOrderStatuses.includes(order.status)) throw new HttpError(409, 'La orden ya está cerrada');
+    const { course } = sendSchema.parse(req.body || {});
 
     const [pending, stations] = await Promise.all([
       prisma.posOrderItem.findMany({
-        where: { orderId: order.id, status: 'CAPTURADO' },
+        // Con "course" se manda solo ese tiempo; lo demás se queda en espera.
+        where: { orderId: order.id, status: 'CAPTURADO', ...(course ? { course } : {}) },
         include: { product: { select: { categoryId: true } } },
       }),
       prisma.posStation.findMany({
@@ -1759,7 +1768,7 @@ posRouter.post(
         include: { categories: { select: { categoryId: true } } },
       }),
     ]);
-    if (!pending.length) throw new HttpError(409, 'No hay productos nuevos por enviar');
+    if (!pending.length) throw new HttpError(409, course ? `No hay nada de ${courseNames[course].toLowerCase()} por enviar` : 'No hay productos nuevos por enviar');
 
     const stationByCategory = new Map();
     stations.forEach((station) => {
@@ -2085,12 +2094,12 @@ posRouter.patch(
   '/pos/order-items/:itemId',
   posAuth,
   handler(async (req, res) => {
-    const { notes } = itemNoteSchema.parse(req.body);
+    const { notes, course } = itemNoteSchema.parse(req.body);
     const item = await requireItemAccess(req.userId, req.params.itemId);
     const itemLocation = await prisma.location.findUnique({ where: { id: item.order.locationId }, select: { businessId: true } });
     await requireOwnOrder(req, item.order, itemLocation.businessId);
     if (item.status !== 'CAPTURADO') throw new HttpError(409, 'Este producto ya se envió a cocina; el comentario ya no se puede cambiar');
-    const updated = await prisma.posOrderItem.update({ where: { id: item.id }, data: { notes: notes || null } });
+    const updated = await prisma.posOrderItem.update({ where: { id: item.id }, data: { ...(notes !== undefined ? { notes: notes || null } : {}), ...(course !== undefined ? { course } : {}) } });
     res.json({ ok: true, item: updated });
   }),
 );

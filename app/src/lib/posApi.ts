@@ -52,6 +52,8 @@ export type OrderSummary = {
   unsent: number
   // Productos que ya salieron de cocina o barra y falta llevar a la mesa.
   ready?: number
+  // Fuerte o postre capturados que esperan a que el mesero los mande.
+  held?: number
   employeeId?: string | null
   accountId?: string | null
 }
@@ -108,6 +110,8 @@ export type OrderItem = {
   quantity: number
   notes: string | null
   status: ItemStatus
+  // Tiempo: 1 entrada, 2 fuerte, 3 postre.
+  course?: number
   createdAt?: string
   paidAt?: string | null
   // Comensal al que se anotó; vacío = para compartir.
@@ -536,10 +540,12 @@ export const posApi = {
   addItems: (
     token: string,
     orderId: string,
-    items: Array<{ productId: string; quantity: number; notes?: string; seat?: number; modifierOptionIds?: string[] }>,
+    items: Array<{ productId: string; quantity: number; notes?: string; seat?: number; course?: number; modifierOptionIds?: string[] }>,
   ) => request<{ order: Order }>(token, 'POST', `/pos/orders/${orderId}/items`, { items }),
-  send: (token: string, orderId: string) =>
-    request<{ order: Order; sent: number; withoutStation: string[] }>(token, 'POST', `/pos/orders/${orderId}/send`),
+  send: (token: string, orderId: string, course?: number) =>
+    request<{ order: Order; sent: number; withoutStation: string[] }>(token, 'POST', `/pos/orders/${orderId}/send`, course ? { course } : {}),
+  courseItem: (token: string, itemId: string, course: number) =>
+    request<{ item: OrderItem }>(token, 'PATCH', `/pos/order-items/${itemId}`, { course }),
   requestBill: (token: string, orderId: string) =>
     request<{ order: Order }>(token, 'POST', `/pos/orders/${orderId}/request-bill`),
   noteItem: (token: string, itemId: string, notes: string) =>

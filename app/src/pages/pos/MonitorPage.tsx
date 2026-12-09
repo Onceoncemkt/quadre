@@ -28,7 +28,7 @@ type TicketLine = { key: string; ids: string[]; name: string; quantity: number; 
 function ticketLines(ticket: Ticket): TicketLine[] {
   const lines = new Map<string, TicketLine>()
   ticket.items.forEach((item) => {
-    const detail = [item.course > 1 ? `Tiempo ${item.course}` : '', ...item.modifiers.map((modifier) => modifier.name), item.notes]
+    const detail = [item.course === 2 ? 'Fuerte' : item.course === 3 ? 'Postre' : '', ...item.modifiers.map((modifier) => modifier.name), item.notes]
       .filter(Boolean)
       .join(', ')
     const key = `${item.name}|${detail}`

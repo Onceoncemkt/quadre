@@ -2614,3 +2614,39 @@ a.pos-link {
     display: none;
   }
 }
+
+/* Tiempos: entrada, fuerte, postre. */
+.pos-course {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0;
+}
+
+.pos-course .pos-tab {
+  min-height: 36px;
+  padding: 4px 12px;
+}
+
+.pos-item-course {
+  padding: 1px 6px;
+  border: 1px solid var(--ink);
+  border-radius: 4px;
+  font-weight: 600;
+}
+
+.pos-table.is-held,
+.pos-dot.is-held {
+  background: var(--lime);
+  border-style: dashed;
+}
+
+.pos-item-links {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.pos-chip {
+  white-space: nowrap;
+}
