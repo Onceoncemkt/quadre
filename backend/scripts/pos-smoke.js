@@ -1292,6 +1292,41 @@ async function main() {
       JSON.stringify({ waiter: depositWaiter.status, noReason: depositNoReason.status, deposited: deposited.status, added: deposited.json.added, before: depositBefore?.expectedCash, after: depositAfter?.expectedCash }),
     );
 
+    console.log('\nDescuento antes de cobrar');
+    const tokenForEarly = staffToken;
+    staffToken = waiterToken;
+    const earlyOrder = await call('POST', `/locations/${location.id}/pos/orders`, { tableId: tableId0 });
+    const earlyId = earlyOrder.json.order?.id;
+    await call('POST', `/pos/orders/${earlyId}/items`, { items: [{ productId: alitas.json.product?.id, quantity: 1 }, { productId: cerveza.json.product?.id, quantity: 1 }] });
+    await call('POST', `/pos/orders/${earlyId}/send`);
+    const earlyFull = (await call('GET', `/pos/orders/${earlyId}`)).json.order;
+    const earlyWaiter = await call('POST', `/pos/orders/${earlyId}/discount`, { discount: 30, discountReason: 'Porque sí' });
+    staffToken = bossToken;
+    const earlyNoReason = await call('POST', `/pos/orders/${earlyId}/discount`, { discount: 30 });
+    const earlyTooMuch = await call('POST', `/pos/orders/${earlyId}/discount`, { discount: 999999, discountReason: 'Todo' });
+    const earlySet = await call('POST', `/pos/orders/${earlyId}/discount`, { discount: 30, discountReason: 'Tardó el platillo' });
+    await call('POST', `/pos/orders/${earlyId}/print-bill`);
+    const earlyByItem = await call('POST', `/pos/orders/${earlyId}/pay-items`, { items: [{ itemId: earlyFull?.items?.[0]?.id, quantity: 1 }], payments: [{ method: 'EFECTIVO', amount: 1 }] });
+    staffToken = waiterToken;
+    const earlyWrong = await call('POST', `/pos/orders/${earlyId}/pay`, { payments: [{ method: 'EFECTIVO', amount: Number(earlyFull?.total) }] });
+    const earlyPaid = await call('POST', `/pos/orders/${earlyId}/pay`, { payments: [{ method: 'EFECTIVO', amount: Number(earlyFull?.total) - 30 }] });
+    staffToken = '';
+    const earlyOther = await call('POST', `/locations/${location.id}/pos/orders`, { tableId: tableId0 });
+    await call('POST', `/pos/orders/${earlyOther.json.order?.id}/items`, { items: [{ productId: cerveza.json.product?.id, quantity: 1 }] });
+    await call('POST', `/pos/orders/${earlyOther.json.order?.id}/send`);
+    const earlyPut = await call('POST', `/pos/orders/${earlyOther.json.order?.id}/discount`, { discount: 5, discountReason: 'Prueba' });
+    const earlyCleared = await call('POST', `/pos/orders/${earlyOther.json.order?.id}/discount`, { discount: 0 });
+    await call('POST', `/pos/orders/${earlyOther.json.order?.id}/cancel`, { reason: 'Prueba' });
+    staffToken = tokenForEarly;
+    check(
+      'descuento antes de cobrar: lo pone un gerente con su motivo, la cuenta ya sale con el total rebajado, el mesero la cobra así sin poder cambiarlo, y se puede quitar',
+      earlyWaiter.status === 403 && earlyNoReason.status === 400 && earlyTooMuch.status === 400 && earlySet.status === 200 &&
+        Math.round(Number(earlySet.json.order?.total) * 100) === Math.round((Number(earlyFull?.total) - 30) * 100) && earlySet.json.order?.discountReason === 'Tardó el platillo' && Boolean(earlySet.json.order?.discountByName) &&
+        earlyByItem.status === 409 && earlyWrong.status === 400 && earlyPaid.status === 200 && Number(earlyPaid.json.order?.discount) === 30 && earlyPaid.json.order?.discountReason === 'Tardó el platillo' && earlyPaid.json.order?.status === 'PAGADA' &&
+        earlyPut.status === 200 && earlyCleared.status === 200 && Number(earlyCleared.json.order?.discount) === 0 && earlyCleared.json.order?.discountByName === null,
+      JSON.stringify({ waiter: earlyWaiter.status, noReason: earlyNoReason.status, tooMuch: earlyTooMuch.status, set: earlySet.status, total: [earlyFull?.total, earlySet.json.order?.total], byItem: earlyByItem.status, wrong: earlyWrong.status, paid: earlyPaid.status, why: why(earlyPaid), cleared: earlyCleared.status }),
+    );
+
     console.log('\nReportes');
     const tokenForReport = staffToken;
     staffToken = bossToken;

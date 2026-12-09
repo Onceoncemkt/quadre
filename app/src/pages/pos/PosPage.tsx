@@ -67,7 +67,7 @@ const snap = (value: number) => Math.round(value / 10) * 10
 const plain = (text: string) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 
 type Point = { x: number; y: number }
-type PayRow = { method: PayMethod; amount: string; tip: string }
+type PayRow = { method: PayMethod; amount: string; tip: string; received?: string }
 
 // Posición de una mesa: la guardada o, si aún no se acomoda, una fila automática.
 function tablePoint(table: FloorTable, index: number): Point {
@@ -209,6 +209,8 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
   // Tiempo con el que entra lo que se agregue: 1 entrada, 2 fuerte, 3 postre.
   const [course, setCourse] = useState(1)
   const [joining, setJoining] = useState(false)
+  // Descuento puesto antes de cobrar, para que la cuenta impresa ya lo traiga.
+  const [early, setEarly] = useState<{ value: string; percent: boolean; reason: string } | null>(null)
   const [joinTo, setJoinTo] = useState('')
   const [passIds, setPassIds] = useState<string[]>([])
   const [passTo, setPassTo] = useState('')
@@ -548,6 +550,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
     setMoving(false)
     setPassing(false)
     setJoining(false)
+    setEarly(null)
     setCourse(1)
     setSearch('')
     setError('')
@@ -1145,6 +1148,17 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
     })
   }
 
+  function saveEarlyDiscount(amount: number, reason: string) {
+    if (!token || !order) return
+    run(async () => {
+      const data = await posApi.setDiscount(token, order.id, amount, reason)
+      setOrder(data.order)
+      setEarly(null)
+      await loadFloor()
+      setNotice(amount > 0 ? `Descuento de ${fmt(amount)} puesto. La cuenta ya sale con ese total.` : 'Descuento quitado')
+    })
+  }
+
   function joinTables() {
     if (!token || !order || !joinTo) return
     run(async () => {
@@ -1211,6 +1225,10 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
   }
 
   const pendingToSend = order ? order.items.filter((item) => item.status === 'CAPTURADO').length : 0
+  // Descuento que la cuenta ya trae puesto (no el de empleados, que lo pone el sistema).
+  const storedDiscount = order && !order.employeeDeal && order.discountByName ? Number(order.discount || 0) : 0
+  const orderSubtotalCents = Math.round(Number(order?.subtotal || 0) * 100)
+  const earlyCents = early ? (early.percent ? Math.round((orderSubtotalCents * Math.min(100, Math.max(0, Number(early.value) || 0))) / 100) : Math.round(Math.max(0, Number(early.value) || 0) * 100)) : 0
   // Tiempos distintos entre lo que falta enviar, del primero al último.
   const pendingCourses = order ? [...new Set(order.items.filter((item) => item.status === 'CAPTURADO').map((item) => item.course || 1))].sort((a, b) => a - b) : []
   const visibleItems = order ? order.items.filter((item) => item.status !== 'CANCELADO') : []
@@ -2251,7 +2269,10 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                       </p>
                     )}
                     {order.employeeDeal && <p className="pos-hint">El descuento de la semana ya está aplicado y no se puede cambiar.</p>}
-                    {canAuthorize && !order.employeeDeal && (
+                    {storedDiscount > 0 && (
+                      <p className="pos-hint">Ya trae un descuento de {fmt(storedDiscount)}{order.discountReason ? `: ${order.discountReason}` : ''}. Para cambiarlo, regresa y quítalo.</p>
+                    )}
+                    {canAuthorize && !order.employeeDeal && storedDiscount === 0 && (
                       <div className="pos-inline-form">
                         <label className="pos-field">
                           Descuento
@@ -2313,6 +2334,25 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                           Propina
                           <input type="number" min={0} step="0.01" inputMode="decimal" value={row.tip} onChange={(event) => updatePayRow(index, { tip: event.target.value })} />
                         </label>
+                        {row.method === 'EFECTIVO' && !courtesy && (
+                          <div className="pos-change">
+                            <label className="pos-field">
+                              Recibí
+                              <input aria-label="Con cuánto paga" type="number" min={0} step="0.01" inputMode="decimal" placeholder="Con cuánto paga" value={row.received || ''} onChange={(event) => updatePayRow(index, { received: event.target.value })} />
+                            </label>
+                            {[100, 200, 500, 1000].filter((bill) => bill * 100 >= Math.round((Number(row.amount || 0) + Number(row.tip || 0)) * 100)).slice(0, 3).map((bill) => (
+                              <button key={bill} type="button" className="pos-btn" onClick={() => updatePayRow(index, { received: String(bill) })}>${bill}</button>
+                            ))}
+                            {Number(row.received) > 0 && (() => {
+                              const change = Math.round(Number(row.received) * 100) - Math.round((Number(row.amount || 0) + Number(row.tip || 0)) * 100)
+                              return (
+                                <strong className={`pos-change-due${change < 0 ? ' is-short' : ''}`} role="status">
+                                  {change >= 0 ? `Cambio: ${fmt(change / 100)}` : `Le faltan ${fmt(-change / 100)}`}
+                                </strong>
+                              )
+                            })()}
+                          </div>
+                        )}
                       </div>
                     ))}
                     {print.tips.length > 0 && payRows.length === 1 && (
@@ -2421,8 +2461,39 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                   </div>
                 )}
 
-                {!payRows && !moving && !passing && !joining && (
+                {!payRows && early && (
+                  <div className="pos-sheet">
+                    <h3>Poner descuento</h3>
+                    <p className="pos-hint">Se guarda en la cuenta: al imprimirla ya sale con el total rebajado y al cobrar se respeta. Queda a tu nombre.</p>
+                    <div className="pos-inline-form">
+                      <label className="pos-field">
+                        Descuento
+                        <input type="number" min={0} max={early.percent ? 100 : undefined} step={early.percent ? '1' : '0.01'} inputMode="decimal" placeholder={early.percent ? '0' : '0.00'} value={early.value} onChange={(event) => setEarly({ ...early, value: event.target.value })} />
+                      </label>
+                      <button type="button" className={`pos-btn${early.percent ? '' : ' is-active'}`} aria-pressed={!early.percent} onClick={() => setEarly({ ...early, percent: false, value: '' })}>$</button>
+                      <button type="button" className={`pos-btn${early.percent ? ' is-active' : ''}`} aria-pressed={early.percent} onClick={() => setEarly({ ...early, percent: true, value: '' })}>%</button>
+                      {earlyCents > 0 && <span className="pos-hint">Se descuentan {fmt(earlyCents / 100)}; quedaría en {fmt((orderSubtotalCents - earlyCents) / 100)}</span>}
+                    </div>
+                    <input aria-label="Motivo del descuento" placeholder="Motivo del descuento" maxLength={200} value={early.reason} onChange={(event) => setEarly({ ...early, reason: event.target.value })} />
+                    <div className="pos-actions">
+                      <button type="button" className="pos-btn" onClick={() => setEarly(null)}>Regresar</button>
+                      <button type="button" className="pos-btn pos-btn-primary" disabled={busy || earlyCents <= 0 || earlyCents > orderSubtotalCents || early.reason.trim().length < 2} onClick={() => saveEarlyDiscount(earlyCents / 100, early.reason.trim())}>
+                        Guardar descuento
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {!payRows && !moving && !passing && !joining && !early && (
                   <div className="pos-foot">
+                    {storedDiscount > 0 && (
+                      <div className="pos-discount-line">
+                        <span>Subtotal {fmt(order.subtotal)}. Descuento de {fmt(storedDiscount)}{order.discountReason ? `: ${order.discountReason}` : ''}{order.discountByName ? `, autorizó ${order.discountByName}` : ''}</span>
+                        {canAuthorize && Number(order.paid || 0) === 0 && (
+                          <button type="button" className="pos-link" disabled={busy} onClick={() => saveEarlyDiscount(0, '')}>Quitar descuento</button>
+                        )}
+                      </div>
+                    )}
                     <div className="pos-total">
                       <span>{Number(order.paid || 0) > 0 ? 'Falta por cobrar' : 'Total'}</span>
                       <strong className="q-mono">{fmt(Number(order.due ?? order.total))}</strong>
@@ -2456,6 +2527,11 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                     >
                       Imprimir cuenta
                     </button>
+                    {canAuthorize && !order.employeeDeal && storedDiscount === 0 && Number(order.paid || 0) === 0 && visibleItems.length > 0 && (
+                      <button type="button" className="pos-link" onClick={() => setEarly({ value: '', percent: false, reason: '' })}>
+                        Poner descuento
+                      </button>
+                    )}
                     {!isTakeout && Number(order.paid || 0) === 0 && busyTables.length > 0 && (
                       <button type="button" className="pos-link" onClick={() => { setJoining(true); setJoinTo('') }}>
                         Juntar con otra mesa

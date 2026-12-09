@@ -3029,3 +3029,38 @@ a.pos-link {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+/* Cambio al cobrar en efectivo. */
+.pos-change {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-top: 6px;
+}
+
+.pos-change-due {
+  flex-basis: 100%;
+  padding: 10px 14px;
+  border: 2px solid var(--ink);
+  border-radius: 10px;
+  background: var(--lime);
+  font-size: 22px;
+}
+
+.pos-change-due.is-short {
+  background: var(--sheet);
+  border-color: var(--red);
+  color: var(--red);
+}
+
+.pos-discount-line {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px 12px;
+  padding: 8px 0;
+  border-top: 1px dotted var(--rule);
+  color: var(--muted);
+}

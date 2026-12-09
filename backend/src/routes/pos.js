@@ -2200,10 +2200,16 @@ posRouter.post(
     // Si ya se cobraron productos por separado, aquí solo se cobra lo que falta.
     const before = paidCents(await prisma.posPayment.findMany({ where: { orderId: order.id }, select: { amount: true } }));
     // Cortesía: se regala todo lo que falta por cobrar.
-    const discountCents = isEmployee ? employeeDeal(items, new Date(), order.houseAccount, tabPctOf(order)).discountCents : courtesy ? subtotal - before : toCents(discount);
+    // Si la cuenta ya trae un descuento autorizado y no se manda otro, se cobra con ese.
+    const stored = !isEmployee && order.discountByName ? toCents(order.discount) : 0;
+    const discountCents = isEmployee ? employeeDeal(items, new Date(), order.houseAccount, tabPctOf(order)).discountCents : courtesy ? subtotal - before : discount === undefined ? stored : toCents(discount);
     if (discountCents > subtotal - before) throw new HttpError(400, 'El descuento no puede ser mayor que lo que falta por cobrar');
     let discountByName = null;
-    if (discountCents > 0 && !isEmployee) {
+    const preApproved = !courtesy && stored > 0 && discountCents === stored;
+    if (preApproved) {
+      // Ya lo autorizó alguien al ponerlo: cualquiera puede cobrarlo.
+      discountByName = order.discountByName;
+    } else if (discountCents > 0 && !isEmployee) {
       const authorizer = await requireAuthorizer(req, location, membership);
       if (!discountReason || discountReason.length < 2) throw new HttpError(400, courtesy ? 'Escribe el motivo de la cortesía' : 'Escribe el motivo del descuento');
       discountByName = await actorName(req, authorizer);
@@ -2247,15 +2253,46 @@ posRouter.post(
           discount: fromCents(discountCents),
           total: fromCents(total),
           closedAt,
-          ...(discountByName ? { discountByName, discountReason, discountKind: courtesy ? 'CORTESIA' : null } : {}),
+          ...(preApproved ? {} : discountByName ? { discountByName, discountReason, discountKind: courtesy ? 'CORTESIA' : null } : { discountByName: null, discountReason: null, discountKind: null }),
         },
         include: orderInclude,
       }),
     ]);
-    if (discountByName) {
+    if (discountByName && !preApproved) {
       await audit(req, location, courtesy ? 'CORTESIA' : 'DESCUENTO', `${placeName(updated) || `Cuenta ${updated.folio}`}: ${discountReason}`, { amount: fromCents(discountCents), orderId: order.id });
     }
     res.json({ ok: true, order: updated });
+  }),
+);
+
+// Pone o quita un descuento en una cuenta abierta, antes de cobrarla. Así la
+// cuenta impresa ya sale con el descuento. Con 0 se quita.
+posRouter.post(
+  '/pos/orders/:orderId/discount',
+  posAuth,
+  handler(async (req, res) => {
+    const { order, location, membership } = await requireOrderAccess(req.userId, req.params.orderId);
+    if (!openOrderStatuses.includes(order.status)) throw new HttpError(409, 'La orden ya está cerrada');
+    if (isTab(order)) throw new HttpError(400, 'El descuento de esta cuenta lo pone el sistema');
+    const authorizer = await requireAuthorizer(req, location, membership);
+    const { discount, discountReason } = z.object({ discount: z.coerce.number().min(0).max(1000000), discountReason: z.string().trim().max(200).optional() }).parse(req.body);
+    const [items, payments] = await Promise.all([
+      prisma.posOrderItem.findMany({ where: { orderId: order.id }, include: { modifiers: true } }),
+      prisma.posPayment.count({ where: { orderId: order.id } }),
+    ]);
+    if (payments > 0) throw new HttpError(409, 'Esta cuenta ya tiene cobros; el descuento se pone al cobrar lo que falta');
+    const cents = toCents(discount);
+    const subtotal = orderSubtotalCents(items);
+    if (cents > subtotal) throw new HttpError(400, 'El descuento no puede ser mayor que la cuenta');
+    if (cents > 0 && (!discountReason || discountReason.length < 2)) throw new HttpError(400, 'Escribe el motivo del descuento');
+    const by = await actorName(req, authorizer);
+    const updated = await prisma.posOrder.update({
+      where: { id: order.id },
+      data: cents > 0 ? { discount: fromCents(cents), discountByName: by, discountReason, discountKind: null } : { discount: 0, discountByName: null, discountReason: null, discountKind: null },
+      include: orderInclude,
+    });
+    await audit(req, location, cents > 0 ? 'DESCUENTO' : 'DESCUENTO_QUITADO', `${placeName(updated) || `Cuenta ${updated.folio}`}: ${cents > 0 ? discountReason : 'se quitó el descuento antes de cobrar'}`, { amount: fromCents(cents), orderId: order.id });
+    res.json({ ok: true, order: presentOrder(updated) });
   }),
 );
 
@@ -2275,6 +2312,7 @@ posRouter.post(
     const { items: picked, payments } = payItemsSchema.parse(req.body);
     const cashier = await requireOwnOrder(req, order, location.businessId);
     if (isTab(order)) throw new HttpError(409, 'Esta cuenta se cobra completa, para aplicar bien su descuento de la semana');
+    if (toCents(order.discount) > 0) throw new HttpError(409, 'Esta cuenta tiene un descuento: cóbrala completa o quita el descuento para cobrar por producto');
     await requireOpenTurn(location.id);
 
     const items = await prisma.posOrderItem.findMany({ where: { orderId: order.id }, include: { modifiers: true } });
