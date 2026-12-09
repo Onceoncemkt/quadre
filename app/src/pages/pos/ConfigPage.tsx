@@ -315,6 +315,88 @@ function TableQrCard({ token, locationId, place }: { token: string; locationId: 
   )
 }
 
+// Resumen automático al cerrar el turno: Quadre lo manda a un flujo (n8n) que lo reenvía por WhatsApp.
+function SummaryCard({ token, locationId }: { token: string; locationId: string }) {
+  const [url, setUrl] = useState('')
+  const [saved, setSaved] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [sent, setSent] = useState('')
+
+  useEffect(() => {
+    let cancelled = false
+    posApi
+      .summaryWebhook(token, locationId)
+      .then((data) => {
+        if (cancelled) return
+        setUrl(data.url)
+        setSaved(data.url)
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [token, locationId])
+
+  if (saved === null) return null
+
+  async function act(action: () => Promise<void>) {
+    setBusy(true)
+    setError('')
+    setSent('')
+    try {
+      await action()
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'No se pudo')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <section className="pos-card" aria-label="Resumen al cerrar el turno">
+      <h3>Resumen al cerrar el turno</h3>
+      <p className="pos-hint">Cada vez que se cierra un turno, Quadre manda el resumen (venta, formas de pago, propinas, descuentos, gastos y si la caja cuadró) a la dirección que pongas aquí. Pega la dirección de producción del nodo Webhook de tu flujo de n8n, y el flujo te lo reenvía por WhatsApp.</p>
+      {error && <p className="pos-alert pos-alert-error" role="alert">{error}</p>}
+      <label className="pos-field">
+        Dirección del flujo
+        <input aria-label="Dirección del flujo" type="url" inputMode="url" placeholder="https://tu-n8n.com/webhook/cierre-de-turno" value={url} onChange={(event) => setUrl(event.target.value)} />
+      </label>
+      <div className="pos-inline-form">
+        <button
+          type="button"
+          className="pos-btn pos-btn-primary"
+          disabled={busy || url.trim() === saved}
+          onClick={() => act(async () => {
+            const data = await posApi.saveSummaryWebhook(token, locationId, url.trim())
+            setUrl(data.url)
+            setSaved(data.url)
+          })}
+        >
+          {url.trim() === saved ? 'Guardado' : url.trim() ? 'Guardar dirección' : 'Dejar de mandarlo'}
+        </button>
+        <button
+          type="button"
+          className="pos-btn"
+          disabled={busy || !saved || url.trim() !== saved}
+          onClick={() => act(async () => {
+            const data = await posApi.testSummaryWebhook(token, locationId)
+            setSent(data.text)
+          })}
+        >
+          Mandar una prueba
+        </button>
+      </div>
+      {sent && (
+        <>
+          <p className="pos-hint">Prueba enviada. Esto es lo que recibió tu flujo en el campo "text":</p>
+          <pre className="pos-summary-preview">{sent}</pre>
+        </>
+      )}
+    </section>
+  )
+}
+
 const weekDays = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado']
 // Empieza en lunes, como la semana laboral.
 const weekOrder = [1, 2, 3, 4, 5, 6, 0]
@@ -870,6 +952,7 @@ export function ConfigPage({ section = 'config' }: { section?: 'menu' | 'cliente
       {tab === 'team' && token && location && <AccountsCard token={token} locationId={location.id} />}
       {tab === 'team' && token && location && <TipShareCard token={token} locationId={location.id} />}
       {tab === 'print' && token && location && <TableQrCard token={token} locationId={location.id} place={location.name} />}
+      {tab === 'print' && token && location && <SummaryCard token={token} locationId={location.id} />}
 
       {tab === 'options' && (
         <ModifiersPanel token={token} businessId={businessId} groups={config?.modifierGroups || []} categories={categories} busy={busy} save={save} />

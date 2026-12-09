@@ -1251,6 +1251,26 @@ async function main() {
       JSON.stringify({ who: handWho?.name, waiter: handByWaiter.status, saved: handSaved.status, boss: handLogBoss.status, fixed: handFixed.status, row: [handRow?.tipDelivered, handRow?.tipShare], log: handLog.status, logRow: handLogRow, totals: handLog.json.totals }),
     );
 
+    console.log('\nResumen del turno');
+    const tokenForDigest = staffToken;
+    staffToken = '';
+    const hookEmpty = await call('GET', `/locations/${location.id}/pos/summary-webhook`);
+    const hookLocal = await call('PUT', `/locations/${location.id}/pos/summary-webhook`, { url: 'http://localhost:5678/webhook/x' });
+    const hookPrivate = await call('PUT', `/locations/${location.id}/pos/summary-webhook`, { url: 'https://192.168.1.10/webhook/x' });
+    const hookNoTest = await call('POST', `/locations/${location.id}/pos/summary-webhook/test`);
+    const hookSaved = await call('PUT', `/locations/${location.id}/pos/summary-webhook`, { url: 'https://n8n.ejemplo-que-no-existe.invalid/webhook/cierre' });
+    staffToken = bossToken;
+    const hookBoss = await call('PUT', `/locations/${location.id}/pos/summary-webhook`, { url: '' });
+    staffToken = '';
+    const hookCleared = await call('PUT', `/locations/${location.id}/pos/summary-webhook`, { url: '' });
+    staffToken = tokenForDigest;
+    check(
+      'resumen del turno: la dirección del flujo solo la pone la administración, debe ser https pública y se puede quitar',
+      hookEmpty.status === 200 && hookEmpty.json.url === '' && hookLocal.status === 400 && hookPrivate.status === 400 && hookNoTest.status === 400 &&
+        hookSaved.status === 200 && hookSaved.json.url.startsWith('https://n8n.') && hookBoss.status === 403 && hookCleared.status === 200 && hookCleared.json.url === '',
+      JSON.stringify({ empty: hookEmpty.status, local: hookLocal.status, private: hookPrivate.status, noTest: hookNoTest.status, saved: hookSaved.status, boss: hookBoss.status, cleared: hookCleared.status }),
+    );
+
     console.log('\nReportes');
     const tokenForReport = staffToken;
     staffToken = bossToken;
