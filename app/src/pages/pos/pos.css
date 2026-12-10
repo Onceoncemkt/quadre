@@ -3464,3 +3464,69 @@ a.pos-link {
   display: grid;
   gap: 0.2rem;
 }
+
+/* Nómina: la semana de lunes a domingo, para elegir día y verla completa. */
+.pos-week {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 0.5rem;
+  margin: 0.75rem 0;
+}
+.pos-week-day {
+  display: grid;
+  gap: 0.15rem;
+  min-height: 56px;
+  padding: 0.5rem 0.6rem;
+  text-align: left;
+  background: var(--sheet);
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  color: var(--ink);
+  cursor: pointer;
+}
+.pos-week-day small {
+  color: var(--muted);
+}
+.pos-week-day.is-active {
+  background: var(--lime);
+  border-color: var(--ink);
+}
+.pos-week-day.is-active small {
+  color: var(--ink);
+}
+.pos-week-day:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.pos-week-table td {
+  padding: 0.25rem;
+}
+.pos-week-cell {
+  display: grid;
+  gap: 0.1rem;
+  width: 100%;
+  min-height: 48px;
+  padding: 0.35rem 0.5rem;
+  text-align: center;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: var(--ink);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.pos-week-cell:hover:not(:disabled),
+.pos-week-cell.is-active {
+  border-color: var(--ink);
+}
+.pos-week-cell small {
+  color: var(--muted);
+}
+.pos-week-cell:disabled {
+  cursor: default;
+}
+@media (max-width: 760px) {
+  .pos-week {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}

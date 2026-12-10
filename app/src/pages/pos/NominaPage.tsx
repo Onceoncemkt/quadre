@@ -109,19 +109,25 @@ function DayRow({ token, day, bucket, onSaved }: { token: string; day: string; b
   )
 }
 
+const weekdayShort = new Intl.DateTimeFormat('es-MX', { weekday: 'short', day: 'numeric', timeZone: 'America/Mexico_City' })
+
 function HoursTab({ token, locationId }: { token: string; locationId: string }) {
   const [day, setDay] = useState(today())
   const [items, setItems] = useState<AttendanceBucket[] | null>(null)
   const [error, setError] = useState('')
   const [version, setVersion] = useState(0)
+  // Se lee la semana completa, de lunes a domingo, para verla entera y capturar cualquier día.
+  const monday = mondayOf(day)
+  const week = [0, 1, 2, 3, 4, 5, 6].map((offset) => shift(monday, offset))
+  const sunday = week[6]
 
   useEffect(() => {
     let cancelled = false
     posApi
-      .attendance(token, locationId, day, day)
+      .attendance(token, locationId, monday, sunday)
       .then((data) => {
         if (cancelled) return
-        setItems(data.items.filter((item) => item.employee.active !== false || (item.days[day] || []).length > 0))
+        setItems(data.items.filter((item) => item.employee.active !== false || Object.keys(item.days).length > 0))
         setError('')
       })
       .catch((caught) => {
@@ -130,34 +136,79 @@ function HoursTab({ token, locationId }: { token: string; locationId: string }) 
     return () => {
       cancelled = true
     }
-  }, [token, locationId, day, version])
+  }, [token, locationId, monday, sunday, version])
 
+  const hoursOn = (bucket: AttendanceBucket, date: string) => (bucket.days[date] || []).reduce((sum, punch) => sum + punch.hours, 0)
   const worked = (items || []).filter((item) => (item.days[day] || []).length > 0)
-  const total = worked.reduce((sum, item) => sum + (item.days[day] || []).reduce((inner, punch) => inner + punch.hours, 0), 0)
+  const total = worked.reduce((sum, item) => sum + hoursOn(item, day), 0)
+  const cell = (bucket: AttendanceBucket, date: string) => {
+    const punch = (bucket.days[date] || [])[0]
+    if (!punch) return ''
+    return `${timeOf(punch.clockIn)} a ${punch.clockOut ? timeOf(punch.clockOut) : 'sin salida'}`
+  }
   return (
-    <section className="pos-report" aria-label="Horas del día">
+    <section className="pos-report" aria-label="Horas">
       <div className="pos-card-head">
         <h3>Horas del {longDay.format(atNoon(day))}</h3>
         <div className="pos-inline-form">
-          <button type="button" className="pos-btn" onClick={() => setDay(shift(day, -1))}>Día anterior</button>
+          <button type="button" className="pos-btn" onClick={() => setDay(shift(day, -7))}>Semana anterior</button>
           <input aria-label="Día" type="date" value={day} max={today()} onChange={(event) => { if (event.target.value) setDay(event.target.value) }} />
-          <button type="button" className="pos-btn" disabled={day >= today()} onClick={() => setDay(shift(day, 1))}>Día siguiente</button>
+          <button type="button" className="pos-btn" disabled={shift(day, 7) > today()} onClick={() => setDay(shift(day, 7))}>Semana siguiente</button>
         </div>
       </div>
-      <p className="pos-hint">Anota a qué hora entró y salió cada quien. Se guarda al salir de la casilla; quien no trabajó se deja en blanco. La tarifa solo se llena si ese día ganó distinto a lo de siempre; quien tiene dos sueldos elige con cuál trabajó. El retardo se calcula solo con su hora de entrada; si escribes los minutos, se cobran esos, a $2 cada uno.</p>
+      <div className="pos-week" role="group" aria-label="Día de la semana">
+        {week.map((date) => {
+          const sum = (items || []).reduce((acc, item) => acc + hoursOn(item, date), 0)
+          const people = (items || []).filter((item) => (item.days[date] || []).length > 0).length
+          return (
+            <button key={date} type="button" className={`pos-week-day${date === day ? ' is-active' : ''}`} aria-pressed={date === day} disabled={date > today()} onClick={() => setDay(date)}>
+              <strong>{weekdayShort.format(atNoon(date))}</strong>
+              <small>{people ? `${people} ${people === 1 ? 'persona' : 'personas'}, ${hoursText(sum)}` : date > today() ? '' : 'sin captura'}</small>
+            </button>
+          )
+        })}
+      </div>
+      <p className="pos-hint">Elige el día y anota a qué hora entró y salió cada quien. Se guarda al salir de la casilla; quien no trabajó se deja en blanco. La tarifa solo se llena si ese día ganó distinto a lo de siempre; quien tiene dos sueldos elige con cuál trabajó. El retardo se calcula solo con su hora de entrada; si escribes los minutos, se cobran esos, a $2 cada uno.</p>
       {error && <p className="pos-alert pos-alert-error" role="alert">{error}</p>}
       {!items && !error && <p className="pos-hint">Leyendo…</p>}
       {items && !items.length && <p className="pos-hint">No hay nadie dado de alta en el equipo. Agrégalos en Configuración.</p>}
       {items && items.length > 0 && (
-        <div className="pos-report-scroll">
-          <table className="pos-report-table">
-            <thead><tr><th>Persona</th><th>Entrada</th><th>Salida</th><th>Horas</th><th>Tarifa por hora</th><th>Retardo, min</th><th /></tr></thead>
-            <tbody>
-              {items.map((bucket) => <DayRow key={`${bucket.employee.id}-${day}`} token={token} day={day} bucket={bucket} onSaved={() => setVersion((value) => value + 1)} />)}
-            </tbody>
-            <tfoot><tr><th>{worked.length === 1 ? '1 persona trabajó' : `${worked.length} personas trabajaron`}</th><td /><td /><td className="q-mono">{hoursText(total)}</td><td /><td /><td /></tr></tfoot>
-          </table>
-        </div>
+        <>
+          <div className="pos-report-scroll">
+            <table className="pos-report-table">
+              <thead><tr><th>Persona</th><th>Entrada</th><th>Salida</th><th>Horas</th><th>Tarifa por hora</th><th>Retardo, min</th><th /></tr></thead>
+              <tbody>
+                {items.map((bucket) => <DayRow key={`${bucket.employee.id}-${day}`} token={token} day={day} bucket={bucket} onSaved={() => setVersion((value) => value + 1)} />)}
+              </tbody>
+              <tfoot><tr><th>{worked.length === 1 ? '1 persona trabajó' : `${worked.length} personas trabajaron`}</th><td /><td /><td className="q-mono">{hoursText(total)}</td><td /><td /><td /></tr></tfoot>
+            </table>
+          </div>
+
+          <h4>La semana completa, del {shortDay.format(atNoon(monday))} al {shortDay.format(atNoon(sunday))}</h4>
+          <p className="pos-hint">Toca cualquier casilla para capturar o corregir ese día.</p>
+          <div className="pos-report-scroll">
+            <table className="pos-report-table pos-week-table">
+              <thead>
+                <tr><th>Persona</th>{week.map((date) => <th key={date}>{weekdayShort.format(atNoon(date))}</th>)}<th>Horas</th></tr>
+              </thead>
+              <tbody>
+                {items.map((bucket) => (
+                  <tr key={bucket.employee.id}>
+                    <th>{bucket.employee.name}</th>
+                    {week.map((date) => (
+                      <td key={date}>
+                        <button type="button" className={`pos-week-cell${date === day ? ' is-active' : ''}`} disabled={date > today()} aria-label={`${bucket.employee.name}, ${longDay.format(atNoon(date))}`} onClick={() => { setDay(date); window.scrollTo({ top: 0, behavior: 'smooth' }) }}>
+                          {cell(bucket, date) ? <><span className="q-mono">{cell(bucket, date)}</span><small className="q-mono">{hoursText(hoursOn(bucket, date))}</small></> : <small>{date > today() ? '' : 'sin horas'}</small>}
+                        </button>
+                      </td>
+                    ))}
+                    <td className="q-mono"><strong>{hoursText(week.reduce((sum, date) => sum + hoursOn(bucket, date), 0))}</strong></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
       )}
     </section>
   )
@@ -165,7 +216,7 @@ function HoursTab({ token, locationId }: { token: string; locationId: string }) 
 
 // ---------- Archivo del checador ----------
 
-function FileTab({ token, locationId }: { token: string; locationId: string }) {
+function FileTab({ token, locationId, onSeeWeek }: { token: string; locationId: string; onSeeWeek: () => void }) {
   const [file, setFile] = useState<File | null>(null)
   const [preview, setPreview] = useState<ImportPreview | null>(null)
   const [result, setResult] = useState<ImportResult | null>(null)
@@ -189,7 +240,7 @@ function FileTab({ token, locationId }: { token: string; locationId: string }) {
   return (
     <section className="pos-report" aria-label="Archivo del checador">
       <h3>Archivo del checador</h3>
-      <p className="pos-hint">Sube el archivo que exporta el checador de huella. Primero se muestra lo que trae; no se guarda nada hasta que lo confirmes. Las checadas que ya estaban cargadas no se duplican.</p>
+      <p className="pos-hint">Sube el archivo que exporta el checador de huella. Primero se muestra lo que trae; no se guarda nada hasta que lo confirmes. Las checadas que ya estaban cargadas no se duplican. Lo cargado se ve y se corrige en "Horas de la semana".</p>
       <label className="pos-file">
         <span className="pos-btn pos-btn-primary">{file ? 'Elegir otro archivo' : 'Elegir archivo'}</span>
         <input type="file" accept=".csv,.txt,.xls,.xlsx,.dat" onChange={(event) => read(event.target.files?.[0] || null)} />
@@ -241,7 +292,8 @@ function FileTab({ token, locationId }: { token: string; locationId: string }) {
         <p className="pos-alert" role="status">
           Se cargaron {result.creados} {result.creados === 1 ? 'registro' : 'registros'} de asistencia.
           {result.saltados > 0 ? ` ${result.saltados} ya estaban y no se repitieron.` : ''}
-          {result.nuevosCreados ? ` Se dieron de alta ${result.nuevosCreados} personas nuevas: ponles su sueldo en "Sueldos".` : ''}
+          {result.nuevosCreados ? ` Se dieron de alta ${result.nuevosCreados} personas nuevas: ponles su sueldo en "Sueldos".` : ''}{' '}
+          <button type="button" className="pos-link" onClick={onSeeWeek}>Ver y corregir las horas de la semana</button>
         </p>
       )}
     </section>
@@ -333,7 +385,7 @@ function PeriodDetail({ token, locationId, periodId, role, onChanged }: { token:
         <div className="is-main"><dt>{closed ? 'Falta pagar' : 'Lleva hasta hoy'}</dt><dd className="q-mono">{fmt(closed ? total - paid : total)}</dd></div>
       </dl>
       {error && <p className="pos-alert pos-alert-error" role="alert">{error}</p>}
-      {!shown.length && <p className="pos-hint">Nadie tiene horas anotadas en estas fechas. Captúralas en "Horas del día" o sube el archivo del checador.</p>}
+      {!shown.length && <p className="pos-hint">Nadie tiene horas anotadas en estas fechas. Captúralas en "Horas de la semana" o sube el archivo del checador.</p>}
       {closed && pending.length > 0 && (
         <div className="pos-loan-pay">
           <label>
@@ -725,7 +777,7 @@ export function NominaPage() {
   }
 
   const tabs: Array<{ id: Tab; label: string }> = [
-    { id: 'hours', label: 'Horas del día' },
+    { id: 'hours', label: 'Horas de la semana' },
     { id: 'file', label: 'Archivo del checador' },
     { id: 'periods', label: 'Periodos y pagos' },
     { id: 'rates', label: 'Sueldos' },
@@ -754,7 +806,7 @@ export function NominaPage() {
       </header>
       {!canManage && <p className="pos-alert pos-alert-error" role="alert">La nómina la maneja la administración, desde su cuenta y sin PIN.</p>}
       {canManage && token && tab === 'hours' && <HoursTab token={token} locationId={location.id} />}
-      {canManage && token && tab === 'file' && <FileTab token={token} locationId={location.id} />}
+      {canManage && token && tab === 'file' && <FileTab token={token} locationId={location.id} onSeeWeek={() => setTab('hours')} />}
       {canManage && token && tab === 'periods' && <PeriodsTab token={token} locationId={location.id} businessId={location.businessId} role={location.role} />}
       {canManage && token && tab === 'rates' && <RatesTab token={token} businessId={location.businessId} />}
     </div>
