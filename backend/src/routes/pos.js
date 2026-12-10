@@ -340,7 +340,7 @@ async function staffFrom(req, businessId) {
 async function requireAuthorizer(req, location, membership) {
   const staff = await staffFrom(req, location.businessId);
   const allowed = staff ? staff.posManager : managerRoles.includes(membership.role);
-  if (!allowed) throw new HttpError(403, 'Esto lo autoriza un gerente');
+  if (!allowed) throw new HttpError(403, 'Requiere autorización de un gerente');
   return staff;
 }
 
@@ -498,7 +498,7 @@ const billPrintedMessage = 'La cuenta ya se imprimió: el descuento o la cortes�
 // Cobrar es de la caja (la cuenta de administración, sin PIN) y de quien tenga el permiso.
 // Con PIN y sin permiso solo se imprime la cuenta.
 function requireCanCharge(staff) {
-  if (staff && !staff.posCanCharge) throw new HttpError(403, 'Con tu PIN no se cobra. Imprime la cuenta y que la cobren en caja.');
+  if (staff && !staff.posCanCharge) throw new HttpError(403, 'Tu usuario no tiene permiso de cobro. Imprime la cuenta; el cobro se realiza en caja.');
 }
 
 async function requireOwnOrder(req, order, businessId) {
@@ -4035,7 +4035,7 @@ posRouter.post(
     if (row.mode === 'MESA') {
       // Se suma a la cuenta de la mesa; si no tiene, se le abre una a nombre de quien acepta.
       const table = await prisma.posTable.findFirst({ where: { id: data.tableId || '', active: true, area: { locationId: location.id, active: true } } });
-      if (!table) throw new HttpError(409, 'Esa mesa ya no existe; rechaza el pedido y tómalo a mano');
+      if (!table) throw new HttpError(409, 'La mesa ya no existe. Rechaza el pedido y captúralo manualmente.');
       const open = await prisma.posOrder.findFirst({ where: { tableId: table.id, status: { in: openOrderStatuses } } });
       if (open) await requireOwnOrder(req, open, location.businessId);
       const tableItems = items.map((item) => ({ ...item, notes: [data.guest ? `Pidió ${data.guest}` : null, data.notes || null].filter(Boolean).join('. ') || null }));

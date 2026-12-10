@@ -215,7 +215,7 @@ export function GastosPage() {
             )}
           </div>
 
-          {!data && !error && <p className="pos-hint">Leyendo los gastos...</p>}
+          {!data && !error && <p className="pos-hint">Cargando…</p>}
           {data && (
             <>
               <section className="pos-sales-top" aria-label="Total del periodo">
@@ -237,7 +237,7 @@ export function GastosPage() {
                 )}
               </section>
 
-              {data.count === 0 && <p className="pos-hint">No hay gastos de caja en estas fechas. Tecléalos en la barra de arriba, o desde Sala con el botón Gasto de caja.</p>}
+              {data.count === 0 && <p className="pos-hint">Sin gastos de caja en estas fechas. Regístralos arriba o desde Sala con "Gasto de caja".</p>}
 
               {days.map((day) => {
                 const rows = data.expenses.filter((expense) => expense.day === day)

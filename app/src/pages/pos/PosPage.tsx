@@ -1583,7 +1583,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
 
             {showReady && (
               <section className="pos-ready" aria-label="Entregas pendientes">
-                <p className="pos-hint">Lo que cocina y barra ya terminaron. Toca "Ya lo llevé" cuando esté en la mesa.</p>
+                <p className="pos-hint">Lo que cocina y barra ya terminaron. Marca "Entregado" al llevarlo a la mesa.</p>
                 {!ready.length && <p className="pos-ready-empty">No hay nada esperando. Aquí aparece cada platillo en cuanto lo marcan listo.</p>}
                 <div className="pos-ready-list">
                   {[...ready].sort((a, b) => Number(b.mine) - Number(a.mine) || b.minutes - a.minutes).map((ticket) => (
@@ -1608,7 +1608,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                         ))}
                       </ul>
                       <button type="button" className="pos-btn pos-btn-primary pos-btn-block" disabled={busy} onClick={() => markDelivered(ticket)}>
-                        {ticket.items.length > 1 ? `Ya llevé los ${ticket.items.length}` : 'Ya lo llevé'}
+                        {ticket.items.length > 1 ? `Entregados (${ticket.items.length})` : 'Entregado'}
                       </button>
                     </article>
                   ))}
@@ -1659,7 +1659,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
             )}
             {showStaff && (
               <div className="pos-takeout">
-                <p className="pos-hint">Lo que cada quien se comanda para sí. Pagado dentro de la semana (lunes a domingo) se cobra a mitad de precio; lo que se pase de la semana y las promociones se cobran completos. El descuento lo pone el sistema y no se puede cambiar.</p>
+                <p className="pos-hint">Consumo del personal. Pagado dentro de la semana (lunes a domingo) se cobra a mitad de precio; lo que se pase de la semana y las promociones se cobran completos. El descuento lo pone el sistema y no se puede cambiar.</p>
                 {staffTabs.length > 0 && (
                   <div className="pos-takeout-list">
                     {staffTabs.map((table) => (
@@ -2039,7 +2039,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
               </div>
             )}
 
-            {selectedTable && selectedTable.order && !order && <p className="pos-hint">Cargando la cuenta…</p>}
+            {selectedTable && selectedTable.order && !order && <p className="pos-hint">Cargando…</p>}
 
             {selectedTable && order && (
               <>
@@ -2583,7 +2583,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                         </button>
                       )}
                     </div>
-                    {!canCharge && <p className="pos-hint">Con tu PIN no se cobra: imprime la cuenta y la cobran en caja.</p>}
+                    {!canCharge && <p className="pos-hint">Tu usuario no tiene permiso de cobro. Imprime la cuenta; el cobro se realiza en caja.</p>}
                     {pendingCourses.length > 1 && (
                       <button type="button" className="pos-link" disabled={busy} onClick={() => sendToKitchen()}>
                         Enviar todo junto ({pendingToSend})

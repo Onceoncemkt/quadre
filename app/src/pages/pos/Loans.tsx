@@ -115,14 +115,14 @@ export function LoanList({ token, locationId, refreshKey = 0, history = false, o
   }, [token, locationId, refreshKey])
 
   if (!data || (!data.pending.length && !(history && data.settled.length))) {
-    return history && data ? <p className="pos-hint">La caja no le debe a nadie.</p> : null
+    return history && data ? <p className="pos-hint">Sin préstamos pendientes.</p> : null
   }
   return (
     <section className="pos-loans" aria-label="Préstamos a la caja">
       {data.pending.length > 0 && (
         <>
           <h3>La caja debe {fmt(data.owed)}</h3>
-          <p className="pos-hint">Dinero que alguien puso para cubrir pagos de la caja. Se paga de la caja de los días siguientes, completo o en partes.</p>
+          <p className="pos-hint">Préstamos a la caja para cubrir pagos. Se liquidan con el efectivo de los días siguientes, completos o en partes.</p>
           {error && <p className="pos-alert pos-alert-error" role="alert">{error}</p>}
           <ul>
             {data.pending.map((loan) => (

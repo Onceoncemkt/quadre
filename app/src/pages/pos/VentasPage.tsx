@@ -173,7 +173,7 @@ export function VentasPage() {
 
       {error && <p className="pos-alert pos-alert-error" role="alert">{error}</p>}
       {notice && <p className="pos-alert" role="status">{notice}</p>}
-      {view === 'day' && !day && !error && <p className="pos-hint">Cargando las ventas…</p>}
+      {view === 'day' && !day && !error && <p className="pos-hint">Cargando…</p>}
       {view === 'products' && token && <ProductStats token={token} locationId={location.id} />}
 
       {view === 'report' && token && <DayReportView token={token} locationId={currentLocationId} date={date} />}
@@ -204,7 +204,7 @@ export function VentasPage() {
       {view === 'alerts' && day && (
         <section aria-label="Alertas del día">
           <h3>Alertas del día</h3>
-          {!alerts.length && <p className="pos-hint">Nada que revisar este día: sin cancelaciones, descuentos ni pedidos rechazados.</p>}
+          {!alerts.length && <p className="pos-hint">Sin incidencias este día: no hubo cancelaciones, descuentos ni pedidos rechazados.</p>}
           <ul className="pos-alerts">
             {alerts.map((alert, index) => (
               <li key={index} className={alert.kind === 'CUENTA_CANCELADA' || alert.kind === 'TODO_CANCELADO' || alert.kind === 'FALTANTE_CAJA' ? 'is-serious' : ''}>
@@ -424,7 +424,7 @@ function OrderDetail({ order }: { order: Order }) {
           <li><strong>Total</strong><strong className="q-mono">{fmt(order.total)}</strong></li>
         </ul>
         {order.status === 'CANCELADA' && <p className="pos-hint">Cuenta cancelada{order.cancelReason ? `: ${order.cancelReason}` : ''}.</p>}
-        {order.status !== 'CANCELADA' && !payments.length && <p className="pos-hint">Todavía no se cobra.</p>}
+        {order.status !== 'CANCELADA' && !payments.length && <p className="pos-hint">Pendiente de cobro.</p>}
         {payments.length > 0 && (
           <ul className="pos-detail-list">
             {payments.map((payment) => (
@@ -556,7 +556,7 @@ function DayReportView({ token, locationId, date }: { token: string; locationId:
   }, [token, locationId, date])
 
   if (error) return <p className="pos-alert pos-alert-error" role="alert">{error}</p>
-  if (!report) return <p className="pos-hint">Armando el reporte…</p>
+  if (!report) return <p className="pos-hint">Cargando…</p>
   const { summary, lastWeek, byHour, byWaiter, kitchen, tipShare } = report
   const peak = Math.max(1, ...byHour.map((slot) => Math.max(Number(slot.total), Number(slot.lastWeek))))
   const best = byHour.reduce<DayReport['byHour'][number] | null>((top, slot) => (!top || Number(slot.total) > Number(top.total) ? slot : top), null)
@@ -647,7 +647,7 @@ function DayReportView({ token, locationId, date }: { token: string; locationId:
           </table>
         </div>
       )}
-      <p className="pos-hint">"Tarda en llevar" es el tiempo entre que cocina marca listo y el mesero marca "Ya lo llevé" en Entregas. Las cuentas de empleados y comunes no entran aquí.</p>
+      <p className="pos-hint">"Tarda en llevar" es el tiempo entre que cocina marca listo y el mesero marca "Entregado" en Entregas. Las cuentas de empleados y comunes no entran aquí.</p>
 
       <h3>Reparto de propinas</h3>
       <p className="pos-hint">
@@ -782,7 +782,7 @@ function TipsView({ token, locationId, date }: { token: string; locationId: stri
   }
 
   if (error && !report) return <p className="pos-alert pos-alert-error" role="alert">{error}</p>
-  if (!report) return <p className="pos-hint">Leyendo las propinas…</p>
+  if (!report) return <p className="pos-hint">Cargando…</p>
   const delivered = report.byWaiter.reduce((sum, row) => sum + Number(row.tipDelivered), 0)
   // Quien entregó ese día sin tener cuentas a su nombre (apoyó en piso, por ejemplo).
   const withAccounts = new Set(report.byWaiter.map((row) => row.name))

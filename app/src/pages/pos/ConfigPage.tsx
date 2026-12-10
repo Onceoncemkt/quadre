@@ -521,7 +521,7 @@ function PasswordCard({ token, onChanged }: { token: string; onChanged: (token: 
   return (
     <section className="pos-card" aria-label="Tu contraseña">
       <h2>Tu contraseña</h2>
-      <p className="pos-hint">Al cambiarla se cierra tu cuenta en todos los demás dispositivos. Este se queda adentro.</p>
+      <p className="pos-hint">Al cambiarla se cierra la sesión en los demás dispositivos. Este conserva la sesión.</p>
       <form className="pos-inline-form" onSubmit={save}>
         <input type="password" aria-label="Contraseña actual" placeholder="Contraseña actual" autoComplete="current-password" value={current} onChange={(event) => setCurrent(event.target.value)} />
         <input type="password" aria-label="Contraseña nueva" placeholder="Nueva, 8 o más caracteres" autoComplete="new-password" value={next} onChange={(event) => setNext(event.target.value)} />
@@ -529,7 +529,7 @@ function PasswordCard({ token, onChanged }: { token: string; onChanged: (token: 
         <button type="submit" className="pos-btn pos-btn-primary" disabled={busy || !current || !next || !again}>Cambiar contraseña</button>
       </form>
       {error && <p className="pos-error" role="alert">{error}</p>}
-      {done && <p className="pos-hint" role="status">Contraseña cambiada. Los demás dispositivos ya quedaron fuera.</p>}
+      {done && <p className="pos-hint" role="status">Contraseña actualizada. Se cerró la sesión en los demás dispositivos.</p>}
     </section>
   )
 }
@@ -572,7 +572,7 @@ function AccountsCard({ token, locationId }: { token: string; locationId: string
   return (
     <div className="pos-cfg-card">
       <h3>Cuentas comunes</h3>
-      <p className="pos-hint">Para un grupo que consume durante la semana y paga junto, como el negocio de enfrente. Cada una aparece como pestaña en Sala. Si paga dentro de la semana (lunes a domingo) lleva el descuento que le pongas aquí; lo que se pase de la semana se cobra completo.</p>
+      <p className="pos-hint">Para un grupo que consume durante la semana y paga en una sola cuenta. Cada una aparece como pestaña en Sala. Si paga dentro de la semana (lunes a domingo) lleva el descuento que le pongas aquí; lo que se pase de la semana se cobra completo.</p>
       {error && <p className="pos-alert pos-alert-error" role="alert">{error}</p>}
       <ul className="pos-cfg-rows">
         {!accounts.length && <li className="pos-hint">Aún no hay cuentas comunes.</li>}
@@ -924,7 +924,7 @@ export function ConfigPage({ section = 'config' }: { section?: 'menu' | 'cliente
             <span className="pos-hint">En cuanto alguien tiene PIN, la sala pide PIN para entrar.</span>
           </div>
           <ul className="pos-cfg-rows">
-            {!team.length && <li className="pos-hint">Aún no hay nadie. Agrega al primer mesero aquí abajo.</li>}
+            {!team.length && <li className="pos-hint">Aún no hay personal registrado. Agrega al primero abajo.</li>}
             {team.map((member) => (
               <StaffRow
                 key={`${member.id}-${member.hasPin}-${member.posManager}-${member.position}-${member.houseAccount}-${member.canCharge}`}
