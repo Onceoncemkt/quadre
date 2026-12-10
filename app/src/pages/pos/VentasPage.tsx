@@ -237,7 +237,7 @@ export function VentasPage() {
               </span>
               {summary.open > 0 && (
                 <span className="pos-sales-with-open">
-                  Con lo abierto van <strong className="q-mono">{fmt(Number(summary.total) + Number(summary.openTotal))}</strong>
+                  Venta total, incluye cuentas abiertas: <strong className="q-mono">{fmt(Number(summary.total) + Number(summary.openTotal))}</strong>
                 </span>
               )}
             </div>
