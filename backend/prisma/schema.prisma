@@ -537,7 +537,7 @@ model Employee {
   fechaBaja   DateTime? @db.Date
   payType     PayType  @default(DAILY)
   dailyRate   Decimal? @db.Decimal(12, 2)
-  hourlyRate  Decimal? @db.Decimal(12, 2)
+  hourlyRate  Decimal? @db.Decimal(12, 4) // con cuatro decimales: hay tarifas como 42.2222 (380 entre 9 horas)
   needsReview Boolean  @default(false)
   biometricId String?  // ID en el checador para el import
   active      Boolean  @default(true)
@@ -588,6 +588,10 @@ model AttendanceRecord {
   // Corrección de timezone del checador se aplica en el import, no aquí
   adjusted   Boolean  @default(false) // editado manualmente por gerente
   notes      String?
+  // Tarifa por hora de ese día, si fue distinta a la de siempre, y los minutos
+  // de retardo que se cobran cuando se anotan a mano.
+  hourlyRate  Decimal? @db.Decimal(12, 4)
+  lateMinutes Int?
 
   employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
   shift      Shift?   @relation(fields: [shiftId], references: [id])

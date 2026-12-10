@@ -290,8 +290,8 @@ export type CardBalance = {
   expenses: Array<{ id: string; day: string; concept: string; notes: string | null; category: string | null; amount: string; canDelete: boolean }>
 }
 // ---------- Nómina ----------
-export type PayrollEmployee = { id: string; name: string; position: string; locationId: string | null; payType: 'DAILY' | 'HOURLY' | 'FIXED'; dailyRate: number | null; hourlyRate: number | null; active?: boolean; biometricId?: string | null }
-export type AttendancePunch = { id: string; clockIn: string; clockOut: string | null; hours: number; source: 'BIOMETRIC' | 'MANUAL'; adjusted: boolean; notes: string | null }
+export type PayrollEmployee = { id: string; name: string; position: string; locationId: string | null; payType: 'DAILY' | 'HOURLY' | 'FIXED'; dailyRate: number | null; hourlyRate: number | null; active?: boolean; biometricId?: string | null; schedule?: Array<{ weekday: number; startTime: string }> }
+export type AttendancePunch = { id: string; clockIn: string; clockOut: string | null; hours: number; source: 'BIOMETRIC' | 'MANUAL'; adjusted: boolean; notes: string | null; hourlyRate?: number | null; lateMinutes?: number | null }
 export type AttendanceBucket = { employee: PayrollEmployee; days: Record<string, AttendancePunch[]>; totals: { days: number; hours: number } }
 export type PayrollPeriod = { id: string; businessId: string; startDate: string; endDate: string; status: 'DRAFT' | 'REVIEW' | 'CLOSED'; closedAt: string | null; total?: number }
 export type PayrollDay = { date: string; clockInLabel: string | null; clockOutLabel: string | null; pactada: string | null; tardinessMin: number; hours: number; dayPay: number; dayDiscount: number; missingPunch: 'ENTRADA' | 'SALIDA' | null; dayFine: number }
@@ -736,10 +736,11 @@ export const posApi = {
     request<CashMoves>(token, 'POST', `/locations/${locationId}/pos/cash-moves`, { amount, reason, kind, ...loan }),
   attendance: (token: string, locationId: string, from: string, to: string) =>
     request<{ items: AttendanceBucket[] }>(token, 'GET', `/locations/${locationId}/attendance?from=${from}&to=${to}`),
-  addAttendance: (token: string, employeeId: string, clockIn: string, clockOut?: string) =>
-    request<{ attendance: { id: string } }>(token, 'POST', `/employees/${employeeId}/attendance`, { clockIn, ...(clockOut ? { clockOut } : {}), notes: 'Capturado a mano' }),
-  patchAttendance: (token: string, attendanceId: string, clockIn: string, clockOut: string | null) =>
-    request<{ attendance: { id: string } }>(token, 'PATCH', `/attendance/${attendanceId}`, { clockIn, clockOut }),
+  // `extra` lleva la tarifa por hora de ese día (si fue distinta) y los minutos de retardo que se cobran.
+  addAttendance: (token: string, employeeId: string, clockIn: string, clockOut?: string, extra: { hourlyRate?: number | null; lateMinutes?: number | null } = {}) =>
+    request<{ attendance: { id: string } }>(token, 'POST', `/employees/${employeeId}/attendance`, { clockIn, ...(clockOut ? { clockOut } : {}), notes: 'Capturado a mano', ...extra }),
+  patchAttendance: (token: string, attendanceId: string, clockIn: string, clockOut: string | null, extra: { hourlyRate?: number | null; lateMinutes?: number | null } = {}) =>
+    request<{ attendance: { id: string } }>(token, 'PATCH', `/attendance/${attendanceId}`, { clockIn, clockOut, ...extra }),
   removeAttendance: (token: string, attendanceId: string) => request<{ deleted: boolean }>(token, 'DELETE', `/attendance/${attendanceId}`),
   previewImport: async (token: string, locationId: string, file: File, offsetHours: number): Promise<ImportPreview> => {
     const form = new FormData()
@@ -753,8 +754,11 @@ export const posApi = {
   importAttendance: (token: string, locationId: string, rows: ImportRow[], offsetHours: number) =>
     request<ImportResult>(token, 'POST', `/locations/${locationId}/attendance/import`, { rows, offsetHours }),
   payrollEmployees: (token: string, businessId: string) => request<{ items: PayrollEmployee[] }>(token, 'GET', `/businesses/${businessId}/employees`),
-  setPayRate: (token: string, businessId: string, employeeId: string, payload: { payType: 'DAILY' | 'HOURLY'; dailyRate?: number; hourlyRate?: number }) =>
+  setPayRate: (token: string, businessId: string, employeeId: string, payload: { payType: 'DAILY' | 'HOURLY' | 'FIXED'; dailyRate?: number; hourlyRate?: number }) =>
     request<{ employee: PayrollEmployee }>(token, 'PATCH', `/businesses/${businessId}/employees/${employeeId}`, payload),
+  // Hora de entrada pactada por día de la semana (0 = domingo). Los días sin hora no cuentan retardo.
+  setSchedule: (token: string, employeeId: string, schedule: Array<{ weekday: number; startTime: string }>) =>
+    request<{ schedule: Array<{ weekday: number; startTime: string }> }>(token, 'PUT', `/employees/${employeeId}/schedule`, { schedule }),
   payrollPeriods: (token: string, businessId: string) => request<{ items: PayrollPeriod[] }>(token, 'GET', `/businesses/${businessId}/payroll-periods`),
   addPayrollPeriod: (token: string, businessId: string, startDate: string, endDate: string) =>
     request<{ period: PayrollPeriod }>(token, 'POST', `/businesses/${businessId}/payroll-periods`, { startDate, endDate }),

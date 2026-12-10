@@ -54,6 +54,8 @@ const createAttendanceSchema = z.object({
   clockOut: z.string().trim().min(1).optional(),
   shiftId: z.string().trim().min(1).optional(),
   notes: z.string().trim().min(1).optional(),
+  hourlyRate: z.union([z.coerce.number().nonnegative().max(100000), z.null()]).optional(),
+  lateMinutes: z.union([z.coerce.number().int().min(0).max(600), z.null()]).optional(),
 });
 
 const patchAttendanceSchema = z
@@ -62,6 +64,8 @@ const patchAttendanceSchema = z
     clockOut: z.union([z.string().trim().min(1), z.null()]).optional(),
     shiftId: z.union([z.string().trim().min(1), z.null()]).optional(),
     notes: z.union([z.string().trim().min(1), z.null()]).optional(),
+    hourlyRate: z.union([z.coerce.number().nonnegative().max(100000), z.null()]).optional(),
+    lateMinutes: z.union([z.coerce.number().int().min(0).max(600), z.null()]).optional(),
   })
   .refine((data) => Object.keys(data).length > 0, {
     message: 'Debes enviar al menos un campo para actualizar',
@@ -85,6 +89,9 @@ const importAttendanceSchema = z.object({
 });
 
 const TARDINESS_MINUTES = 6; // hardcodeado por ahora (spec: configurable a futuro)
+
+// La tarifa por hora guarda cuatro decimales (42.2222 es 380 entre 9 horas).
+const toRate = (value) => Number(Number(value || 0).toFixed(4));
 
 function toMoney(value) {
   return Number(Number(value || 0).toFixed(2));
@@ -547,7 +554,7 @@ function serializeEmployee(employee) {
     fechaBaja: employee.fechaBaja ? mxDayString(employee.fechaBaja) : null,
     payType: employee.payType,
     dailyRate: employee.dailyRate != null ? toMoney(employee.dailyRate) : null,
-    hourlyRate: employee.hourlyRate != null ? toMoney(employee.hourlyRate) : null,
+    hourlyRate: employee.hourlyRate != null ? toRate(employee.hourlyRate) : null,
     needsReview: Boolean(employee.needsReview),
     biometricId: employee.biometricId,
     active: status === 'ACTIVO',
@@ -594,7 +601,7 @@ employeesRouter.post(
           fechaBaja: normalizeEmployeeStatus({ status: parsed.data.status, active: parsed.data.active }) === 'INACTIVO' ? parseDateOnlyToUtc(currentMxDateOnly()) : null,
           payType: parsed.data.payType || 'DAILY',
           dailyRate: typeof parsed.data.dailyRate === 'number' ? toMoney(parsed.data.dailyRate) : null,
-          hourlyRate: typeof parsed.data.hourlyRate === 'number' ? toMoney(parsed.data.hourlyRate) : null,
+          hourlyRate: typeof parsed.data.hourlyRate === 'number' ? toRate(parsed.data.hourlyRate) : null,
           needsReview: Boolean(parsed.data.needsReview),
           biometricId: parsed.data.biometricId || null,
           locationId: parsed.data.locationId || null,
@@ -670,7 +677,7 @@ employeesRouter.patch(
       if (parsed.data.position !== undefined) data.position = parsed.data.position;
       if (parsed.data.payType !== undefined) data.payType = parsed.data.payType;
       if (parsed.data.dailyRate !== undefined) data.dailyRate = parsed.data.dailyRate === null ? null : toMoney(parsed.data.dailyRate);
-      if (parsed.data.hourlyRate !== undefined) data.hourlyRate = parsed.data.hourlyRate === null ? null : toMoney(parsed.data.hourlyRate);
+      if (parsed.data.hourlyRate !== undefined) data.hourlyRate = parsed.data.hourlyRate === null ? null : toRate(parsed.data.hourlyRate);
       if (parsed.data.biometricId !== undefined) data.biometricId = parsed.data.biometricId;
       if (parsed.data.locationId !== undefined) data.locationId = parsed.data.locationId;
       if (parsed.data.hiredAt !== undefined) data.hiredAt = parsed.data.hiredAt ? new Date(`${parsed.data.hiredAt}T00:00:00.000Z`) : null;
@@ -785,6 +792,8 @@ employeesRouter.post('/employees/:employeeId/attendance', authMiddleware, async 
         clockOut,
         source: 'MANUAL',
         notes: parsed.data.notes || null,
+        hourlyRate: parsed.data.hourlyRate ?? null,
+        lateMinutes: parsed.data.lateMinutes ?? null,
       },
     });
     res.status(201).json({ ok: true, attendance: record });
@@ -838,6 +847,8 @@ employeesRouter.patch('/attendance/:attendanceId', authMiddleware, async (req, r
     if (parsed.data.clockOut !== undefined) data.clockOut = nextClockOut;
     if (parsed.data.shiftId !== undefined) data.shiftId = parsed.data.shiftId;
     if (parsed.data.notes !== undefined) data.notes = parsed.data.notes;
+    if (parsed.data.hourlyRate !== undefined) data.hourlyRate = parsed.data.hourlyRate;
+    if (parsed.data.lateMinutes !== undefined) data.lateMinutes = parsed.data.lateMinutes;
 
     const record = await prisma.attendanceRecord.update({ where: { id: attendanceId }, data });
     res.status(200).json({ ok: true, attendance: record });
@@ -926,6 +937,8 @@ employeesRouter.get('/locations/:locationId/attendance', authMiddleware, async (
         adjusted: rec.adjusted,
         shiftId: rec.shiftId,
         notes: rec.notes,
+        hourlyRate: rec.hourlyRate != null ? Number(rec.hourlyRate) : null,
+        lateMinutes: rec.lateMinutes,
       });
     }
     const items = [];

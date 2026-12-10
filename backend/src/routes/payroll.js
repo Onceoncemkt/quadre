@@ -53,7 +53,7 @@ function hoursBetween(clockIn, clockOut) {
 
 const TARDINESS_TOLERANCE_MIN = 6;
 const TARDINESS_PESOS_POR_MIN = 2;
-const NO_CHECK_FINE = 100; // $ por cada checada faltante
+const NO_CHECK_FINE = 0; // Ya no se multa la checada faltante; solo se cuenta y se avisa.
 const STANDARD_SHIFT_HOURS = 8; // turno fijo para reconstruir una salida faltante
 const RECON_THRESHOLD_MIN = 4 * 60; // si la checada suelta es > 4h después de la pactada, es la SALIDA (falta entrada)
 
@@ -113,6 +113,11 @@ function computeEmployeeDays({ records, scheduleByWeekday, payType, hourlyRate, 
     const pactada = scheduleByWeekday.get(weekdayOfDayStr(day)) || null;
 
     let hours = 0;
+    // Lo que se paga por hora ese día: horas exactas por la tarifa del día (la del registro, o la de siempre).
+    let hourlyPay = 0;
+    const rateOf = (rec) => (rec.hourlyRate != null ? Number(rec.hourlyRate) : hourlyRate);
+    const exactHours = (rec) => Math.max(0, (new Date(rec.clockOut).getTime() - new Date(rec.clockIn).getTime()) / 3_600_000);
+    const manualLate = recs.find((rec) => rec.lateMinutes != null);
     let dayFine = 0;
     let dayMissing = null; // 'ENTRADA' | 'SALIDA'
     let effectiveEntryMin = null; // para el retardo (entrada real o reconstruida)
@@ -123,7 +128,8 @@ function computeEmployeeDays({ records, scheduleByWeekday, payType, hourlyRate, 
       const punchMin = mxClockMinutes(rec.clockIn);
       if (rec.clockOut) {
         // Turno completo: horas reales, sin cap.
-        hours += hoursBetween(rec.clockIn, rec.clockOut);
+        hours += exactHours(rec);
+        hourlyPay += exactHours(rec) * rateOf(rec);
         if (index === 0) { effectiveEntryMin = punchMin; displayInLabel = mxTimeLabel(rec.clockIn); }
         displayOutLabel = mxTimeLabel(rec.clockOut);
       } else {
@@ -134,12 +140,14 @@ function computeEmployeeDays({ records, scheduleByWeekday, payType, hourlyRate, 
           // La suelta es la SALIDA → falta la ENTRADA: entrada = pactada, salida = real. Cap 8h (sin extra).
           dayMissing = 'ENTRADA';
           hours += Math.min((punchMin - pactadaMin) / 60, STANDARD_SHIFT_HOURS);
+          hourlyPay += Math.min((punchMin - pactadaMin) / 60, STANDARD_SHIFT_HOURS) * rateOf(rec);
           if (index === 0) { effectiveEntryMin = pactadaMin; displayInLabel = pactada; }
           displayOutLabel = mxTimeLabel(rec.clockIn);
         } else {
           // La suelta es la ENTRADA → falta la SALIDA: salida = entrada + turno fijo (8h).
           dayMissing = 'SALIDA';
           hours += STANDARD_SHIFT_HOURS;
+          hourlyPay += STANDARD_SHIFT_HOURS * rateOf(rec);
           if (index === 0) { effectiveEntryMin = punchMin; displayInLabel = mxTimeLabel(rec.clockIn); }
           if (!displayOutLabel) displayOutLabel = null; // salida desconocida
         }
@@ -152,8 +160,14 @@ function computeEmployeeDays({ records, scheduleByWeekday, payType, hourlyRate, 
       const diff = effectiveEntryMin - pactadaMin;
       retardo = diff > 0 ? diff : 0;
     }
-    const dayDiscount = retardo > TARDINESS_TOLERANCE_MIN ? (retardo - TARDINESS_TOLERANCE_MIN) * TARDINESS_PESOS_POR_MIN : 0;
-    const dayPay = payType === 'HOURLY' ? toMoney(hours * hourlyRate) : toMoney(dailyRate);
+    let dayDiscount = retardo > TARDINESS_TOLERANCE_MIN ? (retardo - TARDINESS_TOLERANCE_MIN) * TARDINESS_PESOS_POR_MIN : 0;
+    // Si el retardo se anotó a mano, esos son los minutos que se cobran, tal cual.
+    if (manualLate) {
+      retardo = manualLate.lateMinutes;
+      dayDiscount = retardo * TARDINESS_PESOS_POR_MIN;
+    }
+    // Sueldo fijo: no se paga por día; se suma una sola vez en el periodo.
+    const dayPay = payType === 'HOURLY' ? toMoney(hourlyPay) : payType === 'FIXED' ? 0 : toMoney(dailyRate);
     totalHours += hours;
     tardinessMinutes += retardo;
     tardinessDiscount += dayDiscount;
@@ -214,7 +228,7 @@ async function computeLiveRows(period) {
   const records = employeeIds.length
     ? await prisma.attendanceRecord.findMany({
         where: { employeeId: { in: employeeIds }, clockIn: { gte, lt } },
-        select: { employeeId: true, clockIn: true, clockOut: true },
+        select: { employeeId: true, clockIn: true, clockOut: true, hourlyRate: true, lateMinutes: true },
       })
     : [];
 
@@ -240,7 +254,14 @@ async function computeLiveRows(period) {
     const bonuses = saved ? Number(saved.bonuses) : 0;
     const tips = saved ? Number(saved.tips) : 0;
     const deductions = saved ? Number(saved.deductions) : 0;
-    const total = toMoney(calc.basePay + overtimePay + bonuses + tips - deductions - calc.tardinessDiscount - calc.noCheckFine);
+    // Sueldo fijo: se paga completo el periodo, sin horas ni retardos. Guardado en dailyRate.
+    const fixed = emp.payType === 'FIXED';
+    if (fixed) {
+      calc.basePay = toMoney(dailyRate);
+      calc.tardinessDiscount = 0;
+    }
+    // Se paga en pesos cerrados, como en la hoja de nómina.
+    const total = Math.round(calc.basePay + overtimePay + bonuses + tips - deductions - calc.tardinessDiscount - calc.noCheckFine);
     return {
       employeeId: emp.id,
       employee: { id: emp.id, name: emp.name, position: emp.position, locationId: emp.locationId, payType: emp.payType, dailyRate: dailyRate || null, hourlyRate: hourlyRate || null },
@@ -283,7 +304,7 @@ async function frozenRows(period) {
   const records = employeeIds.length
     ? await prisma.attendanceRecord.findMany({
         where: { employeeId: { in: employeeIds }, clockIn: { gte, lt } },
-        select: { employeeId: true, clockIn: true, clockOut: true },
+        select: { employeeId: true, clockIn: true, clockOut: true, hourlyRate: true, lateMinutes: true },
       })
     : [];
   const attByEmployee = new Map();

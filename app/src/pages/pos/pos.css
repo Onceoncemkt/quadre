@@ -3445,3 +3445,22 @@ a.pos-link {
     width: calc(100vw - 4.5rem);
   }
 }
+
+/* Horario de entrada por día, en Sueldos. */
+.pos-schedule {
+  position: sticky;
+  left: 0;
+  max-width: calc(100vw - 4.5rem);
+  padding: 0.25rem 0 0.75rem 0.75rem;
+  border-left: 2px solid var(--rule);
+}
+.pos-schedule-days {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+  margin-bottom: 0.75rem;
+}
+.pos-schedule-days label {
+  display: grid;
+  gap: 0.2rem;
+}

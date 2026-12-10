@@ -31,29 +31,36 @@ type Tab = 'hours' | 'file' | 'periods' | 'rates'
 function DayRow({ token, day, bucket, onSaved }: { token: string; day: string; bucket: AttendanceBucket; onSaved: () => void }) {
   const punch: AttendancePunch | undefined = (bucket.days[day] || [])[0]
   const extra = (bucket.days[day] || []).length - 1
-  const [start, setStart] = useState(timeOf(punch?.clockIn || null))
-  const [end, setEnd] = useState(timeOf(punch?.clockOut || null))
+  const usual = bucket.employee.payType === 'HOURLY' ? bucket.employee.hourlyRate : null
+  const saved = { start: timeOf(punch?.clockIn || null), end: timeOf(punch?.clockOut || null), rate: punch?.hourlyRate != null ? String(punch.hourlyRate) : '', late: punch?.lateMinutes != null ? String(punch.lateMinutes) : '' }
+  const [start, setStart] = useState(saved.start)
+  const [end, setEnd] = useState(saved.end)
+  const [rate, setRate] = useState(saved.rate)
+  const [late, setLate] = useState(saved.late)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
   useEffect(() => {
     setStart(timeOf(punch?.clockIn || null))
     setEnd(timeOf(punch?.clockOut || null))
-  }, [punch?.id, punch?.clockIn, punch?.clockOut])
+    setRate(punch?.hourlyRate != null ? String(punch.hourlyRate) : '')
+    setLate(punch?.lateMinutes != null ? String(punch.lateMinutes) : '')
+  }, [punch?.id, punch?.clockIn, punch?.clockOut, punch?.hourlyRate, punch?.lateMinutes])
 
-  async function save(nextStart: string, nextEnd: string) {
-    if (nextStart === timeOf(punch?.clockIn || null) && nextEnd === timeOf(punch?.clockOut || null)) return
+  async function save(next: { start: string; end: string; rate: string; late: string }) {
+    if (next.start === saved.start && next.end === saved.end && next.rate === saved.rate && next.late === saved.late) return
     setBusy(true)
     setError('')
     try {
-      if (!nextStart) {
-        if (nextEnd) throw new Error('Pon primero la hora de entrada')
+      if (!next.start) {
+        if (next.end || next.rate || next.late) throw new Error('Pon primero la hora de entrada')
         if (punch) await posApi.removeAttendance(token, punch.id)
       } else {
-        const clockIn = stamp(day, nextStart)
-        const clockOut = nextEnd ? stamp(nextEnd <= nextStart ? shift(day, 1) : day, nextEnd) : null
-        if (punch) await posApi.patchAttendance(token, punch.id, clockIn, clockOut)
-        else await posApi.addAttendance(token, bucket.employee.id, clockIn, clockOut || undefined)
+        const clockIn = stamp(day, next.start)
+        const clockOut = next.end ? stamp(next.end <= next.start ? shift(day, 1) : day, next.end) : null
+        const more = { hourlyRate: next.rate.trim() === '' ? null : Math.max(0, Number(next.rate) || 0), lateMinutes: next.late.trim() === '' ? null : Math.max(0, Math.round(Number(next.late) || 0)) }
+        if (punch) await posApi.patchAttendance(token, punch.id, clockIn, clockOut, more)
+        else await posApi.addAttendance(token, bucket.employee.id, clockIn, clockOut || undefined, more)
       }
       onSaved()
     } catch (caught) {
@@ -63,7 +70,9 @@ function DayRow({ token, day, bucket, onSaved }: { token: string; day: string; b
     }
   }
 
+  const now = { start, end, rate, late }
   const hours = (bucket.days[day] || []).reduce((sum, item) => sum + item.hours, 0)
+  const hourly = bucket.employee.payType === 'HOURLY'
   return (
     <tr>
       <th>
@@ -71,10 +80,18 @@ function DayRow({ token, day, bucket, onSaved }: { token: string; day: string; b
         <small>{bucket.employee.position}{punch && punch.source === 'BIOMETRIC' && !punch.adjusted ? ', del checador' : ''}{extra > 0 ? `, ${extra + 1} registros este día` : ''}</small>
         {error && <small className="is-short">{error}</small>}
       </th>
-      <td><input aria-label={`Entrada de ${bucket.employee.name}`} className="pos-time-input q-mono" type="time" disabled={busy} value={start} onChange={(event) => setStart(event.target.value)} onBlur={() => save(start, end)} /></td>
-      <td><input aria-label={`Salida de ${bucket.employee.name}`} className="pos-time-input q-mono" type="time" disabled={busy} value={end} onChange={(event) => setEnd(event.target.value)} onBlur={() => save(start, end)} /></td>
+      <td><input aria-label={`Entrada de ${bucket.employee.name}`} className="pos-time-input q-mono" type="time" disabled={busy} value={start} onChange={(event) => setStart(event.target.value)} onBlur={() => save(now)} /></td>
+      <td><input aria-label={`Salida de ${bucket.employee.name}`} className="pos-time-input q-mono" type="time" disabled={busy} value={end} onChange={(event) => setEnd(event.target.value)} onBlur={() => save(now)} /></td>
       <td className="q-mono">{hoursText(hours)}</td>
-      <td>{punch && <button type="button" className="pos-link" disabled={busy} onClick={() => save('', '')}>Borrar</button>}</td>
+      <td>
+        {hourly ? (
+          <input aria-label={`Tarifa por hora de ${bucket.employee.name} este día`} className="pos-tip-input q-mono" type="number" min={0} step="0.01" inputMode="decimal" placeholder={usual ? String(usual) : 'sin tarifa'} disabled={busy} value={rate} onChange={(event) => setRate(event.target.value)} onBlur={() => save(now)} onKeyDown={(event) => { if (event.key === 'Enter') (event.target as HTMLInputElement).blur() }} />
+        ) : (
+          <small>{bucket.employee.payType === 'FIXED' ? 'Sueldo fijo' : 'Por día'}</small>
+        )}
+      </td>
+      <td><input aria-label={`Minutos de retardo de ${bucket.employee.name}`} className="pos-tip-input q-mono" type="number" min={0} step="1" inputMode="numeric" placeholder="auto" disabled={busy} value={late} onChange={(event) => setLate(event.target.value)} onBlur={() => save(now)} onKeyDown={(event) => { if (event.key === 'Enter') (event.target as HTMLInputElement).blur() }} /></td>
+      <td>{punch && <button type="button" className="pos-link" disabled={busy} onClick={() => save({ start: '', end: '', rate: '', late: '' })}>Borrar</button>}</td>
     </tr>
   )
 }
@@ -114,18 +131,18 @@ function HoursTab({ token, locationId }: { token: string; locationId: string }) 
           <button type="button" className="pos-btn" disabled={day >= today()} onClick={() => setDay(shift(day, 1))}>Día siguiente</button>
         </div>
       </div>
-      <p className="pos-hint">Anota a qué hora entró y salió cada quien. Se guarda al salir de la casilla; quien no trabajó se deja en blanco. Si la salida fue después de medianoche, solo pon la hora.</p>
+      <p className="pos-hint">Anota a qué hora entró y salió cada quien. Se guarda al salir de la casilla; quien no trabajó se deja en blanco. La tarifa solo se llena si ese día ganó distinto a lo de siempre. El retardo se calcula solo con su hora de entrada; si escribes los minutos, se cobran esos, a $2 cada uno.</p>
       {error && <p className="pos-alert pos-alert-error" role="alert">{error}</p>}
       {!items && !error && <p className="pos-hint">Leyendo…</p>}
       {items && !items.length && <p className="pos-hint">No hay nadie dado de alta en el equipo. Agrégalos en Configuración.</p>}
       {items && items.length > 0 && (
         <div className="pos-report-scroll">
           <table className="pos-report-table">
-            <thead><tr><th>Persona</th><th>Entrada</th><th>Salida</th><th>Horas</th><th /></tr></thead>
+            <thead><tr><th>Persona</th><th>Entrada</th><th>Salida</th><th>Horas</th><th>Tarifa por hora</th><th>Retardo, min</th><th /></tr></thead>
             <tbody>
               {items.map((bucket) => <DayRow key={`${bucket.employee.id}-${day}`} token={token} day={day} bucket={bucket} onSaved={() => setVersion((value) => value + 1)} />)}
             </tbody>
-            <tfoot><tr><th>{worked.length === 1 ? '1 persona trabajó' : `${worked.length} personas trabajaron`}</th><td /><td /><td className="q-mono">{hoursText(total)}</td><td /></tr></tfoot>
+            <tfoot><tr><th>{worked.length === 1 ? '1 persona trabajó' : `${worked.length} personas trabajaron`}</th><td /><td /><td className="q-mono">{hoursText(total)}</td><td /><td /><td /></tr></tfoot>
           </table>
         </div>
       )}
@@ -290,6 +307,7 @@ function PeriodDetail({ token, locationId, periodId, role, onChanged }: { token:
   const { period, rows } = data
   const closed = period.status === 'CLOSED'
   const shown = rows.filter((row) => row.daysWorked > 0 || row.total !== 0 || row.bonuses > 0 || row.deductions > 0)
+  const twoDecimals = (value: number) => Math.round(value * 100) / 100
   const total = shown.reduce((sum, row) => sum + row.total, 0)
   const paid = shown.filter((row) => row.paidAt).reduce((sum, row) => sum + row.total, 0)
   const pending = shown.filter((row) => !row.paidAt && row.total > 0)
@@ -321,7 +339,7 @@ function PeriodDetail({ token, locationId, periodId, role, onChanged }: { token:
         <div className="pos-report-scroll">
           <table className={`pos-report-table pos-payroll-table${closed ? ' is-closed' : ''}`}>
             <thead>
-              <tr><th>Persona</th><th>Días</th><th>Horas</th><th>Sueldo</th><th>Retardos y faltas de checada</th><th>Bonos</th><th>Descuentos</th><th>A pagar</th><th>{closed ? 'Pago' : ''}</th></tr>
+              <tr><th>Persona</th><th>Días</th><th>Horas</th><th>Sueldo</th><th>Retardos</th><th>Bonos</th><th>Descuentos</th><th>A pagar</th><th>{closed ? 'Pago' : ''}</th></tr>
             </thead>
             <tbody>
               {shown.map((row) => {
@@ -332,12 +350,12 @@ function PeriodDetail({ token, locationId, periodId, role, onChanged }: { token:
                     <th>
                       {row.employee.name}
                       <small>
-                        {row.employee.payType === 'HOURLY' ? `${fmt(row.employee.hourlyRate)} por hora` : `${fmt(row.employee.dailyRate)} por día`}{' '}
+                        {row.employee.payType === 'HOURLY' ? `${fmt(row.employee.hourlyRate)} por hora` : row.employee.payType === 'FIXED' ? `${fmt(row.employee.dailyRate)} fijo` : `${fmt(row.employee.dailyRate)} por día`}{' '}
                         <button type="button" className="pos-link" aria-expanded={open} onClick={() => setOpenId(open ? '' : row.employeeId)}>{open ? 'Ocultar días' : 'Ver días'}</button>
                       </small>
                     </th>
                     <td className="q-mono">{row.daysWorked}</td>
-                    <td className="q-mono">{row.regularHours}</td>
+                    <td className="q-mono">{twoDecimals(row.regularHours)}</td>
                     <td className="q-mono">{fmt(row.basePay)}</td>
                     <td className={`q-mono${penalty > 0 ? ' is-short' : ''}`}>{penalty > 0 ? `-${fmt(penalty)}` : ''}</td>
                     <td>{closed ? <span className="q-mono">{row.bonuses > 0 ? fmt(row.bonuses) : ''}</span> : <ExtraInput label={`Bonos de ${row.employee.name}`} value={row.bonuses} disabled={busy} onSave={(next) => run(() => posApi.setPayrollExtras(token, period.id, row.employeeId, { bonuses: next }))} />}</td>
@@ -361,9 +379,9 @@ function PeriodDetail({ token, locationId, periodId, role, onChanged }: { token:
                             <li key={item.date}>
                               <span>{shortDay.format(atNoon(item.date))}</span>
                               <span>
-                                {item.clockInLabel || 'sin entrada'} a {item.clockOutLabel || 'sin salida'}, {item.hours} h
-                                {item.tardinessMin > 0 ? `, llegó ${item.tardinessMin} min tarde` : ''}
-                                {item.missingPunch ? `, faltó checar la ${item.missingPunch === 'ENTRADA' ? 'entrada' : 'salida'}` : ''}
+                                {item.clockInLabel || 'sin entrada'} a {item.clockOutLabel || 'sin salida'}, {twoDecimals(item.hours)} h
+                                {item.dayDiscount > 0 ? `, ${item.tardinessMin} min de retardo, -${fmt(item.dayDiscount)}` : item.tardinessMin > 0 ? `, llegó ${item.tardinessMin} min tarde, dentro de la tolerancia` : ''}
+                                {item.missingPunch === 'SALIDA' ? ', faltó checar la salida: se le cuentan 8 horas' : item.missingPunch === 'ENTRADA' ? ', faltó checar la entrada: se cuenta desde su hora pactada' : ''}
                               </span>
                               <strong className="q-mono">{fmt(item.dayPay - item.dayDiscount - item.dayFine)}</strong>
                             </li>
@@ -480,41 +498,105 @@ function PeriodsTab({ token, locationId, businessId, role }: { token: string; lo
 
 // ---------- Sueldos ----------
 
+// De lunes a domingo, como se arma la semana; el número es el día para el sistema (0 = domingo).
+const weekDays: Array<{ weekday: number; label: string }> = [
+  { weekday: 1, label: 'Lun' }, { weekday: 2, label: 'Mar' }, { weekday: 3, label: 'Mié' }, { weekday: 4, label: 'Jue' }, { weekday: 5, label: 'Vie' }, { weekday: 6, label: 'Sáb' }, { weekday: 0, label: 'Dom' },
+]
+
+// Hora de entrada pactada de una persona, por día. Con ella se calculan los retardos.
+function ScheduleEditor({ token, employee, onSaved }: { token: string; employee: PayrollEmployee; onSaved: (schedule: Array<{ weekday: number; startTime: string }>) => void }) {
+  const [times, setTimes] = useState<Record<number, string>>(() => Object.fromEntries((employee.schedule || []).map((entry) => [entry.weekday, entry.startTime])))
+  const [all, setAll] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [saved, setSaved] = useState(false)
+
+  function save() {
+    setBusy(true)
+    setError('')
+    const schedule = weekDays.filter((day) => times[day.weekday]).map((day) => ({ weekday: day.weekday, startTime: times[day.weekday] }))
+    posApi
+      .setSchedule(token, employee.id, schedule)
+      .then((data) => { onSaved(data.schedule); setSaved(true) })
+      .catch((caught) => setError(caught instanceof Error ? caught.message : 'No se pudo guardar'))
+      .finally(() => setBusy(false))
+  }
+
+  return (
+    <div className="pos-schedule">
+      <p className="pos-hint">A qué hora le toca entrar cada día. Deja en blanco los días que descansa o que no tiene hora fija: esos días no cuentan retardo.</p>
+      <div className="pos-schedule-days">
+        {weekDays.map((day) => (
+          <label key={day.weekday}>
+            <span>{day.label}</span>
+            <input className="pos-time-input q-mono" type="time" value={times[day.weekday] || ''} onChange={(event) => { setSaved(false); setTimes({ ...times, [day.weekday]: event.target.value }) }} />
+          </label>
+        ))}
+      </div>
+      <div className="pos-inline-form">
+        <label className="pos-field">
+          <span>Misma hora para todos los días</span>
+          <input className="pos-time-input q-mono" type="time" value={all} onChange={(event) => setAll(event.target.value)} />
+        </label>
+        <button type="button" className="pos-btn" disabled={!all} onClick={() => { setSaved(false); setTimes(Object.fromEntries(weekDays.map((day) => [day.weekday, all]))) }}>Poner en los 7 días</button>
+        <button type="button" className="pos-btn pos-btn-primary" disabled={busy} onClick={save}>Guardar horario</button>
+        {saved && <span className="pos-hint" role="status">Guardado</span>}
+      </div>
+      {error && <p className="pos-alert pos-alert-error" role="alert">{error}</p>}
+    </div>
+  )
+}
+
 function RateRow({ token, businessId, employee, onSaved }: { token: string; businessId: string; employee: PayrollEmployee; onSaved: (next: PayrollEmployee) => void }) {
-  const [type, setType] = useState<'DAILY' | 'HOURLY'>(employee.payType === 'HOURLY' ? 'HOURLY' : 'DAILY')
+  const [type, setType] = useState<'DAILY' | 'HOURLY' | 'FIXED'>(employee.payType)
   const current = type === 'HOURLY' ? employee.hourlyRate : employee.dailyRate
   const [rate, setRate] = useState(current ? String(current) : '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [scheduleOpen, setScheduleOpen] = useState(false)
+  const set = employee.schedule || []
+  const sameTime = set.length > 0 && set.every((entry) => entry.startTime === set[0].startTime)
 
-  function save(nextType: 'DAILY' | 'HOURLY', nextRate: string) {
+  function save(nextType: 'DAILY' | 'HOURLY' | 'FIXED', nextRate: string) {
     const amount = Math.max(0, Number(nextRate) || 0)
     const before = nextType === 'HOURLY' ? employee.hourlyRate : employee.dailyRate
     if (nextType === employee.payType && Math.round(amount * 100) === Math.round(Number(before || 0) * 100)) return
     setBusy(true)
     setError('')
     posApi
-      .setPayRate(token, businessId, employee.id, nextType === 'HOURLY' ? { payType: 'HOURLY', hourlyRate: amount } : { payType: 'DAILY', dailyRate: amount })
-      .then((data) => onSaved(data.employee))
+      .setPayRate(token, businessId, employee.id, nextType === 'HOURLY' ? { payType: 'HOURLY', hourlyRate: amount } : { payType: nextType, dailyRate: amount })
+      .then((data) => onSaved({ ...data.employee, schedule: data.employee.schedule || employee.schedule }))
       .catch((caught) => setError(caught instanceof Error ? caught.message : 'No se pudo guardar'))
       .finally(() => setBusy(false))
   }
 
-  return (
-    <tr>
+  return [
+    <tr key={employee.id}>
       <th>{employee.name}<small>{employee.position}</small>{error && <small className="is-short">{error}</small>}</th>
       <td>
-        <select aria-label={`Cómo se le paga a ${employee.name}`} disabled={busy} value={type} onChange={(event) => { const next = event.target.value as 'DAILY' | 'HOURLY'; setType(next); const other = next === 'HOURLY' ? employee.hourlyRate : employee.dailyRate; setRate(other ? String(other) : ''); if (other) save(next, String(other)) }}>
-          <option value="DAILY">Por día trabajado</option>
+        <select aria-label={`Cómo se le paga a ${employee.name}`} disabled={busy} value={type} onChange={(event) => { const next = event.target.value as 'DAILY' | 'HOURLY' | 'FIXED'; setType(next); const kept = next === 'HOURLY' ? employee.hourlyRate : next === employee.payType ? employee.dailyRate : null; setRate(kept ? String(kept) : '') }}>
           <option value="HOURLY">Por hora</option>
+          <option value="DAILY">Por día trabajado</option>
+          <option value="FIXED">Sueldo fijo por semana</option>
         </select>
       </td>
       <td>
-        <input aria-label={`Sueldo de ${employee.name}`} className="pos-tip-input q-mono" type="number" min={0} step="0.5" inputMode="decimal" placeholder="0" disabled={busy} value={rate} onChange={(event) => setRate(event.target.value)} onBlur={() => save(type, rate)} onKeyDown={(event) => { if (event.key === 'Enter') (event.target as HTMLInputElement).blur() }} />
+        <input aria-label={`Sueldo de ${employee.name}`} className="pos-tip-input q-mono" type="number" min={0} step="0.0001" inputMode="decimal" placeholder="0" disabled={busy} value={rate} onChange={(event) => setRate(event.target.value)} onBlur={() => save(type, rate)} onKeyDown={(event) => { if (event.key === 'Enter') (event.target as HTMLInputElement).blur() }} />
       </td>
-      <td style={{ textAlign: 'left' }}>{Number(rate) > 0 ? (type === 'HOURLY' ? `${fmt(Number(rate) * 8)} por un día de 8 horas` : '') : <span className="is-short">Sin sueldo: no se le calcula nada</span>}</td>
-    </tr>
-  )
+      <td style={{ textAlign: 'left' }}>{Number(rate) > 0 ? (type === 'HOURLY' ? `${fmt(Number(rate) * 8)} por un día de 8 horas` : type === 'FIXED' ? 'Se paga completo cada periodo, sin contar horas' : '') : <span className="is-short">Sin sueldo: no se le calcula nada</span>}</td>
+      <td style={{ textAlign: 'left', whiteSpace: 'normal' }}>
+        {set.length ? (sameTime ? `Entra a las ${set[0].startTime}, ${set.length === 7 ? 'todos los días' : `${set.length} días`}` : `Hora de entrada en ${set.length} días`) : 'Sin hora de entrada: no se le cuentan retardos'}{' '}
+        <button type="button" className="pos-link" aria-expanded={scheduleOpen} onClick={() => setScheduleOpen(!scheduleOpen)}>{scheduleOpen ? 'Cerrar' : 'Cambiar horario'}</button>
+      </td>
+    </tr>,
+    scheduleOpen && (
+      <tr key={`${employee.id}-schedule`}>
+        <td colSpan={5} style={{ textAlign: 'left', whiteSpace: 'normal' }}>
+          <ScheduleEditor token={token} employee={employee} onSaved={(schedule) => onSaved({ ...employee, schedule })} />
+        </td>
+      </tr>
+    ),
+  ]
 }
 
 function RatesTab({ token, businessId }: { token: string; businessId: string }) {
@@ -539,13 +621,13 @@ function RatesTab({ token, businessId }: { token: string; businessId: string }) 
   return (
     <section className="pos-report" aria-label="Sueldos">
       <h3>Sueldos</h3>
-      <p className="pos-hint">Cuánto gana cada quien: por día trabajado o por hora. Con esto y las horas anotadas se calcula la nómina. Se guarda al salir de la casilla.</p>
+      <p className="pos-hint">Cuánto gana cada quien: por hora, por día trabajado o un sueldo fijo por semana. Con esto y las horas anotadas se calcula la nómina. Se guarda al salir de la casilla. La hora de entrada sirve para los retardos: después de 6 minutos se descuentan $2 por minuto.</p>
       {error && <p className="pos-alert pos-alert-error" role="alert">{error}</p>}
       {items && !items.length && <p className="pos-hint">No hay nadie en el equipo. Agrégalos en Configuración.</p>}
       {items && items.length > 0 && (
         <div className="pos-report-scroll">
           <table className="pos-report-table">
-            <thead><tr><th>Persona</th><th>Cómo se le paga</th><th>Cuánto $</th><th /></tr></thead>
+            <thead><tr><th>Persona</th><th>Cómo se le paga</th><th>Cuánto $</th><th /><th>Hora de entrada</th></tr></thead>
             <tbody>
               {items.map((employee) => <RateRow key={employee.id} token={token} businessId={businessId} employee={employee} onSaved={(next) => setItems((list) => (list || []).map((item) => (item.id === next.id ? next : item)))} />)}
             </tbody>
