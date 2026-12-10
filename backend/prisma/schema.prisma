@@ -112,6 +112,8 @@ model User {
   id           String   @id @default(cuid())
   email        String   @unique
   passwordHash String
+  // Al cambiar la contraseña, las sesiones abiertas antes de este momento dejan de servir.
+  passwordChangedAt DateTime?
   name         String
   phone        String?
   createdAt    DateTime @default(now())

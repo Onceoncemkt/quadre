@@ -1,5 +1,6 @@
 // Cliente del punto de venta. Vive aparte de api.ts para no hacerlo crecer más.
 import { getPosStaff } from './posStaff'
+import { sessionClosed } from './api'
 
 export const API_URL = import.meta.env.VITE_API_URL || 'http://127.0.0.1:4000'
 
@@ -15,7 +16,10 @@ async function request<T>(token: string, method: string, path: string, body?: un
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   })
   const json = await response.json().catch(() => null)
-  if (!response.ok) throw new Error(json?.error || 'Error de red')
+  if (!response.ok) {
+    sessionClosed(response.status, json?.code)
+    throw new Error(json?.error || 'Error de red')
+  }
   return json as T
 }
 

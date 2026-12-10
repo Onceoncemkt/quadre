@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import type { FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { posApi } from '../../lib/posApi'
+import { changePassword } from '../../lib/api'
 import type { AdminCategory, AdminConfig, AdminProduct, AdminStation, ModifierGroup, PrintSettings, StaffMember } from '../../lib/posApi'
 import { TicketFooter, TicketHeader, TicketStyle } from './ticket'
 import { PrintersPanel } from './PrintersPanel'
@@ -487,6 +489,51 @@ function TipShareCard({ token, locationId }: { token: string; locationId: string
   )
 }
 
+function PasswordCard({ token, onChanged }: { token: string; onChanged: (token: string) => void }) {
+  const [current, setCurrent] = useState('')
+  const [next, setNext] = useState('')
+  const [again, setAgain] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [done, setDone] = useState(false)
+
+  async function save(event: FormEvent) {
+    event.preventDefault()
+    setDone(false)
+    if (next.length < 8) return setError('La contraseña nueva debe tener al menos 8 caracteres')
+    if (next !== again) return setError('Las dos contraseñas nuevas no coinciden')
+    setBusy(true)
+    setError('')
+    try {
+      const data = await changePassword(token, current, next)
+      onChanged(data.token)
+      setCurrent('')
+      setNext('')
+      setAgain('')
+      setDone(true)
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'No se pudo cambiar la contraseña')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <section className="pos-card" aria-label="Tu contraseña">
+      <h2>Tu contraseña</h2>
+      <p className="pos-hint">Al cambiarla se cierra tu cuenta en todos los demás dispositivos. Este se queda adentro.</p>
+      <form className="pos-inline-form" onSubmit={save}>
+        <input type="password" aria-label="Contraseña actual" placeholder="Contraseña actual" autoComplete="current-password" value={current} onChange={(event) => setCurrent(event.target.value)} />
+        <input type="password" aria-label="Contraseña nueva" placeholder="Nueva, 8 o más caracteres" autoComplete="new-password" value={next} onChange={(event) => setNext(event.target.value)} />
+        <input type="password" aria-label="Repite la contraseña nueva" placeholder="Repite la nueva" autoComplete="new-password" value={again} onChange={(event) => setAgain(event.target.value)} />
+        <button type="submit" className="pos-btn pos-btn-primary" disabled={busy || !current || !next || !again}>Cambiar contraseña</button>
+      </form>
+      {error && <p className="pos-error" role="alert">{error}</p>}
+      {done && <p className="pos-hint" role="status">Contraseña cambiada. Los demás dispositivos ya quedaron fuera.</p>}
+    </section>
+  )
+}
+
 function AccountsCard({ token, locationId }: { token: string; locationId: string }) {
   const [accounts, setAccounts] = useState<Array<{ id: string; name: string; discountPct?: number }>>([])
   const [name, setName] = useState('')
@@ -639,7 +686,7 @@ function StationCard({ station, categories, busy, onSave }: {
 
 // La misma pantalla sirve a tres secciones del menú principal: Menú, Clientes y Configuración.
 export function ConfigPage({ section = 'config' }: { section?: 'menu' | 'clientes' | 'config' }) {
-  const { token, memberships } = useAuth()
+  const { token, memberships, setToken } = useAuth()
   const locations = useMemo(
     () =>
       memberships.flatMap((membership) =>
@@ -961,6 +1008,7 @@ export function ConfigPage({ section = 'config' }: { section?: 'menu' | 'cliente
         </section>
       )}
 
+      {tab === 'team' && token && !getPosStaff() && <PasswordCard token={token} onChanged={setToken} />}
       {tab === 'team' && token && location && <AccountsCard token={token} locationId={location.id} />}
       {tab === 'team' && token && location && <TipShareCard token={token} locationId={location.id} />}
       {tab === 'print' && token && location && <TableQrCard token={token} locationId={location.id} place={location.name} />}

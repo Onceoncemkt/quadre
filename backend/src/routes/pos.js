@@ -13,6 +13,7 @@ const { z } = require('zod');
 const { prisma } = require('../lib/prisma');
 const { matchWebProduct } = require('../lib/webMatch');
 const { verifyAuthToken } = require('../lib/auth');
+const { sessionRevoked, REVOKED } = require('../lib/sessions');
 const { kitchenTicket, billTicket, testTicket, webOrderTicket, turnTicket } = require('../lib/escpos');
 
 const posRouter = Router();
@@ -239,8 +240,16 @@ function posAuth(req, res, next) {
   try {
     const payload = verifyAuthToken(token);
     if (payload && payload.userId) {
-      req.userId = payload.userId;
-      next();
+      sessionRevoked(payload)
+        .then((revoked) => {
+          if (revoked) {
+            res.status(401).json(REVOKED);
+            return;
+          }
+          req.userId = payload.userId;
+          next();
+        })
+        .catch(next);
       return;
     }
   } catch (_error) {

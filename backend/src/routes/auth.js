@@ -4,6 +4,8 @@ const { prisma } = require('../lib/prisma');
 const { hashPassword, signAuthToken, verifyPassword } = require('../lib/auth');
 const { generateUniqueBusinessSlug } = require('../lib/slug');
 const { isSuperAdminEmail } = require('../lib/superAdmin');
+const { authMiddleware } = require('../middleware/auth');
+const { rememberPasswordChange } = require('../lib/sessions');
 
 const authRouter = Router();
 
@@ -97,6 +99,35 @@ authRouter.post('/register', async (req, res, next) => {
         },
       },
     });
+  } catch (error) {
+    next(error);
+  }
+});
+
+const changePasswordSchema = z.object({ currentPassword: z.string().min(1), newPassword: z.string().min(8).max(200) });
+
+// Cambiar la contraseña cierra la sesión en todos los demás dispositivos;
+// este recibe un pase nuevo y sigue adentro.
+authRouter.post('/change-password', authMiddleware, async (req, res, next) => {
+  try {
+    const parsed = changePasswordSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ ok: false, error: 'La contraseña nueva debe tener al menos 8 caracteres' });
+      return;
+    }
+    const user = await prisma.user.findUnique({ where: { id: req.userId } });
+    if (!user || !(await verifyPassword(parsed.data.currentPassword, user.passwordHash))) {
+      res.status(403).json({ ok: false, error: 'La contraseña actual no es correcta' });
+      return;
+    }
+    if (parsed.data.newPassword === parsed.data.currentPassword) {
+      res.status(400).json({ ok: false, error: 'La contraseña nueva debe ser distinta de la actual' });
+      return;
+    }
+    const changedAt = new Date(Math.floor(Date.now() / 1000) * 1000);
+    await prisma.user.update({ where: { id: user.id }, data: { passwordHash: await hashPassword(parsed.data.newPassword), passwordChangedAt: changedAt } });
+    rememberPasswordChange(user.id, changedAt);
+    res.json({ ok: true, token: signAuthToken({ userId: user.id }) });
   } catch (error) {
     next(error);
   }

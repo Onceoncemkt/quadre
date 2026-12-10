@@ -11,7 +11,7 @@ const createMemberSchema = z.object({
   name: z.string().trim().min(1),
   email: z.string().trim().email(),
   password: z.string().min(8),
-  role: z.enum(['ADMIN', 'MANAGER', 'STAFF']),
+  role: z.enum(['OWNER', 'ADMIN', 'MANAGER', 'STAFF']),
   locationId: z.string().trim().min(1).nullable().optional(),
 });
 
@@ -29,6 +29,11 @@ businessMembersRouter.post(
       }
 
       const payload = parsed.data;
+      // Otro dueño, con el mismo acceso completo, solo lo puede dar un dueño.
+      if (payload.role === 'OWNER' && req.membership.role !== 'OWNER') {
+        res.status(403).json({ ok: false, error: 'Solo un dueño puede agregar a otro dueño' });
+        return;
+      }
       const email = payload.email.toLowerCase();
       const locationId = payload.locationId ?? null;
 

@@ -1,4 +1,5 @@
 const { verifyAuthToken } = require('../lib/auth');
+const { sessionRevoked, REVOKED } = require('../lib/sessions');
 
 function authMiddleware(req, res, next) {
   const authorization = req.headers.authorization || '';
@@ -9,13 +10,23 @@ function authMiddleware(req, res, next) {
     return;
   }
 
+  let payload;
   try {
-    const payload = verifyAuthToken(token);
-    req.userId = payload.userId;
-    next();
+    payload = verifyAuthToken(token);
   } catch (_error) {
     res.status(401).json({ ok: false, error: 'Token inválido o expirado' });
+    return;
   }
+  sessionRevoked(payload)
+    .then((revoked) => {
+      if (revoked) {
+        res.status(401).json(REVOKED);
+        return;
+      }
+      req.userId = payload.userId;
+      next();
+    })
+    .catch(next);
 }
 
 module.exports = { authMiddleware };

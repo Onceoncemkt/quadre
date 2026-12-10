@@ -74,10 +74,26 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
 
   const json = await response.json()
   if (!response.ok) {
+    sessionClosed(response.status, json?.code)
     const message = json?.error || json?.message || 'Error de red'
     throw new Error(message)
   }
   return json
+}
+
+// La contraseña cambió en otro dispositivo: esta sesión ya no sirve, se regresa a la entrada.
+export function sessionClosed(status: number, code?: string) {
+  if (status !== 401 || code !== 'SESION_CERRADA') return
+  try {
+    localStorage.removeItem('quadre_token')
+  } catch {
+    // Sin almacenamiento no hay nada que limpiar.
+  }
+  window.location.reload()
+}
+
+export async function changePassword(token: string, currentPassword: string, newPassword: string) {
+  return request<{ token: string }>('/auth/change-password', { method: 'POST', token, body: { currentPassword, newPassword } })
 }
 
 export async function register(input: {
@@ -1194,7 +1210,7 @@ export async function createBusinessMember({
     name: string
     email: string
     password: string
-    role: 'ADMIN' | 'MANAGER' | 'STAFF'
+    role: 'OWNER' | 'ADMIN' | 'MANAGER' | 'STAFF'
     locationId?: string | null
   }
 }) {
