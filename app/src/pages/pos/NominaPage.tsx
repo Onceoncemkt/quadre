@@ -29,8 +29,10 @@ type Tab = 'hours' | 'month' | 'file' | 'periods' | 'rates'
 // ---------- Horas del día, a mano ----------
 
 function DayRow({ token, day, bucket, onSaved }: { token: string; day: string; bucket: AttendanceBucket; onSaved: () => void }) {
-  const punch: AttendancePunch | undefined = (bucket.days[day] || [])[0]
-  const extra = (bucket.days[day] || []).length - 1
+  // Si hay varios registros ese día, se trabaja sobre el que tiene entrada y salida.
+  const all = bucket.days[day] || []
+  const punch: AttendancePunch | undefined = all.find((item) => item.clockOut) || all[0]
+  const extra = all.length - 1
   const usual = bucket.employee.payType === 'HOURLY' ? bucket.employee.hourlyRate : null
   // Quien cubre dos puestos tiene dos sueldos por hora: se elige con cuál trabajó ese día.
   const second = bucket.employee.payType === 'HOURLY' && Number(bucket.employee.hourlyRate2) > 0 ? Number(bucket.employee.hourlyRate2) : 0
@@ -80,6 +82,29 @@ function DayRow({ token, day, bucket, onSaved }: { token: string; day: string; b
       <th>
         {bucket.employee.name}
         <small>{bucket.employee.position}{punch && punch.source === 'BIOMETRIC' && !punch.adjusted ? ', del checador' : ''}{extra > 0 ? `, ${extra + 1} registros este día` : ''}</small>
+        {extra > 0 && punch && (
+          <small>
+            <button
+              type="button"
+              className="pos-link"
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true)
+                setError('')
+                try {
+                  for (const other of all) if (other.id !== punch.id) await posApi.removeAttendance(token, other.id)
+                  onSaved()
+                } catch (caught) {
+                  setError(caught instanceof Error ? caught.message : 'No se pudo quitar')
+                } finally {
+                  setBusy(false)
+                }
+              }}
+            >
+              Quitar {extra === 1 ? 'la checada repetida' : `las ${extra} checadas de más`}
+            </button>
+          </small>
+        )}
         {error && <small className="is-short">{error}</small>}
       </th>
       <td><input aria-label={`Entrada de ${bucket.employee.name}`} className="pos-time-input q-mono" type="time" disabled={busy} value={start} onChange={(event) => setStart(event.target.value)} onBlur={() => save(now)} /></td>
@@ -142,7 +167,7 @@ function HoursTab({ token, locationId }: { token: string; locationId: string }) 
   const worked = (items || []).filter((item) => (item.days[day] || []).length > 0)
   const total = worked.reduce((sum, item) => sum + hoursOn(item, day), 0)
   const cell = (bucket: AttendanceBucket, date: string) => {
-    const punch = (bucket.days[date] || [])[0]
+    const punch = (bucket.days[date] || []).find((item) => item.clockOut) || (bucket.days[date] || [])[0]
     if (!punch) return ''
     return `${timeOf(punch.clockIn)} a ${punch.clockOut ? timeOf(punch.clockOut) : 'sin salida'}`
   }
