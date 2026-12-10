@@ -92,7 +92,7 @@ function pactadaToMinutes(hhmm) {
 }
 
 // Desglose POR DÍA (la fila del Excel): horas, retardo y descuento por día.
-function computeEmployeeDays({ records, scheduleByWeekday, payType, hourlyRate, dailyRate, startStr, endStr }) {
+function computeEmployeeDays({ records, scheduleByWeekday, dayPayByWeekday = new Map(), halfDay = null, payType, hourlyRate, dailyRate, startStr, endStr }) {
   const byDay = new Map();
   for (const rec of records) {
     const day = mxDayString(rec.clockIn);
@@ -124,6 +124,8 @@ function computeEmployeeDays({ records, scheduleByWeekday, payType, hourlyRate, 
     let hours = 0;
     // Lo que se paga por hora ese día: horas exactas por la tarifa del día (la del registro, o la de siempre).
     let hourlyPay = 0;
+    // Horas exactas del día, sin redondear, para pagar en proporción.
+    let hourlyHours = 0;
     const rateOf = (rec) => (rec.hourlyRate != null ? Number(rec.hourlyRate) : hourlyRate);
     const exactHours = (rec) => Math.max(0, (new Date(rec.clockOut).getTime() - new Date(rec.clockIn).getTime()) / 3_600_000);
     const manualLate = recs.find((rec) => rec.lateMinutes != null);
@@ -138,6 +140,7 @@ function computeEmployeeDays({ records, scheduleByWeekday, payType, hourlyRate, 
       if (rec.clockOut) {
         // Turno completo: horas reales, sin cap.
         hours += exactHours(rec);
+        hourlyHours += exactHours(rec);
         hourlyPay += exactHours(rec) * rateOf(rec);
         if (index === 0) { effectiveEntryMin = punchMin; displayInLabel = mxTimeLabel(rec.clockIn); }
         displayOutLabel = mxTimeLabel(rec.clockOut);
@@ -176,7 +179,13 @@ function computeEmployeeDays({ records, scheduleByWeekday, payType, hourlyRate, 
       dayDiscount = retardo * TARDINESS_PESOS_POR_MIN;
     }
     // Sueldo fijo: no se paga por día; se suma una sola vez en el periodo.
-    const dayPay = payType === 'HOURLY' ? toMoney(hourlyPay) : payType === 'FIXED' ? 0 : toMoney(dailyRate);
+    // Por día: lo que vale ese día de la semana si tiene su propio monto (medio día), o el sueldo de siempre.
+    const dayAmount = dayPayByWeekday.has(weekdayOfDayStr(day)) ? dayPayByWeekday.get(weekdayOfDayStr(day)) : dailyRate;
+    // Medio día: si ese día trabajó hasta las horas marcadas, cobra el medio día; con más horas,
+    // el día completo, sin tope. Con una checada faltante no se sabe cuánto estuvo: día completo.
+    const isHalfDay = Boolean(halfDay && halfDay.hours > 0 && hours > 0 && !dayMissing && hourlyHours <= halfDay.hours + 1 / 60);
+    const dailyPay = isHalfDay ? halfDay.pay : dayAmount;
+    const dayPay = payType === 'HOURLY' ? toMoney(hourlyPay) : payType === 'FIXED' ? 0 : toMoney(dailyPay);
     totalHours += hours;
     tardinessMinutes += retardo;
     tardinessDiscount += dayDiscount;
@@ -193,6 +202,7 @@ function computeEmployeeDays({ records, scheduleByWeekday, payType, hourlyRate, 
       dayDiscount: toMoney(dayDiscount),
       missingPunch: dayMissing, // null | 'ENTRADA' | 'SALIDA'
       dayFine: toMoney(dayFine),
+      halfDay: payType === 'DAILY' && isHalfDay,
     });
   }
   return {
@@ -205,6 +215,41 @@ function computeEmployeeDays({ records, scheduleByWeekday, payType, hourlyRate, 
     noCheckCount,
     noCheckFine: toMoney(noCheckFine),
   };
+}
+
+// Sueldo fijo con horario: los días que le tocaba y no vino se descuentan por las horas
+// de ese día. La hora vale el sueldo fijo entre las horas de su semana. Solo cuentan
+// los días ya pasados, para no descontar lo que todavía no ocurre.
+function fixedAbsences({ schedules, workedDays, fixedAmount, startStr, endStr }) {
+  const shiftHours = (entry) => {
+    if (!entry.endTime) return 0;
+    const minutes = pactadaToMinutes(entry.endTime) - pactadaToMinutes(entry.startTime);
+    return (minutes <= 0 ? minutes + 24 * 60 : minutes) / 60;
+  };
+  // Lo que cuesta faltar cada día: el monto que se le puso a ese día, o sus horas al valor
+  // de la hora (sueldo entre las horas de su semana) si solo tiene hora de salida.
+  const timed = (schedules || []).filter((entry) => shiftHours(entry) > 0);
+  const weekHours = timed.reduce((sum, entry) => sum + shiftHours(entry), 0);
+  const hourValue = weekHours > 0 && fixedAmount > 0 ? fixedAmount / weekHours : 0;
+  const costOf = (entry) => (entry.dayPay != null ? Number(entry.dayPay) : shiftHours(entry) * hourValue);
+  const byWeekday = new Map((schedules || []).filter((entry) => costOf(entry) > 0).map((entry) => [entry.weekday, entry]));
+  if (!byWeekday.size || !(fixedAmount > 0)) return { absences: [], discount: 0, hourValue: 0 };
+  const todayStr = mxDayString(new Date());
+  const absences = [];
+  for (let date = parseDateOnly(startStr); dateOnlyString(date) <= endStr; date.setUTCDate(date.getUTCDate() + 1)) {
+    const day = dateOnlyString(date);
+    if (day >= todayStr) break;
+    const entry = byWeekday.get(weekdayOfDayStr(day));
+    if (!entry || workedDays.has(day)) continue;
+    absences.push({ date: day, pactada: entry.startTime, salida: entry.endTime || null, hours: Number(shiftHours(entry).toFixed(2)), discount: toMoney(costOf(entry)) });
+  }
+  return { absences, discount: toMoney(absences.reduce((sum, item) => sum + item.discount, 0)), hourValue };
+}
+
+// Las faltas se muestran junto con los días trabajados, en orden.
+function withAbsences(days, absences) {
+  const extra = absences.map((item) => ({ date: item.date, clockInLabel: null, clockOutLabel: null, pactada: item.pactada, tardinessMin: 0, hours: 0, dayPay: -item.discount, dayDiscount: 0, missingPunch: null, dayFine: 0, absent: true, scheduledHours: item.hours, scheduledEnd: item.salida }));
+  return [...days, ...extra].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
 }
 
 async function getMembershipForPeriod({ userId, periodId }) {
@@ -257,7 +302,8 @@ async function computeLiveRows(period) {
     const scheduleByWeekday = new Map((emp.schedules || []).map((s) => [s.weekday, s.startTime]));
     const hourlyRate = emp.hourlyRate != null ? Number(emp.hourlyRate) : 0;
     const dailyRate = emp.dailyRate != null ? Number(emp.dailyRate) : 0;
-    const calc = computeEmployeeDays({ records: recs, scheduleByWeekday, payType: emp.payType, hourlyRate, dailyRate, startStr, endStr });
+    const dayPayByWeekday = new Map((emp.schedules || []).filter((s) => s.dayPay != null).map((s) => [s.weekday, Number(s.dayPay)]));
+    const calc = computeEmployeeDays({ records: recs, scheduleByWeekday, dayPayByWeekday, halfDay: emp.halfDayHours != null && emp.halfDayPay != null ? { hours: Number(emp.halfDayHours), pay: Number(emp.halfDayPay) } : null, payType: emp.payType, hourlyRate, dailyRate, startStr, endStr });
     const saved = savedByEmployee.get(emp.id);
     const overtimePay = saved ? Number(saved.overtimePay) : 0;
     const bonuses = saved ? Number(saved.bonuses) : 0;
@@ -265,8 +311,10 @@ async function computeLiveRows(period) {
     const deductions = saved ? Number(saved.deductions) : 0;
     // Sueldo fijo: se paga completo el periodo, sin horas ni retardos. Guardado en dailyRate.
     const fixed = emp.payType === 'FIXED';
+    let absent = { absences: [], discount: 0 };
     if (fixed) {
-      calc.basePay = toMoney(dailyRate);
+      absent = fixedAbsences({ schedules: emp.schedules, workedDays: new Set(calc.days.map((item) => item.date)), fixedAmount: dailyRate, startStr, endStr });
+      calc.basePay = toMoney(Math.max(0, dailyRate - absent.discount));
       calc.tardinessDiscount = 0;
     }
     // Se paga en pesos cerrados, como en la hoja de nómina.
@@ -287,7 +335,9 @@ async function computeLiveRows(period) {
       noCheckFine: calc.noCheckFine,
       total,
       notes: saved ? saved.notes : null,
-      days: calc.days,
+      absences: absent.absences.length,
+      absenceDiscount: absent.discount,
+      days: withAbsences(calc.days, absent.absences),
     };
   });
 
@@ -328,6 +378,8 @@ async function frozenRows(period) {
     const calc = computeEmployeeDays({
       records: attByEmployee.get(e.employeeId) || [],
       scheduleByWeekday,
+      dayPayByWeekday: new Map((emp.schedules || []).filter((s) => s.dayPay != null).map((s) => [s.weekday, Number(s.dayPay)])),
+      halfDay: emp.halfDayHours != null && emp.halfDayPay != null ? { hours: Number(emp.halfDayHours), pay: Number(emp.halfDayPay) } : null,
       payType: emp.payType,
       hourlyRate: emp.hourlyRate != null ? Number(emp.hourlyRate) : 0,
       dailyRate: emp.dailyRate != null ? Number(emp.dailyRate) : 0,
@@ -353,7 +405,12 @@ async function frozenRows(period) {
       paidAt: e.paidAt,
       paidFrom: e.paidFrom,
       paidBy: e.paidByName,
-      days: calc.days,
+      ...(() => {
+        // Solo para mostrar: el descuento ya quedó dentro del sueldo guardado al cerrar.
+        if (emp.payType !== 'FIXED') return { absences: 0, absenceDiscount: 0, days: calc.days };
+        const absent = fixedAbsences({ schedules: emp.schedules, workedDays: new Set(calc.days.map((item) => item.date)), fixedAmount: emp.dailyRate != null ? Number(emp.dailyRate) : 0, startStr, endStr });
+        return { absences: absent.absences.length, absenceDiscount: absent.discount, days: withAbsences(calc.days, absent.absences) };
+      })(),
     };
   });
   const periodTotal = toMoney(rows.reduce((s, r) => s + r.total, 0));

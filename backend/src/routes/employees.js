@@ -38,6 +38,8 @@ const updateEmployeeSchema = z
     dailyRate: z.union([z.coerce.number().nonnegative(), z.null()]).optional(),
     hourlyRate: z.union([z.coerce.number().nonnegative(), z.null()]).optional(),
     hourlyRate2: z.union([z.coerce.number().nonnegative().max(100000), z.null()]).optional(),
+    halfDayHours: z.union([z.coerce.number().nonnegative().max(24), z.null()]).optional(),
+    halfDayPay: z.union([z.coerce.number().nonnegative().max(1000000), z.null()]).optional(),
     rateLabel: z.union([z.string().trim().max(30), z.null()]).optional(),
     rateLabel2: z.union([z.string().trim().max(30), z.null()]).optional(),
     biometricId: z.union([z.string().trim().min(1), z.null()]).optional(),
@@ -559,6 +561,8 @@ function serializeEmployee(employee) {
     dailyRate: employee.dailyRate != null ? toMoney(employee.dailyRate) : null,
     hourlyRate: employee.hourlyRate != null ? toRate(employee.hourlyRate) : null,
     hourlyRate2: employee.hourlyRate2 != null ? toRate(employee.hourlyRate2) : null,
+    halfDayHours: employee.halfDayHours != null ? Number(employee.halfDayHours) : null,
+    halfDayPay: employee.halfDayPay != null ? toMoney(employee.halfDayPay) : null,
     rateLabel: employee.rateLabel || null,
     rateLabel2: employee.rateLabel2 || null,
     needsReview: Boolean(employee.needsReview),
@@ -566,7 +570,7 @@ function serializeEmployee(employee) {
     active: status === 'ACTIVO',
     hiredAt: employee.hiredAt ? new Date(employee.hiredAt).toISOString().slice(0, 10) : null,
     schedule: (employee.schedules || [])
-      .map((entry) => ({ weekday: entry.weekday, startTime: entry.startTime }))
+      .map((entry) => ({ weekday: entry.weekday, startTime: entry.startTime, endTime: entry.endTime || null, dayPay: entry.dayPay != null ? toMoney(entry.dayPay) : null }))
       .sort((a, b) => a.weekday - b.weekday),
   };
 }
@@ -685,6 +689,8 @@ employeesRouter.patch(
       if (parsed.data.dailyRate !== undefined) data.dailyRate = parsed.data.dailyRate === null ? null : toMoney(parsed.data.dailyRate);
       if (parsed.data.hourlyRate !== undefined) data.hourlyRate = parsed.data.hourlyRate === null ? null : toRate(parsed.data.hourlyRate);
       if (parsed.data.hourlyRate2 !== undefined) data.hourlyRate2 = parsed.data.hourlyRate2 === null || Number(parsed.data.hourlyRate2) === 0 ? null : toRate(parsed.data.hourlyRate2);
+      if (parsed.data.halfDayHours !== undefined) data.halfDayHours = parsed.data.halfDayHours === null || Number(parsed.data.halfDayHours) === 0 ? null : Number(Number(parsed.data.halfDayHours).toFixed(2));
+      if (parsed.data.halfDayPay !== undefined) data.halfDayPay = parsed.data.halfDayPay === null ? null : toMoney(parsed.data.halfDayPay);
       if (parsed.data.rateLabel !== undefined) data.rateLabel = parsed.data.rateLabel || null;
       if (parsed.data.rateLabel2 !== undefined) data.rateLabel2 = parsed.data.rateLabel2 || null;
       if (parsed.data.biometricId !== undefined) data.biometricId = parsed.data.biometricId;
@@ -1121,6 +1127,8 @@ const scheduleSchema = z.object({
       z.object({
         weekday: z.coerce.number().int().min(0).max(6),
         startTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+        endTime: z.union([z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/), z.null()]).optional(),
+        dayPay: z.union([z.coerce.number().nonnegative().max(1000000), z.null()]).optional(),
       }),
     )
     .max(7),
@@ -1145,18 +1153,18 @@ employeesRouter.put('/employees/:employeeId/schedule', authMiddleware, async (re
     }
     // Upsert completo: un weekday sin entrada = sin horario.
     const deduped = new Map();
-    for (const entry of parsed.data.schedule) deduped.set(entry.weekday, entry.startTime);
+    for (const entry of parsed.data.schedule) deduped.set(entry.weekday, { startTime: entry.startTime, endTime: entry.endTime || null, dayPay: entry.dayPay != null && Number(entry.dayPay) > 0 ? toMoney(entry.dayPay) : null });
 
     await prisma.$transaction(async (tx) => {
       await tx.employeeSchedule.deleteMany({ where: { employeeId } });
       if (deduped.size) {
         await tx.employeeSchedule.createMany({
-          data: [...deduped.entries()].map(([weekday, startTime]) => ({ employeeId, weekday, startTime })),
+          data: [...deduped.entries()].map(([weekday, times]) => ({ employeeId, weekday, startTime: times.startTime, endTime: times.endTime, dayPay: times.dayPay })),
         });
       }
     });
 
-    const schedule = [...deduped.entries()].map(([weekday, startTime]) => ({ weekday, startTime })).sort((a, b) => a.weekday - b.weekday);
+    const schedule = [...deduped.entries()].map(([weekday, times]) => ({ weekday, startTime: times.startTime, endTime: times.endTime, dayPay: times.dayPay })).sort((a, b) => a.weekday - b.weekday);
     res.status(200).json({ ok: true, schedule });
   } catch (error) {
     next(error);

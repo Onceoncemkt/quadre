@@ -512,7 +512,7 @@ function PeriodDetail({ token, locationId, periodId, role, onChanged }: { token:
   if (!data) return error ? <p className="pos-alert pos-alert-error" role="alert">{error}</p> : <p className="pos-hint">Calculando…</p>
   const { period, rows } = data
   const closed = period.status === 'CLOSED'
-  const shown = rows.filter((row) => row.daysWorked > 0 || row.total !== 0 || row.bonuses > 0 || row.deductions > 0)
+  const shown = rows.filter((row) => row.daysWorked > 0 || row.total !== 0 || row.bonuses > 0 || row.deductions > 0 || (row.absences || 0) > 0)
   const twoDecimals = (value: number) => Math.round(value * 100) / 100
   const total = shown.reduce((sum, row) => sum + row.total, 0)
   const paid = shown.filter((row) => row.paidAt).reduce((sum, row) => sum + row.total, 0)
@@ -545,24 +545,25 @@ function PeriodDetail({ token, locationId, periodId, role, onChanged }: { token:
         <div className="pos-report-scroll">
           <table className={`pos-report-table pos-payroll-table${closed ? ' is-closed' : ''}`}>
             <thead>
-              <tr><th>Persona</th><th>Días</th><th>Horas</th><th>Sueldo</th><th>Retardos</th><th>Bonos</th><th>Descuentos</th><th>A pagar</th><th>{closed ? 'Pago' : ''}</th></tr>
+              <tr><th>Persona</th><th>Días</th><th>Horas</th><th>Sueldo</th><th>Retardos y faltas</th><th>Bonos</th><th>Descuentos</th><th>A pagar</th><th>{closed ? 'Pago' : ''}</th></tr>
             </thead>
             <tbody>
               {shown.map((row) => {
                 const open = openId === row.employeeId
-                const penalty = row.tardinessDiscount + row.noCheckFine
+                const missed = row.absenceDiscount || 0
+                const penalty = row.tardinessDiscount + row.noCheckFine + missed
                 return [
                   <tr key={row.employeeId}>
                     <th>
                       {row.employee.name}
                       <small>
-                        {row.employee.payType === 'HOURLY' ? `${fmt(row.employee.hourlyRate)} por hora` : row.employee.payType === 'FIXED' ? `${fmt(row.employee.dailyRate)} fijo` : `${fmt(row.employee.dailyRate)} por día`}{' '}
+                        {row.employee.payType === 'HOURLY' ? `${fmt(row.employee.hourlyRate)} por hora` : row.employee.payType === 'FIXED' ? `${fmt(row.employee.dailyRate)} fijo` : `${fmt(row.employee.dailyRate)} por día${Number(row.employee.halfDayPay) > 0 ? `, medio día ${fmt(row.employee.halfDayPay)}` : ''}`}{' '}
                         <button type="button" className="pos-link" aria-expanded={open} onClick={() => setOpenId(open ? '' : row.employeeId)}>{open ? 'Ocultar días' : 'Ver días'}</button>
                       </small>
                     </th>
                     <td className="q-mono">{row.daysWorked}</td>
                     <td className="q-mono">{twoDecimals(row.regularHours)}</td>
-                    <td className="q-mono">{fmt(row.basePay)}</td>
+                    <td className="q-mono">{fmt(row.basePay + missed)}</td>
                     <td className={`q-mono${penalty > 0 ? ' is-short' : ''}`}>{penalty > 0 ? `-${fmt(penalty)}` : ''}</td>
                     <td>{closed ? <span className="q-mono">{row.bonuses > 0 ? fmt(row.bonuses) : ''}</span> : <ExtraInput label={`Bonos de ${row.employee.name}`} value={row.bonuses} disabled={busy} onSave={(next) => run(() => posApi.setPayrollExtras(token, period.id, row.employeeId, { bonuses: next }))} />}</td>
                     <td>{closed ? <span className="q-mono">{row.deductions > 0 ? `-${fmt(row.deductions)}` : ''}</span> : <ExtraInput label={`Descuentos de ${row.employee.name}`} value={row.deductions} disabled={busy} onSave={(next) => run(() => posApi.setPayrollExtras(token, period.id, row.employeeId, { deductions: next }))} />}</td>
@@ -584,11 +585,11 @@ function PeriodDetail({ token, locationId, periodId, role, onChanged }: { token:
                           {row.days.map((item) => (
                             <li key={item.date}>
                               <span>{shortDay.format(atNoon(item.date))}</span>
-                              <span>
+                              {item.absent ? <span className="is-short">No vino. Le tocaba entrar a las {item.pactada}{item.scheduledEnd ? ` y salir a las ${item.scheduledEnd}` : ''}</span> : <span>
                                 {item.clockInLabel || 'sin entrada'} a {item.clockOutLabel || 'sin salida'}, {twoDecimals(item.hours)} h
-                                {item.dayDiscount > 0 ? `, ${item.tardinessMin} min de retardo, -${fmt(item.dayDiscount)}` : item.tardinessMin > 0 ? `, llegó ${item.tardinessMin} min tarde, dentro de la tolerancia` : ''}
+                                {item.halfDay ? ', medio día' : ''}{item.dayDiscount > 0 ? `, ${item.tardinessMin} min de retardo, -${fmt(item.dayDiscount)}` : item.tardinessMin > 0 ? `, llegó ${item.tardinessMin} min tarde, dentro de la tolerancia` : ''}
                                 {item.missingPunch === 'SALIDA' ? ', faltó checar la salida: se le cuentan 8 horas' : item.missingPunch === 'ENTRADA' ? ', faltó checar la entrada: se cuenta desde su hora pactada' : ''}
-                              </span>
+                              </span>}
                               <strong className="q-mono">{fmt(item.dayPay - item.dayDiscount - item.dayFine)}</strong>
                             </li>
                           ))}
@@ -742,18 +743,59 @@ function SecondRate({ token, businessId, employee, onSaved }: { token: string; b
   )
 }
 
+// Medio día para quien cobra por día: hasta cuántas horas cuenta como medio día y cuánto se paga.
+function HalfDay({ token, businessId, employee, onSaved }: { token: string; businessId: string; employee: PayrollEmployee; onSaved: (next: PayrollEmployee) => void }) {
+  const [hours, setHours] = useState(employee.halfDayHours ? String(employee.halfDayHours) : '5')
+  const [pay, setPay] = useState(employee.halfDayPay ? String(employee.halfDayPay) : '')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [saved, setSaved] = useState(false)
+  const send = (payload: { halfDayHours: number | null; halfDayPay: number | null }) => {
+    setBusy(true)
+    setError('')
+    posApi
+      .setPayRate(token, businessId, employee.id, payload)
+      .then((data) => { onSaved({ ...data.employee, schedule: data.employee.schedule || employee.schedule }); setSaved(true) })
+      .catch((caught) => setError(caught instanceof Error ? caught.message : 'No se pudo guardar'))
+      .finally(() => setBusy(false))
+  }
+  return (
+    <form className="pos-loan-pay pos-schedule" onSubmit={(event) => { event.preventDefault(); if (Number(hours) > 0 && Number(pay) > 0) send({ halfDayHours: Number(hours), halfDayPay: Number(pay) }) }}>
+      <p className="pos-hint">Si ese día trabaja hasta estas horas, cobra el medio día. Con más horas cobra el día completo ({fmt(employee.dailyRate)}), sin importar cuántas sean.</p>
+      <label><span>Medio día es hasta, horas</span><input className="q-mono" type="number" min={0} max={24} step="0.5" inputMode="decimal" value={hours} onChange={(event) => { setSaved(false); setHours(event.target.value) }} /></label>
+      <label><span>El medio día paga $</span><input className="q-mono" type="number" min={0} step="0.5" inputMode="decimal" placeholder="225" value={pay} onChange={(event) => { setSaved(false); setPay(event.target.value) }} /></label>
+      <button type="submit" className="pos-btn pos-btn-primary" disabled={busy || !(Number(hours) > 0) || !(Number(pay) > 0)}>Guardar medio día</button>
+      {Number(employee.halfDayPay) > 0 && <button type="button" className="pos-link" disabled={busy} onClick={() => { setPay(''); send({ halfDayHours: null, halfDayPay: null }) }}>Quitar medio día</button>}
+      {saved && <span className="pos-hint" role="status">Guardado</span>}
+      {error && <p className="pos-alert pos-alert-error" role="alert">{error}</p>}
+    </form>
+  )
+}
+
 // Hora de entrada pactada de una persona, por día. Con ella se calculan los retardos.
-function ScheduleEditor({ token, employee, onSaved }: { token: string; employee: PayrollEmployee; onSaved: (schedule: Array<{ weekday: number; startTime: string }>) => void }) {
+function ScheduleEditor({ token, employee, onSaved }: { token: string; employee: PayrollEmployee; onSaved: (schedule: Array<{ weekday: number; startTime: string; endTime?: string | null; dayPay?: number | null }>) => void }) {
   const [times, setTimes] = useState<Record<number, string>>(() => Object.fromEntries((employee.schedule || []).map((entry) => [entry.weekday, entry.startTime])))
+  const [ends, setEnds] = useState<Record<number, string>>(() => Object.fromEntries((employee.schedule || []).filter((entry) => entry.endTime).map((entry) => [entry.weekday, entry.endTime as string])))
+  const [pays, setPays] = useState<Record<number, string>>(() => Object.fromEntries((employee.schedule || []).filter((entry) => entry.dayPay != null).map((entry) => [entry.weekday, String(entry.dayPay)])))
   const [all, setAll] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [saved, setSaved] = useState(false)
+  const fixed = employee.payType === 'FIXED'
+  const daily = employee.payType === 'DAILY'
+  const hoursOf = (weekday: number) => {
+    if (!times[weekday] || !ends[weekday]) return 0
+    const [h1, m1] = times[weekday].split(':').map(Number)
+    const [h2, m2] = ends[weekday].split(':').map(Number)
+    const minutes = h2 * 60 + m2 - (h1 * 60 + m1)
+    return (minutes <= 0 ? minutes + 1440 : minutes) / 60
+  }
+  const weekHours = weekDays.reduce((sum, day) => sum + hoursOf(day.weekday), 0)
 
   function save() {
     setBusy(true)
     setError('')
-    const schedule = weekDays.filter((day) => times[day.weekday]).map((day) => ({ weekday: day.weekday, startTime: times[day.weekday] }))
+    const schedule = weekDays.filter((day) => times[day.weekday]).map((day) => ({ weekday: day.weekday, startTime: times[day.weekday], endTime: ends[day.weekday] || null, dayPay: (daily || fixed) && Number(pays[day.weekday]) > 0 ? Number(pays[day.weekday]) : null }))
     posApi
       .setSchedule(token, employee.id, schedule)
       .then((data) => { onSaved(data.schedule); setSaved(true) })
@@ -763,18 +805,36 @@ function ScheduleEditor({ token, employee, onSaved }: { token: string; employee:
 
   return (
     <div className="pos-schedule">
-      <p className="pos-hint">A qué hora le toca entrar cada día. Deja en blanco los días que descansa o que no tiene hora fija: esos días no cuentan retardo.</p>
+      <p className="pos-hint">
+        A qué hora le toca entrar cada día. Deja en blanco los días que descansa o que no tiene hora fija: esos días no cuentan retardo.
+        {fixed ? ' Como tiene sueldo fijo, pon en "Si falta" cuánto se le descuenta el día que le toca y no viene. Los días en blanco no le tocan.' : daily ? ' Si algún día de la semana gana distinto, pon cuánto en "Paga"; en blanco gana su sueldo de siempre.' : ' La salida es opcional.'}
+      </p>
       <div className="pos-schedule-days">
         {weekDays.map((day) => (
-          <label key={day.weekday}>
-            <span>{day.label}</span>
-            <input className="pos-time-input q-mono" type="time" value={times[day.weekday] || ''} onChange={(event) => { setSaved(false); setTimes({ ...times, [day.weekday]: event.target.value }) }} />
-          </label>
+          <div key={day.weekday} className="pos-schedule-day">
+            <strong>{day.label}</strong>
+            <label><span>Entra</span><input className="pos-time-input q-mono" type="time" value={times[day.weekday] || ''} onChange={(event) => { setSaved(false); setTimes({ ...times, [day.weekday]: event.target.value }) }} /></label>
+            <label><span>Sale</span><input className="pos-time-input q-mono" type="time" disabled={!times[day.weekday]} value={ends[day.weekday] || ''} onChange={(event) => { setSaved(false); setEnds({ ...ends, [day.weekday]: event.target.value }) }} /></label>
+            {(daily || fixed) && <label><span>{fixed ? 'Si falta $' : 'Paga $'}</span><input className="pos-time-input q-mono" type="number" min={0} step="0.5" inputMode="decimal" disabled={!times[day.weekday]} placeholder={fixed ? '0' : employee.dailyRate ? String(employee.dailyRate) : '0'} value={pays[day.weekday] || ''} onChange={(event) => { setSaved(false); setPays({ ...pays, [day.weekday]: event.target.value }) }} /></label>}
+          </div>
         ))}
       </div>
+      {daily && weekDays.some((day) => times[day.weekday]) && (
+        <p className="pos-hint">Si trabaja todos sus días gana {fmt(weekDays.filter((day) => times[day.weekday]).reduce((sum, day) => sum + (Number(pays[day.weekday]) > 0 ? Number(pays[day.weekday]) : Number(employee.dailyRate) || 0), 0))} a la semana. El día que no viene, no se le paga.</p>
+      )}
+      {fixed && Number(employee.dailyRate) > 0 && weekDays.some((day) => times[day.weekday]) && (
+        <p className="pos-hint">
+          Cumpliendo sus {weekDays.filter((day) => times[day.weekday]).length} días cobra {fmt(employee.dailyRate)} completos.{' '}
+          {weekDays.some((day) => Number(pays[day.weekday]) > 0)
+            ? `Si falta: ${weekDays.filter((day) => Number(pays[day.weekday]) > 0).map((day) => `${day.label} -${fmt(pays[day.weekday])}`).join(', ')}.`
+            : weekHours > 0
+              ? `Sin monto por falta, se descuentan las horas del día a ${fmt(Number(employee.dailyRate) / weekHours)} la hora.`
+              : 'Sin monto por falta ni hora de salida, no se le descuenta nada.'}
+        </p>
+      )}
       <div className="pos-inline-form">
         <label className="pos-field">
-          <span>Misma hora para todos los días</span>
+          <span>Misma entrada para todos los días</span>
           <input className="pos-time-input q-mono" type="time" value={all} onChange={(event) => setAll(event.target.value)} />
         </label>
         <button type="button" className="pos-btn" disabled={!all} onClick={() => { setSaved(false); setTimes(Object.fromEntries(weekDays.map((day) => [day.weekday, all]))) }}>Poner en los 7 días</button>
@@ -830,9 +890,15 @@ function RateRow({ token, businessId, employee, onSaved }: { token: string; busi
             <button type="button" className="pos-link" aria-expanded={secondOpen} onClick={() => setSecondOpen(!secondOpen)}>{secondOpen ? 'Cerrar' : Number(employee.hourlyRate2) > 0 ? 'Cambiar segundo sueldo' : 'Agregar segundo sueldo'}</button>{' '}
           </>
         )}
-        {Number(rate) > 0 ? (type === 'FIXED' ? 'Se paga completo cada periodo, sin contar horas' : '') : <span className="is-short">Sin sueldo: no se le calcula nada</span>}</td>
+        {type === 'DAILY' && Number(rate) > 0 && (
+          <>
+            {Number(employee.halfDayPay) > 0 ? `Medio día (hasta ${employee.halfDayHours} h): ${fmt(employee.halfDayPay)}` : ''}{' '}
+            <button type="button" className="pos-link" aria-expanded={secondOpen} onClick={() => setSecondOpen(!secondOpen)}>{secondOpen ? 'Cerrar' : Number(employee.halfDayPay) > 0 ? 'Cambiar medio día' : 'Agregar medio día'}</button>{' '}
+          </>
+        )}
+        {Number(rate) > 0 ? (type === 'FIXED' ? 'Se paga completo cada semana; con su horario puesto, el día que falta se le descuenta' : '') : <span className="is-short">Sin sueldo: no se le calcula nada</span>}</td>
       <td style={{ textAlign: 'left', whiteSpace: 'normal' }}>
-        {set.length ? (sameTime ? `Entra a las ${set[0].startTime}, ${set.length === 7 ? 'todos los días' : `${set.length} días`}` : `Hora de entrada en ${set.length} días`) : 'Sin hora de entrada: no se le cuentan retardos'}{' '}
+        {set.length ? (sameTime ? `Entra a las ${set[0].startTime}, ${set.length === 7 ? 'todos los días' : `${set.length} días`}` : `Hora de entrada en ${set.length} días`) : 'Sin hora de entrada: no se le cuentan retardos'}{type === 'FIXED' && !set.some((entry) => entry.endTime || entry.dayPay != null) ? '. Sin monto por falta no se le descuenta nada' : ''}{' '}
         <button type="button" className="pos-link" aria-expanded={scheduleOpen} onClick={() => setScheduleOpen(!scheduleOpen)}>{scheduleOpen ? 'Cerrar' : 'Cambiar horario'}</button>
       </td>
     </tr>,
@@ -840,6 +906,13 @@ function RateRow({ token, businessId, employee, onSaved }: { token: string; busi
       <tr key={`${employee.id}-second`}>
         <td colSpan={5} style={{ textAlign: 'left', whiteSpace: 'normal' }}>
           <SecondRate token={token} businessId={businessId} employee={employee} onSaved={onSaved} />
+        </td>
+      </tr>
+    ),
+    secondOpen && type === 'DAILY' && (
+      <tr key={`${employee.id}-half`}>
+        <td colSpan={5} style={{ textAlign: 'left', whiteSpace: 'normal' }}>
+          <HalfDay token={token} businessId={businessId} employee={employee} onSaved={onSaved} />
         </td>
       </tr>
     ),
