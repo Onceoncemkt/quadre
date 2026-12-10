@@ -108,7 +108,16 @@ function computeEmployeeDays({ records, scheduleByWeekday, payType, hourlyRate, 
   let noCheckCount = 0;
   let noCheckFine = 0;
   for (const day of [...byDay.keys()].sort()) {
-    const recs = byDay.get(day).sort((a, b) => new Date(a.clockIn) - new Date(b.clockIn));
+    const sorted = byDay.get(day).sort((a, b) => new Date(a.clockIn) - new Date(b.clockIn));
+    // Una checada suelta pegada a un turno que ya tiene entrada y salida es una checada
+    // repetida (pasó el dedo dos veces): no cuenta como otro turno ni como salida faltante.
+    const whole = sorted.filter((rec) => rec.clockOut);
+    const near = 30 * 60 * 1000;
+    const recs = sorted.filter(
+      (rec) =>
+        rec.clockOut ||
+        !whole.some((full) => new Date(rec.clockIn).getTime() >= new Date(full.clockIn).getTime() - near && new Date(rec.clockIn).getTime() <= new Date(full.clockOut).getTime() + near),
+    );
     const pactadaMin = scheduleByWeekday.has(weekdayOfDayStr(day)) ? pactadaToMinutes(scheduleByWeekday.get(weekdayOfDayStr(day))) : null;
     const pactada = scheduleByWeekday.get(weekdayOfDayStr(day)) || null;
 
