@@ -572,6 +572,8 @@ model EmployeeSchedule {
   startTime  String // "HH:MM"
   // Hora de salida de ese día. Sirve para quien tiene sueldo fijo: si falta, se le descuentan las horas que le tocaban.
   endTime    String?
+  // Cuánto se paga ese día a quien cobra por día, si es distinto a su sueldo de siempre (medio día, por ejemplo).
+  dayPay     Decimal? @db.Decimal(12, 2)
 
   employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
 

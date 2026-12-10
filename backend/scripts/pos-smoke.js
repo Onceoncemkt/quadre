@@ -1616,6 +1616,24 @@ async function main() {
       JSON.stringify({ a: hrPunchA.status, b: hrPunchB.status, why: why(hrPunchB), period: hrPeriod.status, whyPeriod: why(hrPeriod), row: hrRow && { d: hrRow.daysWorked, pay: hrRow.days?.map((item) => item.dayPay), late: hrRow.tardinessDiscount, total: hrRow.total }, fixed: hrFixedRow && { t: hrFixedRow.total, d: hrFixedRow.daysWorked, a: hrFixedRow.absences, disc: hrFixedRow.absenceDiscount }, sched: hrSchedule.status }),
     );
 
+    // Por día con montos distintos según el día de la semana: día completo y medio día.
+    staffToken = '';
+    const dpWho = hrWho;
+    const dpDayA = new Date(new Date(`${payDay}T12:00:00-06:00`).getTime() - 6 * 86400000).toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' });
+    const dpDayB = new Date(new Date(`${payDay}T12:00:00-06:00`).getTime() - 5 * 86400000).toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' });
+    await call('PATCH', `/businesses/${business.id}/employees/${dpWho}`, { payType: 'DAILY', dailyRate: 450 });
+    const dpSchedule = await call('PUT', `/employees/${dpWho}/schedule`, { schedule: [{ weekday: new Date(`${dpDayB}T12:00:00.000Z`).getUTCDay(), startTime: '13:00', endTime: '18:00', dayPay: 225 }] });
+    await call('POST', `/employees/${dpWho}/attendance`, { clockIn: `${dpDayA}T13:00:00-06:00`, clockOut: `${dpDayA}T22:00:00-06:00` });
+    await call('POST', `/employees/${dpWho}/attendance`, { clockIn: `${dpDayB}T13:00:00-06:00`, clockOut: `${dpDayB}T18:00:00-06:00` });
+    const dpPeriod = await call('POST', `/businesses/${business.id}/payroll-periods`, { startDate: dpDayA, endDate: dpDayB });
+    const dpRow = ((await call('GET', `/payroll-periods/${dpPeriod.json.period?.id}`)).json.rows || []).find((row) => row.employeeId === dpWho);
+    staffToken = tokenForPayroll;
+    check(
+      'nómina por día: el día completo paga el sueldo de siempre y el día con su propio monto (medio día) paga ese monto; el día que no viene no cobra',
+      dpSchedule.status === 200 && dpSchedule.json.schedule?.[0]?.dayPay === 225 && dpPeriod.status === 201 && dpRow?.daysWorked === 2 && dpRow?.days?.[0]?.dayPay === 450 && dpRow?.days?.[1]?.dayPay === 225 && dpRow?.total === 675,
+      JSON.stringify({ sched: dpSchedule.status, why: why(dpSchedule), period: dpPeriod.status, whyPeriod: why(dpPeriod), row: dpRow && { d: dpRow.daysWorked, pay: dpRow.days?.map((item) => item.dayPay), total: dpRow.total } }),
+    );
+
     console.log('\nÁreas');
     const areaId = area.json.area?.id;
     const renamed = await call('PATCH', `/pos/areas/${areaId}`, { name: 'Salón principal' });

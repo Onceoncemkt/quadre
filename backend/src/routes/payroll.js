@@ -92,7 +92,7 @@ function pactadaToMinutes(hhmm) {
 }
 
 // Desglose POR DÍA (la fila del Excel): horas, retardo y descuento por día.
-function computeEmployeeDays({ records, scheduleByWeekday, payType, hourlyRate, dailyRate, startStr, endStr }) {
+function computeEmployeeDays({ records, scheduleByWeekday, dayPayByWeekday = new Map(), payType, hourlyRate, dailyRate, startStr, endStr }) {
   const byDay = new Map();
   for (const rec of records) {
     const day = mxDayString(rec.clockIn);
@@ -176,7 +176,8 @@ function computeEmployeeDays({ records, scheduleByWeekday, payType, hourlyRate, 
       dayDiscount = retardo * TARDINESS_PESOS_POR_MIN;
     }
     // Sueldo fijo: no se paga por día; se suma una sola vez en el periodo.
-    const dayPay = payType === 'HOURLY' ? toMoney(hourlyPay) : payType === 'FIXED' ? 0 : toMoney(dailyRate);
+    // Por día: lo que vale ese día de la semana si tiene su propio monto (medio día), o el sueldo de siempre.
+    const dayPay = payType === 'HOURLY' ? toMoney(hourlyPay) : payType === 'FIXED' ? 0 : toMoney(dayPayByWeekday.has(weekdayOfDayStr(day)) ? dayPayByWeekday.get(weekdayOfDayStr(day)) : dailyRate);
     totalHours += hours;
     tardinessMinutes += retardo;
     tardinessDiscount += dayDiscount;
@@ -288,7 +289,8 @@ async function computeLiveRows(period) {
     const scheduleByWeekday = new Map((emp.schedules || []).map((s) => [s.weekday, s.startTime]));
     const hourlyRate = emp.hourlyRate != null ? Number(emp.hourlyRate) : 0;
     const dailyRate = emp.dailyRate != null ? Number(emp.dailyRate) : 0;
-    const calc = computeEmployeeDays({ records: recs, scheduleByWeekday, payType: emp.payType, hourlyRate, dailyRate, startStr, endStr });
+    const dayPayByWeekday = new Map((emp.schedules || []).filter((s) => s.dayPay != null).map((s) => [s.weekday, Number(s.dayPay)]));
+    const calc = computeEmployeeDays({ records: recs, scheduleByWeekday, dayPayByWeekday, payType: emp.payType, hourlyRate, dailyRate, startStr, endStr });
     const saved = savedByEmployee.get(emp.id);
     const overtimePay = saved ? Number(saved.overtimePay) : 0;
     const bonuses = saved ? Number(saved.bonuses) : 0;
@@ -363,6 +365,7 @@ async function frozenRows(period) {
     const calc = computeEmployeeDays({
       records: attByEmployee.get(e.employeeId) || [],
       scheduleByWeekday,
+      dayPayByWeekday: new Map((emp.schedules || []).filter((s) => s.dayPay != null).map((s) => [s.weekday, Number(s.dayPay)])),
       payType: emp.payType,
       hourlyRate: emp.hourlyRate != null ? Number(emp.hourlyRate) : 0,
       dailyRate: emp.dailyRate != null ? Number(emp.dailyRate) : 0,

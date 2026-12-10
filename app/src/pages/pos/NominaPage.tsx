@@ -557,7 +557,7 @@ function PeriodDetail({ token, locationId, periodId, role, onChanged }: { token:
                     <th>
                       {row.employee.name}
                       <small>
-                        {row.employee.payType === 'HOURLY' ? `${fmt(row.employee.hourlyRate)} por hora` : row.employee.payType === 'FIXED' ? `${fmt(row.employee.dailyRate)} fijo` : `${fmt(row.employee.dailyRate)} por día`}{' '}
+                        {row.employee.payType === 'HOURLY' ? `${fmt(row.employee.hourlyRate)} por hora` : row.employee.payType === 'FIXED' ? `${fmt(row.employee.dailyRate)} fijo` : `${fmt(row.employee.dailyRate)} por día${(row.employee.schedule || []).some((entry) => entry.dayPay != null) ? ', con días a otro monto' : ''}`}{' '}
                         <button type="button" className="pos-link" aria-expanded={open} onClick={() => setOpenId(open ? '' : row.employeeId)}>{open ? 'Ocultar días' : 'Ver días'}</button>
                       </small>
                     </th>
@@ -744,14 +744,16 @@ function SecondRate({ token, businessId, employee, onSaved }: { token: string; b
 }
 
 // Hora de entrada pactada de una persona, por día. Con ella se calculan los retardos.
-function ScheduleEditor({ token, employee, onSaved }: { token: string; employee: PayrollEmployee; onSaved: (schedule: Array<{ weekday: number; startTime: string; endTime?: string | null }>) => void }) {
+function ScheduleEditor({ token, employee, onSaved }: { token: string; employee: PayrollEmployee; onSaved: (schedule: Array<{ weekday: number; startTime: string; endTime?: string | null; dayPay?: number | null }>) => void }) {
   const [times, setTimes] = useState<Record<number, string>>(() => Object.fromEntries((employee.schedule || []).map((entry) => [entry.weekday, entry.startTime])))
   const [ends, setEnds] = useState<Record<number, string>>(() => Object.fromEntries((employee.schedule || []).filter((entry) => entry.endTime).map((entry) => [entry.weekday, entry.endTime as string])))
+  const [pays, setPays] = useState<Record<number, string>>(() => Object.fromEntries((employee.schedule || []).filter((entry) => entry.dayPay != null).map((entry) => [entry.weekday, String(entry.dayPay)])))
   const [all, setAll] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [saved, setSaved] = useState(false)
   const fixed = employee.payType === 'FIXED'
+  const daily = employee.payType === 'DAILY'
   const hoursOf = (weekday: number) => {
     if (!times[weekday] || !ends[weekday]) return 0
     const [h1, m1] = times[weekday].split(':').map(Number)
@@ -764,7 +766,7 @@ function ScheduleEditor({ token, employee, onSaved }: { token: string; employee:
   function save() {
     setBusy(true)
     setError('')
-    const schedule = weekDays.filter((day) => times[day.weekday]).map((day) => ({ weekday: day.weekday, startTime: times[day.weekday], endTime: ends[day.weekday] || null }))
+    const schedule = weekDays.filter((day) => times[day.weekday]).map((day) => ({ weekday: day.weekday, startTime: times[day.weekday], endTime: ends[day.weekday] || null, dayPay: daily && Number(pays[day.weekday]) > 0 ? Number(pays[day.weekday]) : null }))
     posApi
       .setSchedule(token, employee.id, schedule)
       .then((data) => { onSaved(data.schedule); setSaved(true) })
@@ -776,7 +778,7 @@ function ScheduleEditor({ token, employee, onSaved }: { token: string; employee:
     <div className="pos-schedule">
       <p className="pos-hint">
         A qué hora le toca entrar cada día. Deja en blanco los días que descansa o que no tiene hora fija: esos días no cuentan retardo.
-        {fixed ? ' Como tiene sueldo fijo, pon también a qué hora sale: el día que le toca y no viene, se le descuentan las horas de ese día.' : ' La salida es opcional.'}
+        {fixed ? ' Como tiene sueldo fijo, pon también a qué hora sale: el día que le toca y no viene, se le descuentan las horas de ese día.' : daily ? ' Si algún día gana distinto (medio día, por ejemplo), pon cuánto en "Paga"; en blanco gana su sueldo de siempre.' : ' La salida es opcional.'}
       </p>
       <div className="pos-schedule-days">
         {weekDays.map((day) => (
@@ -784,9 +786,13 @@ function ScheduleEditor({ token, employee, onSaved }: { token: string; employee:
             <strong>{day.label}</strong>
             <label><span>Entra</span><input className="pos-time-input q-mono" type="time" value={times[day.weekday] || ''} onChange={(event) => { setSaved(false); setTimes({ ...times, [day.weekday]: event.target.value }) }} /></label>
             <label><span>Sale</span><input className="pos-time-input q-mono" type="time" disabled={!times[day.weekday]} value={ends[day.weekday] || ''} onChange={(event) => { setSaved(false); setEnds({ ...ends, [day.weekday]: event.target.value }) }} /></label>
+            {daily && <label><span>Paga $</span><input className="pos-time-input q-mono" type="number" min={0} step="0.5" inputMode="decimal" disabled={!times[day.weekday]} placeholder={employee.dailyRate ? String(employee.dailyRate) : '0'} value={pays[day.weekday] || ''} onChange={(event) => { setSaved(false); setPays({ ...pays, [day.weekday]: event.target.value }) }} /></label>}
           </div>
         ))}
       </div>
+      {daily && weekDays.some((day) => times[day.weekday]) && (
+        <p className="pos-hint">Si trabaja todos sus días gana {fmt(weekDays.filter((day) => times[day.weekday]).reduce((sum, day) => sum + (Number(pays[day.weekday]) > 0 ? Number(pays[day.weekday]) : Number(employee.dailyRate) || 0), 0))} a la semana. El día que no viene, no se le paga.</p>
+      )}
       {fixed && weekHours > 0 && Number(employee.dailyRate) > 0 && (
         <p className="pos-hint">Su semana son {Math.round(weekHours * 100) / 100} horas, así que cada hora vale {fmt(Number(employee.dailyRate) / weekHours)}. Faltar un día descuenta sus horas: {weekDays.filter((day) => hoursOf(day.weekday) > 0).map((day) => `${day.label} ${fmt((Number(employee.dailyRate) / weekHours) * hoursOf(day.weekday))}`).join(', ')}.</p>
       )}
