@@ -179,9 +179,9 @@ const pin = z.string().regex(/^\d{4}$/, 'El PIN son 4 dígitos');
 const staffAreas = ['Mesas', 'Cocina', 'Barra', 'Gerente', 'Administración'];
 const managerAreas = ['Gerente', 'Administración'];
 // El PIN es opcional: quien no usa la tablet (cocina, barra) se da de alta sin él.
-const staffCreateSchema = z.object({ name: z.string().trim().min(1), pin: pin.optional(), posManager: z.boolean().optional(), position: z.string().trim().min(1).optional() });
+const staffCreateSchema = z.object({ name: z.string().trim().min(1), pin: pin.optional(), posManager: z.boolean().optional(), position: z.string().trim().min(1).optional(), canCharge: z.boolean().optional() });
 const staffPatchSchema = z
-  .object({ pin: z.union([pin, z.null()]).optional(), posManager: z.boolean().optional(), position: z.enum(staffAreas).optional(), houseAccount: z.boolean().optional() })
+  .object({ pin: z.union([pin, z.null()]).optional(), posManager: z.boolean().optional(), position: z.enum(staffAreas).optional(), houseAccount: z.boolean().optional(), canCharge: z.boolean().optional() })
   .refine((data) => Object.keys(data).length > 0, { message: 'Debes enviar al menos un campo' });
 const staffLoginSchema = z.object({ pin });
 
@@ -258,7 +258,7 @@ function posAuth(req, res, next) {
 async function activeStaff(staffId, businessId) {
   return prisma.employee.findFirst({
     where: { id: staffId, businessId, active: true, status: 'ACTIVO', posPinHash: { not: null } },
-    select: { id: true, name: true, posManager: true },
+    select: { id: true, name: true, posManager: true, posCanCharge: true },
   });
 }
 
@@ -320,7 +320,7 @@ async function staffFrom(req, businessId) {
   }
   const employee = await prisma.employee.findFirst({
     where: { id: payload.staffId, businessId, active: true, status: 'ACTIVO', posPinHash: { not: null } },
-    select: { id: true, name: true, posManager: true },
+    select: { id: true, name: true, posManager: true, posCanCharge: true },
   });
   if (!employee) throw new HttpError(401, 'Tu PIN ya no es válido. Vuelve a escribirlo.');
   return employee;
@@ -484,6 +484,14 @@ async function pinTaken(businessId, pinValue, exceptId) {
 
 // Un mesero con PIN solo trabaja sus propias cuentas; quien puede autorizar
 // entra a todas. Sin PIN (cuenta de administración) no hay restricción.
+const billPrintedMessage = 'La cuenta ya se imprimió: el descuento o la cortesía se ponen antes de imprimirla';
+
+// Cobrar es de la caja (la cuenta de administración, sin PIN) y de quien tenga el permiso.
+// Con PIN y sin permiso solo se imprime la cuenta.
+function requireCanCharge(staff) {
+  if (staff && !staff.posCanCharge) throw new HttpError(403, 'Con tu PIN no se cobra. Imprime la cuenta y que la cobren en caja.');
+}
+
 async function requireOwnOrder(req, order, businessId) {
   const staff = await staffFrom(req, businessId);
   if (staff && !staff.posManager && order.staffId && order.staffId !== staff.id) {
@@ -499,6 +507,7 @@ const presentStaff = (employee) => ({
   position: employee.position,
   hasPin: Boolean(employee.posPinHash),
   posManager: employee.posManager,
+  canCharge: Boolean(employee.posCanCharge),
   houseAccount: Boolean(employee.posHouseAccount),
   active: employee.active && employee.status === 'ACTIVO',
 });
@@ -570,6 +579,7 @@ function presentOrder(order) {
     total: fromCents(Math.max(0, subtotal - discount)),
     // Cuando se cobra por partes: lo ya pagado y lo que falta.
     paid: fromCents(paidCents(order.payments)),
+    billPrinted: Boolean(order.billPrintedAt),
     due: fromCents(Math.max(0, subtotal - discount - paidCents(order.payments))),
     ...(deal
       ? {
@@ -1131,7 +1141,7 @@ posRouter.post(
     res.json({
       ok: true,
       token: signStaff(found, location.id),
-      staff: { id: found.id, name: found.name, manager: found.posManager },
+      staff: { id: found.id, name: found.name, manager: found.posManager, canCharge: Boolean(found.posCanCharge) },
       location: { id: location.id, name: location.name },
     });
   }),
@@ -1188,7 +1198,7 @@ posRouter.post(
       }
     }
     if (!found) throw new HttpError(401, 'PIN incorrecto');
-    res.json({ ok: true, token: signStaff(found), staff: { id: found.id, name: found.name, manager: found.posManager } });
+    res.json({ ok: true, token: signStaff(found), staff: { id: found.id, name: found.name, manager: found.posManager, canCharge: Boolean(found.posCanCharge) } });
   }),
 );
 
@@ -1222,6 +1232,7 @@ posRouter.post(
         name: data.name,
         position: data.position || (data.pin ? 'Mesero' : 'Equipo'),
         posManager: Boolean(data.posManager),
+        posCanCharge: Boolean(data.canCharge),
         posPinHash: data.pin ? await bcrypt.hash(data.pin, 8) : null,
       },
     });
@@ -1243,6 +1254,11 @@ posRouter.patch(
     if (data.position) {
       update.position = data.position;
       update.posManager = managerAreas.includes(data.position);
+    }
+    if (data.canCharge !== undefined) {
+      // Quién cobra lo decide la administración: con un PIN puesto no se puede cambiar.
+      if (await staffFrom(req, businessId)) throw new HttpError(403, 'Esto se hace desde la cuenta de administración, sin PIN');
+      update.posCanCharge = data.canCharge;
     }
     if (data.houseAccount !== undefined) {
       // Dar o quitar el 100% es de la administración: con un PIN puesto no se puede.
@@ -1508,6 +1524,8 @@ posRouter.post(
         total: fromCents(total),
       }),
     );
+    // La cuenta completa ya está en manos del cliente: desde aquí no se le mueve el descuento.
+    if (!seat && openOrderStatuses.includes(full.status)) await prisma.posOrder.update({ where: { id: full.id }, data: { billPrintedAt: new Date() } });
     const printedBefore = await prisma.posLog.count({ where: { orderId: full.id, action: { in: ['IMPRESION_CUENTA', 'REIMPRESION'] } } });
     await audit(req, location, printedBefore ? 'REIMPRESION' : 'IMPRESION_CUENTA', `${table || `Cuenta ${full.folio}`}${printedBefore ? `, impresión número ${printedBefore + 1}` : ''}`, { amount: fromCents(total), orderId: full.id });
     res.status(201).json({ ok: true, printer: printer.name });
@@ -1797,10 +1815,11 @@ posRouter.post(
     });
 
     await prisma.$transaction(rows.map((data) => prisma.posOrderItem.create({ data })));
-    // Si ya había pedido la cuenta y agregan algo, la orden vuelve a abierta.
+    // Si ya había pedido la cuenta y agregan algo, la orden vuelve a abierta
+    // y la cuenta impresa deja de valer: hay que imprimirla otra vez.
     const updated = await prisma.posOrder.update({
       where: { id: order.id },
-      data: { status: 'ABIERTA' },
+      data: { status: 'ABIERTA', billPrintedAt: null },
       include: orderInclude,
     });
     res.status(201).json({ ok: true, order: presentOrder(updated) });
@@ -2083,7 +2102,8 @@ posRouter.post(
     if (order.status !== 'ABIERTA') throw new HttpError(409, 'La orden no está abierta');
     const updated = await prisma.posOrder.update({
       where: { id: order.id },
-      data: { status: 'PIDIO_CUENTA' },
+      // Pedir la cuenta es imprimirla (también cuando sale por el navegador, sin impresora).
+      data: { status: 'PIDIO_CUENTA', billPrintedAt: new Date() },
       include: orderInclude,
     });
     res.json({ ok: true, order: presentOrder(updated) });
@@ -2234,6 +2254,7 @@ posRouter.post(
     if (!openOrderStatuses.includes(order.status)) throw new HttpError(409, 'La orden ya está cerrada');
     const { payments, discount, discountReason, courtesy } = paySchema.parse(req.body);
     const cashier = await requireOwnOrder(req, order, location.businessId);
+    requireCanCharge(cashier);
     await requireOpenTurn(location.id);
 
     const items = await prisma.posOrderItem.findMany({ where: { orderId: order.id }, include: { modifiers: true } });
@@ -2260,6 +2281,7 @@ posRouter.post(
       // Ya lo autorizó alguien al ponerlo: cualquiera puede cobrarlo.
       discountByName = order.discountByName;
     } else if (discountCents > 0 && !isEmployee) {
+      if (order.billPrintedAt) throw new HttpError(409, billPrintedMessage);
       const authorizer = await requireAuthorizer(req, location, membership);
       if (!discountReason || discountReason.length < 2) throw new HttpError(400, courtesy ? 'Escribe el motivo de la cortesía' : 'Escribe el motivo del descuento');
       discountByName = await actorName(req, authorizer);
@@ -2324,6 +2346,7 @@ posRouter.post(
     const { order, location, membership } = await requireOrderAccess(req.userId, req.params.orderId);
     if (!openOrderStatuses.includes(order.status)) throw new HttpError(409, 'La orden ya está cerrada');
     if (isTab(order)) throw new HttpError(400, 'El descuento de esta cuenta lo pone el sistema');
+    if (order.billPrintedAt) throw new HttpError(409, billPrintedMessage);
     const authorizer = await requireAuthorizer(req, location, membership);
     const { discount, discountReason } = z.object({ discount: z.coerce.number().min(0).max(1000000), discountReason: z.string().trim().max(200).optional() }).parse(req.body);
     const [items, payments] = await Promise.all([
@@ -2361,6 +2384,7 @@ posRouter.post(
     if (!openOrderStatuses.includes(order.status)) throw new HttpError(409, 'La orden ya está cerrada');
     const { items: picked, payments } = payItemsSchema.parse(req.body);
     const cashier = await requireOwnOrder(req, order, location.businessId);
+    requireCanCharge(cashier);
     if (isTab(order)) throw new HttpError(409, 'Esta cuenta se cobra completa, para aplicar bien su descuento de la semana');
     if (toCents(order.discount) > 0) throw new HttpError(409, 'Esta cuenta tiene un descuento: cóbrala completa o quita el descuento para cobrar por producto');
     await requireOpenTurn(location.id);

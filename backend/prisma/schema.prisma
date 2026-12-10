@@ -553,6 +553,8 @@ model Employee {
   // la tablet, y si puede autorizar descuentos y cancelaciones.
   posPinHash  String?
   posManager  Boolean  @default(false)
+  // Quién cobra: sin esto, con su PIN solo puede imprimir la cuenta; cobra la caja.
+  posCanCharge Boolean @default(false)
   // Cuenta de la casa: todo lo que se le comande va al 100% de descuento, siempre.
   posHouseAccount Boolean @default(false)
 
@@ -1154,6 +1156,8 @@ model PosOrder {
   cancelReason String?
   cancelledByName String? // quién autorizó cancelar la cuenta completa
   discountByName String?  // quién autorizó el descuento o la cortesía
+  // Cuándo se imprimió la cuenta. Ya impresa no admite descuento ni cortesía; si agregan algo, se borra.
+  billPrintedAt  DateTime?
   discountReason String?
   discountKind   String?  // CORTESIA cuando la cuenta se regaló completa
 

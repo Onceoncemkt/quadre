@@ -1,6 +1,7 @@
 // Quién está usando la tablet: el empleado que se identificó con su PIN.
 // Vive solo en esta pestaña; al cerrar el navegador hay que volver a escribirlo.
-export type PosStaff = { token: string; id: string; name: string; manager: boolean }
+// `canCharge`: si con su PIN puede cobrar. Sin eso solo imprime la cuenta y cobra la caja.
+export type PosStaff = { token: string; id: string; name: string; manager: boolean; canCharge?: boolean }
 
 const KEY = 'quadre_pos_staff'
 
@@ -28,7 +29,7 @@ export type PosTerminal = {
   code: string
   token: string
   location: { id: string; name: string }
-  staff: { id: string; name: string; manager: boolean }
+  staff: { id: string; name: string; manager: boolean; canCharge?: boolean }
 }
 
 const TERMINAL_KEY = 'quadre_pos_terminal'

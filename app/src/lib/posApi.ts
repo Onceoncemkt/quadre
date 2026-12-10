@@ -184,6 +184,8 @@ export type Order = {
   // Descuento puesto antes de cobrar: quién lo autorizó y por qué.
   discountByName?: string | null
   discountReason?: string | null
+  // La cuenta ya se imprimió: no admite descuento ni cortesía.
+  billPrinted?: boolean
   total: string
   // Cuando se cobra por partes: lo ya pagado y lo que falta.
   paid?: string
@@ -422,7 +424,7 @@ export type ClosingDraft = {
   cashExpenses: number
 }
 
-export type StaffMember = { id: string; name: string; position: string; hasPin: boolean; posManager: boolean; houseAccount?: boolean; active: boolean }
+export type StaffMember = { id: string; name: string; position: string; hasPin: boolean; posManager: boolean; canCharge?: boolean; houseAccount?: boolean; active: boolean }
 
 export type MySales = {
   name: string
@@ -509,7 +511,7 @@ export const posApi = {
   terminalInfo: (code: string) =>
     publicRequest<{ location: { id: string; name: string }; business: string }>('GET', `/pos/terminal/${encodeURIComponent(code)}`),
   terminalLogin: (code: string, pin: string) =>
-    publicRequest<{ token: string; staff: { id: string; name: string; manager: boolean }; location: { id: string; name: string } }>(
+    publicRequest<{ token: string; staff: { id: string; name: string; manager: boolean; canCharge?: boolean }; location: { id: string; name: string } }>(
       'POST',
       `/pos/terminal/${encodeURIComponent(code)}/login`,
       { pin },
@@ -518,11 +520,11 @@ export const posApi = {
   newTerminalLink: (token: string, locationId: string) => request<{ code: string }>(token, 'POST', `/locations/${locationId}/pos/terminal-link`),
   staffInfo: (token: string, locationId: string) => request<{ requirePin: boolean }>(token, 'GET', `/locations/${locationId}/pos/staff`),
   staffLogin: (token: string, locationId: string, pin: string) =>
-    request<{ token: string; staff: { id: string; name: string; manager: boolean } }>(token, 'POST', `/locations/${locationId}/pos/staff/login`, { pin }),
+    request<{ token: string; staff: { id: string; name: string; manager: boolean; canCharge?: boolean } }>(token, 'POST', `/locations/${locationId}/pos/staff/login`, { pin }),
   staffList: (token: string, businessId: string) => request<{ staff: StaffMember[] }>(token, 'GET', `/businesses/${businessId}/pos/staff`),
   staffCreate: (token: string, businessId: string, payload: { name: string; pin?: string; position: string }) =>
     request<{ staff: StaffMember }>(token, 'POST', `/businesses/${businessId}/pos/staff`, payload),
-  staffPatch: (token: string, businessId: string, employeeId: string, payload: { pin?: string | null; posManager?: boolean; position?: string; houseAccount?: boolean }) =>
+  staffPatch: (token: string, businessId: string, employeeId: string, payload: { pin?: string | null; posManager?: boolean; position?: string; houseAccount?: boolean; canCharge?: boolean }) =>
     request<{ staff: StaffMember }>(token, 'PATCH', `/businesses/${businessId}/pos/staff/${employeeId}`, payload),
   staffRemove: (token: string, businessId: string, employeeId: string) =>
     request<{ ok: true }>(token, 'DELETE', `/businesses/${businessId}/pos/staff/${employeeId}`),
