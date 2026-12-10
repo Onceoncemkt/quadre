@@ -1589,6 +1589,7 @@ async function main() {
     const hrDayA = new Date(new Date(`${payDay}T12:00:00-06:00`).getTime() - 3 * 86400000).toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' });
     const hrDayB = new Date(new Date(`${payDay}T12:00:00-06:00`).getTime() - 2 * 86400000).toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' });
     await call('PATCH', `/businesses/${business.id}/employees/${hrWho}`, { payType: 'HOURLY', hourlyRate: 50 });
+    const hrTwo = await call('PATCH', `/businesses/${business.id}/employees/${hrWho}`, { hourlyRate2: 39, rateLabel: 'Barra', rateLabel2: 'Mesas' });
     const hrFixed = await call('PATCH', `/businesses/${business.id}/employees/${payWho}`, { payType: 'FIXED', dailyRate: 2975 });
     const hrPunchA = await call('POST', `/employees/${hrWho}/attendance`, { clockIn: `${hrDayA}T12:56:00-06:00`, clockOut: `${hrDayA}T21:38:00-06:00`, hourlyRate: 64 });
     const hrPunchB = await call('POST', `/employees/${hrWho}/attendance`, { clockIn: `${hrDayB}T12:35:00-06:00`, clockOut: `${hrDayB}T21:40:00-06:00`, lateMinutes: 3 });
@@ -1603,7 +1604,8 @@ async function main() {
       'nómina por hora: paga las horas exactas con la tarifa de cada día, cobra $2 por cada minuto de retardo anotado, no multa la checada, respeta el sueldo fijo semanal y cierra en pesos sin centavos',
       hrPunchA.status < 300 && hrPunchB.status < 300 && hrPeriod.status === 201 && hrRow?.daysWorked === 2 && hrRow?.days?.[0]?.dayPay === 556.8 && hrRow?.days?.[1]?.dayPay === 454.17 &&
         hrRow?.tardinessDiscount === 6 && hrRow?.noCheckFine === 0 && hrRow?.total === 1005 && hrFixed.status === 200 && hrFixedRow?.total === 2975 && hrFixedRow?.daysWorked === 0 &&
-        hrSeen?.days?.[hrDayA]?.[0]?.hourlyRate === 64 && hrSeen?.days?.[hrDayB]?.[0]?.lateMinutes === 3,
+        hrSeen?.days?.[hrDayA]?.[0]?.hourlyRate === 64 && hrSeen?.days?.[hrDayB]?.[0]?.lateMinutes === 3 &&
+        hrTwo.status === 200 && hrTwo.json.employee?.hourlyRate2 === 39 && hrTwo.json.employee?.rateLabel2 === 'Mesas' && hrSeen?.employee?.hourlyRate2 === 39,
       JSON.stringify({ a: hrPunchA.status, b: hrPunchB.status, why: why(hrPunchB), period: hrPeriod.status, whyPeriod: why(hrPeriod), row: hrRow && { d: hrRow.daysWorked, pay: hrRow.days?.map((item) => item.dayPay), late: hrRow.tardinessDiscount, total: hrRow.total }, fixed: hrFixedRow && { t: hrFixedRow.total, d: hrFixedRow.daysWorked } }),
     );
 

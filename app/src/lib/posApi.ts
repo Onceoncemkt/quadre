@@ -290,7 +290,7 @@ export type CardBalance = {
   expenses: Array<{ id: string; day: string; concept: string; notes: string | null; category: string | null; amount: string; canDelete: boolean }>
 }
 // ---------- Nómina ----------
-export type PayrollEmployee = { id: string; name: string; position: string; locationId: string | null; payType: 'DAILY' | 'HOURLY' | 'FIXED'; dailyRate: number | null; hourlyRate: number | null; active?: boolean; biometricId?: string | null; schedule?: Array<{ weekday: number; startTime: string }> }
+export type PayrollEmployee = { id: string; name: string; position: string; locationId: string | null; payType: 'DAILY' | 'HOURLY' | 'FIXED'; dailyRate: number | null; hourlyRate: number | null; hourlyRate2?: number | null; rateLabel?: string | null; rateLabel2?: string | null; active?: boolean; biometricId?: string | null; schedule?: Array<{ weekday: number; startTime: string }> }
 export type AttendancePunch = { id: string; clockIn: string; clockOut: string | null; hours: number; source: 'BIOMETRIC' | 'MANUAL'; adjusted: boolean; notes: string | null; hourlyRate?: number | null; lateMinutes?: number | null }
 export type AttendanceBucket = { employee: PayrollEmployee; days: Record<string, AttendancePunch[]>; totals: { days: number; hours: number } }
 export type PayrollPeriod = { id: string; businessId: string; startDate: string; endDate: string; status: 'DRAFT' | 'REVIEW' | 'CLOSED'; closedAt: string | null; total?: number }
@@ -754,7 +754,7 @@ export const posApi = {
   importAttendance: (token: string, locationId: string, rows: ImportRow[], offsetHours: number) =>
     request<ImportResult>(token, 'POST', `/locations/${locationId}/attendance/import`, { rows, offsetHours }),
   payrollEmployees: (token: string, businessId: string) => request<{ items: PayrollEmployee[] }>(token, 'GET', `/businesses/${businessId}/employees`),
-  setPayRate: (token: string, businessId: string, employeeId: string, payload: { payType: 'DAILY' | 'HOURLY' | 'FIXED'; dailyRate?: number; hourlyRate?: number }) =>
+  setPayRate: (token: string, businessId: string, employeeId: string, payload: { payType?: 'DAILY' | 'HOURLY' | 'FIXED'; dailyRate?: number; hourlyRate?: number; hourlyRate2?: number | null; rateLabel?: string | null; rateLabel2?: string | null }) =>
     request<{ employee: PayrollEmployee }>(token, 'PATCH', `/businesses/${businessId}/employees/${employeeId}`, payload),
   // Hora de entrada pactada por día de la semana (0 = domingo). Los días sin hora no cuentan retardo.
   setSchedule: (token: string, employeeId: string, schedule: Array<{ weekday: number; startTime: string }>) =>
