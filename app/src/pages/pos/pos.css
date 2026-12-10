@@ -3554,7 +3554,7 @@ a.pos-link {
 
 /* Cobro en apartados: forma de pago, propina, efectivo recibido, descuento y dividir. */
 .pos-pay-part {
-  padding: 12px 0;
+  padding: 8px 0;
   border-top: 1px solid var(--rule);
 }
 .pos-pay-part h4 {
@@ -3563,16 +3563,16 @@ a.pos-link {
 }
 .pos-pay-methods {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.45fr);
   gap: 8px;
 }
 .pos-pay-method {
-  min-height: 56px;
-  padding: 8px 10px;
+  min-height: 52px;
+  padding: 8px 4px;
   font: inherit;
   font-weight: 700;
-  font-size: 16px;
-  overflow-wrap: anywhere;
+  font-size: 14px;
+  white-space: nowrap;
   color: var(--ink);
   background: var(--sheet);
   border: 2px solid var(--rule);
@@ -3589,4 +3589,39 @@ a.pos-link {
 }
 .pos-pay .pos-change {
   padding-top: 0;
+}
+
+/* Apartados que se abren y cierran: muestran lo elegido sin ocupar espacio. */
+.pos-pay-fold > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 44px;
+  cursor: pointer;
+  list-style: none;
+  font-weight: 700;
+  font-size: 15px;
+}
+.pos-pay-fold > summary::-webkit-details-marker {
+  display: none;
+}
+.pos-pay-fold > summary strong {
+  font-weight: 400;
+  color: var(--muted);
+}
+.pos-pay-fold > summary strong::after {
+  content: ' +';
+  color: var(--ink);
+  font-weight: 700;
+}
+.pos-pay-fold[open] > summary strong::after {
+  content: ' −';
+}
+.pos-pay-fold[open] > summary {
+  margin-bottom: 6px;
+}
+.pos-pay .pos-total,
+.pos-pay > .pos-hint {
+  margin-top: 6px;
 }
