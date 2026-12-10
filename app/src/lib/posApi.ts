@@ -281,6 +281,9 @@ export type CardBalance = {
   // Comisión del banco: porcentaje por cobro (IVA incluido) y lo que suma en el mes.
   feePct: number
   fee: string
+  // Dinero que depositaron a la cuenta para pagar algo; no es venta.
+  deposited: string
+  deposits: Array<{ id: string; day: string; concept: string; by: string; amount: string }>
   balance: string
   payments: number
   days: Array<{ day: string; sales: string; spent: string }>
@@ -693,6 +696,8 @@ export const posApi = {
     request<CashMoves>(token, 'POST', `/locations/${locationId}/pos/cash-moves`, { amount, reason, kind, ...loan }),
   cardBalance: (token: string, locationId: string, month: string) => request<CardBalance>(token, 'GET', `/locations/${locationId}/pos/card-balance?month=${month}`),
   setCardFee: (token: string, locationId: string, percent: number, month: string) => request<CardBalance>(token, 'PUT', `/locations/${locationId}/pos/card-fee`, { percent, month }),
+  addCardDeposit: (token: string, locationId: string, payload: { concept: string; amount: number; date: string }) => request<CardBalance>(token, 'POST', `/locations/${locationId}/pos/card-deposits`, payload),
+  removeCardDeposit: (token: string, locationId: string, moveId: string) => request<CardBalance>(token, 'DELETE', `/locations/${locationId}/pos/card-deposits/${moveId}`),
   addCardExpense: (token: string, locationId: string, payload: { concept: string; amount: number; date: string; notes?: string }) =>
     request<CardBalance>(token, 'POST', `/locations/${locationId}/pos/card-expenses`, payload),
   removeCardExpense: (token: string, locationId: string, expenseId: string) => request<CardBalance>(token, 'DELETE', `/locations/${locationId}/pos/card-expenses/${expenseId}`),

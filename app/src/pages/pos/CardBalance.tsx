@@ -22,6 +22,9 @@ export function CardBalanceView({ token, locationId }: { token: string; location
   const [notes, setNotes] = useState('')
   const [showDays, setShowDays] = useState(false)
   const [feeOpen, setFeeOpen] = useState(false)
+  const [inConcept, setInConcept] = useState('')
+  const [inAmount, setInAmount] = useState('')
+  const [inDate, setInDate] = useState(today())
   const [feeText, setFeeText] = useState('')
 
   useEffect(() => {
@@ -73,8 +76,9 @@ export function CardBalanceView({ token, locationId }: { token: string; location
           <dl className="pos-card-nums">
             <div><dt>Vendido con tarjeta</dt><dd className="q-mono">{fmt(data.sales)}</dd><small>{data.payments === 1 ? '1 cobro' : `${data.payments} cobros`} en {monthName.format(atNoon(`${data.month}-01`))}</small></div>
             <div><dt>Comisión del banco</dt><dd className="q-mono">{fmt(-Number(data.fee))}</dd><small>{data.feePct > 0 ? `${data.feePct}% de cada cobro, IVA incluido` : 'sin configurar'}</small></div>
+            <div><dt>Depósitos a la cuenta</dt><dd className="q-mono">{fmt(data.deposited)}</dd><small>{data.deposits.length === 1 ? '1 depósito' : `${data.deposits.length} depósitos`}</small></div>
             <div><dt>Pagado con tarjeta</dt><dd className="q-mono">{fmt(-Number(data.spent))}</dd><small>{data.expenses.length === 1 ? '1 gasto' : `${data.expenses.length} gastos`}</small></div>
-            <div className="is-main"><dt>{balance < 0 ? 'Se ha pagado de más' : 'Disponible en tarjeta'}</dt><dd className={`q-mono${balance < 0 ? ' is-short' : ''}`}>{fmt(Math.abs(balance))}</dd><small>ventas menos comisión y gastos</small></div>
+            <div className="is-main"><dt>{balance < 0 ? 'Se ha pagado de más' : 'Disponible en tarjeta'}</dt><dd className={`q-mono${balance < 0 ? ' is-short' : ''}`}>{fmt(Math.abs(balance))}</dd><small>ventas y depósitos, menos comisión y gastos</small></div>
           </dl>
           <p className="pos-hint">
             Aparte entraron {fmt(data.tips)} de propinas con tarjeta, que son de los meseros{data.feePct > 0 ? '; su comisión ya está restada' : ''}.{' '}
@@ -105,6 +109,48 @@ export function CardBalanceView({ token, locationId }: { token: string; location
                 <tbody>
                   {data.days.map((row) => (
                     <tr key={row.day}><th>{dayName.format(atNoon(row.day))}</th><td className="q-mono">{fmt(row.sales)}</td><td className="q-mono">{Number(row.spent) > 0 ? fmt(-Number(row.spent)) : ''}</td></tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          <h4>Depósitos a la cuenta</h4>
+          <p className="pos-hint">Dinero que te depositan para pagar algo, como la renta o el pedido de Sam's. No es venta ni pasa por la caja: solo sube lo disponible.</p>
+          <form
+            className="pos-loan-pay"
+            onSubmit={(event) => {
+              event.preventDefault()
+              if (inConcept.trim().length < 2 || !(Number(inAmount) > 0) || !inDate) return
+              run(() => posApi.addCardDeposit(token, locationId, { concept: inConcept.trim(), amount: Number(inAmount), date: inDate }), () => { setInConcept(''); setInAmount('') })
+            }}
+          >
+            <label className="is-wide">
+              <span>Quién depositó y para qué</span>
+              <input type="text" maxLength={200} placeholder="Depósito para la renta" value={inConcept} onChange={(event) => setInConcept(event.target.value)} />
+            </label>
+            <label>
+              <span>Cuánto $</span>
+              <input className="q-mono" type="number" min={0} step="0.01" inputMode="decimal" value={inAmount} onChange={(event) => setInAmount(event.target.value)} />
+            </label>
+            <label>
+              <span>Día</span>
+              <input type="date" value={inDate} max={today()} onChange={(event) => setInDate(event.target.value)} />
+            </label>
+            <button type="submit" className="pos-btn pos-btn-primary" disabled={busy || inConcept.trim().length < 2 || !(Number(inAmount) > 0)}>Anotar depósito</button>
+          </form>
+          {data.deposits.length > 0 && (
+            <div className="pos-report-scroll">
+              <table className="pos-report-table">
+                <thead><tr><th>Día</th><th>Depósito</th><th>Monto</th><th /></tr></thead>
+                <tbody>
+                  {data.deposits.map((deposit) => (
+                    <tr key={deposit.id}>
+                      <th>{dayName.format(atNoon(deposit.day))}</th>
+                      <td style={{ textAlign: 'left', whiteSpace: 'normal' }}>{deposit.concept}<small> anotó {deposit.by}</small></td>
+                      <td className="q-mono">{fmt(deposit.amount)}</td>
+                      <td><button type="button" className="pos-link" disabled={busy} onClick={() => run(() => posApi.removeCardDeposit(token, locationId, deposit.id))}>Quitar</button></td>
+                    </tr>
                   ))}
                 </tbody>
               </table>

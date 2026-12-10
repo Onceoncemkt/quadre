@@ -3300,7 +3300,7 @@ a.pos-link {
 }
 .pos-card-nums {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 1rem 2rem;
   margin: 1rem 0;
   padding: 1rem 0;
@@ -3316,7 +3316,7 @@ a.pos-link {
   font-weight: 700;
 }
 .pos-card-nums .is-main dd {
-  font-size: 2.2rem;
+  font-size: 1.9rem;
 }
 .pos-card-nums small {
   color: var(--muted);
@@ -3324,7 +3324,7 @@ a.pos-link {
 .pos-card-nums .is-short {
   color: var(--red);
 }
-@media (max-width: 900px) {
+@media (max-width: 1200px) {
   .pos-card-nums {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
