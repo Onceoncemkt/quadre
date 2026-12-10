@@ -1,10 +1,11 @@
 import { Link } from 'react-router-dom'
 
-export type PosSection = 'ventas' | 'gastos' | 'menu' | 'clientes' | 'config'
+export type PosSection = 'ventas' | 'gastos' | 'nomina' | 'menu' | 'clientes' | 'config'
 
 const sections: Array<{ id: PosSection; label: string; to: string }> = [
   { id: 'ventas', label: 'Ventas', to: '/pos/ventas' },
   { id: 'gastos', label: 'Gastos', to: '/pos/gastos' },
+  { id: 'nomina', label: 'Nómina', to: '/pos/nomina' },
   { id: 'menu', label: 'Menú', to: '/pos/menu' },
   { id: 'clientes', label: 'Clientes', to: '/pos/clientes' },
   { id: 'config', label: 'Configuración', to: '/pos/config' },

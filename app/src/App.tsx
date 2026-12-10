@@ -9,6 +9,7 @@ import { PosPage } from './pages/pos/PosPage'
 import { TerminalPage } from './pages/pos/TerminalPage'
 import { VentasPage } from './pages/pos/VentasPage'
 import { GastosPage } from './pages/pos/GastosPage'
+import { NominaPage } from './pages/pos/NominaPage'
 import { RegisterPage } from './pages/RegisterPage'
 import { ProtectedRoute } from './router/ProtectedRoute'
 
@@ -40,6 +41,14 @@ function App() {
           element={
             <ProtectedRoute>
               <GastosPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/pos/nomina"
+          element={
+            <ProtectedRoute>
+              <NominaPage />
             </ProtectedRoute>
           }
         />

@@ -635,6 +635,11 @@ model PayrollEntry {
   noCheckFine   Decimal  @default(0) @db.Decimal(12, 2) // $100 por cada checada faltante
   total         Decimal  @db.Decimal(12, 2)
   notes         String?
+  // Registro del pago: cuándo, quién lo anotó y de dónde salió (CAJA, SOBRE, TARJETA u OTRO).
+  paidAt        DateTime?
+  paidFrom      String?
+  paidEnvelopeId String?
+  paidByName    String?
 
   period        PayrollPeriod @relation(fields: [periodId], references: [id], onDelete: Cascade)
   employee      Employee @relation(fields: [employeeId], references: [id])
