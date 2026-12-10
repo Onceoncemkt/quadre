@@ -2289,8 +2289,8 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                           </div>
                         </section>
                         {!courtesy && (
-                          <section className="pos-pay-part">
-                            <h4>Propina</h4>
+                          <details className="pos-pay-part pos-pay-fold">
+                            <summary><span>Propina</span><strong className="q-mono">{Number(payRows[0].tip || 0) > 0 ? fmt(Number(payRows[0].tip)) : 'Sin propina'}</strong></summary>
                             <div className="pos-inline-form">
                               <button type="button" className={`pos-btn${Number(payRows[0].tip || 0) === 0 ? ' is-active' : ''}`} onClick={() => updatePayRow(0, { tip: '' })}>Sin propina</button>
                               {print.tips.map((percent) => {
@@ -2306,14 +2306,14 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                                 <input aria-label="Propina" type="number" min={0} step="0.01" inputMode="decimal" placeholder="0.00" value={payRows[0].tip} onChange={(event) => updatePayRow(0, { tip: event.target.value })} />
                               </label>
                             </div>
-                          </section>
+                          </details>
                         )}
                         {payRows[0].method === 'EFECTIVO' && !courtesy && (() => {
                           const dueCents = Math.round((Number(payRows[0].amount || 0) + Number(payRows[0].tip || 0)) * 100)
                           const change = Math.round(Number(payRows[0].received || 0) * 100) - dueCents
                           return (
                             <section className="pos-pay-part">
-                              <h4>Con cuánto paga y cuánto se le da de cambio</h4>
+                              <h4>Con cuánto paga</h4>
                               <div className="pos-change">
                                 <label className="pos-field">
                                   Recibí $
@@ -2323,9 +2323,11 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                                 {[50, 100, 200, 500, 1000].filter((bill) => bill * 100 >= dueCents).slice(0, 4).map((bill) => (
                                   <button key={bill} type="button" className="pos-btn" onClick={() => updatePayRow(0, { received: String(bill) })}>${bill}</button>
                                 ))}
-                                <strong className={`pos-change-due${Number(payRows[0].received) > 0 && change < 0 ? ' is-short' : ''}`} role="status">
-                                  {!(Number(payRows[0].received) > 0) ? 'Escribe con cuánto paga para ver el cambio' : change >= 0 ? `Cambio: ${fmt(change / 100)}` : `Le faltan ${fmt(-change / 100)}`}
-                                </strong>
+                                {Number(payRows[0].received) > 0 && (
+                                  <strong className={`pos-change-due${change < 0 ? ' is-short' : ''}`} role="status">
+                                    {change >= 0 ? `Cambio: ${fmt(change / 100)}` : `Le faltan ${fmt(-change / 100)}`}
+                                  </strong>
+                                )}
                               </div>
                             </section>
                           )
@@ -2374,8 +2376,8 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                       </section>
                     )}
                     {canAuthorize && !order.employeeDeal && storedDiscount === 0 && (
-                      <section className="pos-pay-part">
-                        <h4>Descuento o cortesía</h4>
+                      <details className="pos-pay-part pos-pay-fold" open={discountCents > 0 || courtesy || undefined}>
+                        <summary><span>Descuento o cortesía</span><strong className="q-mono">{courtesy ? 'Cortesía' : discountCents > 0 ? `-${fmt(discountCents / 100)}` : 'Ninguno'}</strong></summary>
                     {(
                       <div className="pos-inline-form">
                         <label className="pos-field">
@@ -2415,10 +2417,10 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                         <input aria-label={courtesy ? 'Motivo de la cortesía' : 'Motivo del descuento'} placeholder={courtesy ? 'Motivo de la cortesía' : 'Motivo del descuento'} maxLength={200} value={discountReason} onChange={(event) => setDiscountReason(event.target.value)} />
                       </label>
                     )}
-                      </section>
+                      </details>
                     )}
-                    <section className="pos-pay-part">
-                      <h4>Dividir la cuenta</h4>
+                    <details className="pos-pay-part pos-pay-fold" open={payRows.length > 1 || undefined}>
+                      <summary><span>Dividir la cuenta</span><strong>{payRows.length > 1 ? `${payRows.length} pagos` : 'Un solo pago'}</strong></summary>
                     <div className="pos-inline-form">
                       <span className="pos-hint">Dividir entre</span>
                       <button type="button" className="pos-btn" aria-label="Una parte menos" onClick={() => setSplitInto((value) => Math.max(2, value - 1))}>−</button>
@@ -2427,7 +2429,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                       <button type="button" className="pos-btn" onClick={splitEqually}>Partes iguales</button>
                       {!order.employeeDeal && <button type="button" className="pos-btn" onClick={() => setPicked({})}>Por producto</button>}
                     </div>
-                    </section>
+                    </details>
                     {tipCents > 0 && (
                       <div className="pos-total">
                         <span>Con propina de {fmt(tipCents / 100)}</span>
