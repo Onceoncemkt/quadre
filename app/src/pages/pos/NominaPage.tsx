@@ -585,7 +585,7 @@ function PeriodDetail({ token, locationId, periodId, role, onChanged }: { token:
                           {row.days.map((item) => (
                             <li key={item.date}>
                               <span>{shortDay.format(atNoon(item.date))}</span>
-                              {item.absent ? <span className="is-short">No vino. Le tocaba de {item.pactada} a {item.scheduledEnd}, {item.scheduledHours} h</span> : <span>
+                              {item.absent ? <span className="is-short">No vino. Le tocaba entrar a las {item.pactada}{item.scheduledEnd ? ` y salir a las ${item.scheduledEnd}` : ''}</span> : <span>
                                 {item.clockInLabel || 'sin entrada'} a {item.clockOutLabel || 'sin salida'}, {twoDecimals(item.hours)} h
                                 {item.halfDay ? ', medio día' : ''}{item.dayDiscount > 0 ? `, ${item.tardinessMin} min de retardo, -${fmt(item.dayDiscount)}` : item.tardinessMin > 0 ? `, llegó ${item.tardinessMin} min tarde, dentro de la tolerancia` : ''}
                                 {item.missingPunch === 'SALIDA' ? ', faltó checar la salida: se le cuentan 8 horas' : item.missingPunch === 'ENTRADA' ? ', faltó checar la entrada: se cuenta desde su hora pactada' : ''}
@@ -795,7 +795,7 @@ function ScheduleEditor({ token, employee, onSaved }: { token: string; employee:
   function save() {
     setBusy(true)
     setError('')
-    const schedule = weekDays.filter((day) => times[day.weekday]).map((day) => ({ weekday: day.weekday, startTime: times[day.weekday], endTime: ends[day.weekday] || null, dayPay: daily && Number(pays[day.weekday]) > 0 ? Number(pays[day.weekday]) : null }))
+    const schedule = weekDays.filter((day) => times[day.weekday]).map((day) => ({ weekday: day.weekday, startTime: times[day.weekday], endTime: ends[day.weekday] || null, dayPay: (daily || fixed) && Number(pays[day.weekday]) > 0 ? Number(pays[day.weekday]) : null }))
     posApi
       .setSchedule(token, employee.id, schedule)
       .then((data) => { onSaved(data.schedule); setSaved(true) })
@@ -807,7 +807,7 @@ function ScheduleEditor({ token, employee, onSaved }: { token: string; employee:
     <div className="pos-schedule">
       <p className="pos-hint">
         A qué hora le toca entrar cada día. Deja en blanco los días que descansa o que no tiene hora fija: esos días no cuentan retardo.
-        {fixed ? ' Como tiene sueldo fijo, pon también a qué hora sale: el día que le toca y no viene, se le descuentan las horas de ese día.' : daily ? ' Si algún día de la semana gana distinto, pon cuánto en "Paga"; en blanco gana su sueldo de siempre.' : ' La salida es opcional.'}
+        {fixed ? ' Como tiene sueldo fijo, pon en "Si falta" cuánto se le descuenta el día que le toca y no viene. Los días en blanco no le tocan.' : daily ? ' Si algún día de la semana gana distinto, pon cuánto en "Paga"; en blanco gana su sueldo de siempre.' : ' La salida es opcional.'}
       </p>
       <div className="pos-schedule-days">
         {weekDays.map((day) => (
@@ -815,15 +815,22 @@ function ScheduleEditor({ token, employee, onSaved }: { token: string; employee:
             <strong>{day.label}</strong>
             <label><span>Entra</span><input className="pos-time-input q-mono" type="time" value={times[day.weekday] || ''} onChange={(event) => { setSaved(false); setTimes({ ...times, [day.weekday]: event.target.value }) }} /></label>
             <label><span>Sale</span><input className="pos-time-input q-mono" type="time" disabled={!times[day.weekday]} value={ends[day.weekday] || ''} onChange={(event) => { setSaved(false); setEnds({ ...ends, [day.weekday]: event.target.value }) }} /></label>
-            {daily && <label><span>Paga $</span><input className="pos-time-input q-mono" type="number" min={0} step="0.5" inputMode="decimal" disabled={!times[day.weekday]} placeholder={employee.dailyRate ? String(employee.dailyRate) : '0'} value={pays[day.weekday] || ''} onChange={(event) => { setSaved(false); setPays({ ...pays, [day.weekday]: event.target.value }) }} /></label>}
+            {(daily || fixed) && <label><span>{fixed ? 'Si falta $' : 'Paga $'}</span><input className="pos-time-input q-mono" type="number" min={0} step="0.5" inputMode="decimal" disabled={!times[day.weekday]} placeholder={fixed ? '0' : employee.dailyRate ? String(employee.dailyRate) : '0'} value={pays[day.weekday] || ''} onChange={(event) => { setSaved(false); setPays({ ...pays, [day.weekday]: event.target.value }) }} /></label>}
           </div>
         ))}
       </div>
       {daily && weekDays.some((day) => times[day.weekday]) && (
         <p className="pos-hint">Si trabaja todos sus días gana {fmt(weekDays.filter((day) => times[day.weekday]).reduce((sum, day) => sum + (Number(pays[day.weekday]) > 0 ? Number(pays[day.weekday]) : Number(employee.dailyRate) || 0), 0))} a la semana. El día que no viene, no se le paga.</p>
       )}
-      {fixed && weekHours > 0 && Number(employee.dailyRate) > 0 && (
-        <p className="pos-hint">Su semana son {Math.round(weekHours * 100) / 100} horas, así que cada hora vale {fmt(Number(employee.dailyRate) / weekHours)}. Faltar un día descuenta sus horas: {weekDays.filter((day) => hoursOf(day.weekday) > 0).map((day) => `${day.label} ${fmt((Number(employee.dailyRate) / weekHours) * hoursOf(day.weekday))}`).join(', ')}.</p>
+      {fixed && Number(employee.dailyRate) > 0 && weekDays.some((day) => times[day.weekday]) && (
+        <p className="pos-hint">
+          Cumpliendo sus {weekDays.filter((day) => times[day.weekday]).length} días cobra {fmt(employee.dailyRate)} completos.{' '}
+          {weekDays.some((day) => Number(pays[day.weekday]) > 0)
+            ? `Si falta: ${weekDays.filter((day) => Number(pays[day.weekday]) > 0).map((day) => `${day.label} -${fmt(pays[day.weekday])}`).join(', ')}.`
+            : weekHours > 0
+              ? `Sin monto por falta, se descuentan las horas del día a ${fmt(Number(employee.dailyRate) / weekHours)} la hora.`
+              : 'Sin monto por falta ni hora de salida, no se le descuenta nada.'}
+        </p>
       )}
       <div className="pos-inline-form">
         <label className="pos-field">
@@ -891,7 +898,7 @@ function RateRow({ token, businessId, employee, onSaved }: { token: string; busi
         )}
         {Number(rate) > 0 ? (type === 'FIXED' ? 'Se paga completo cada semana; con su horario puesto, el día que falta se le descuenta' : '') : <span className="is-short">Sin sueldo: no se le calcula nada</span>}</td>
       <td style={{ textAlign: 'left', whiteSpace: 'normal' }}>
-        {set.length ? (sameTime ? `Entra a las ${set[0].startTime}, ${set.length === 7 ? 'todos los días' : `${set.length} días`}` : `Hora de entrada en ${set.length} días`) : 'Sin hora de entrada: no se le cuentan retardos'}{type === 'FIXED' && !set.some((entry) => entry.endTime) ? '. Sin hora de salida no se le descuentan faltas' : ''}{' '}
+        {set.length ? (sameTime ? `Entra a las ${set[0].startTime}, ${set.length === 7 ? 'todos los días' : `${set.length} días`}` : `Hora de entrada en ${set.length} días`) : 'Sin hora de entrada: no se le cuentan retardos'}{type === 'FIXED' && !set.some((entry) => entry.endTime || entry.dayPay != null) ? '. Sin monto por falta no se le descuenta nada' : ''}{' '}
         <button type="button" className="pos-link" aria-expanded={scheduleOpen} onClick={() => setScheduleOpen(!scheduleOpen)}>{scheduleOpen ? 'Cerrar' : 'Cambiar horario'}</button>
       </td>
     </tr>,

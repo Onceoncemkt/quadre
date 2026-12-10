@@ -3540,7 +3540,7 @@ a.pos-link {
 }
 .pos-schedule-day label {
   display: grid;
-  grid-template-columns: 3rem auto;
+  grid-template-columns: 4.5rem auto;
   align-items: center;
   gap: 0.4rem;
 }

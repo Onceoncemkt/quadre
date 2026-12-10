@@ -226,10 +226,14 @@ function fixedAbsences({ schedules, workedDays, fixedAmount, startStr, endStr })
     const minutes = pactadaToMinutes(entry.endTime) - pactadaToMinutes(entry.startTime);
     return (minutes <= 0 ? minutes + 24 * 60 : minutes) / 60;
   };
-  const byWeekday = new Map((schedules || []).filter((entry) => shiftHours(entry) > 0).map((entry) => [entry.weekday, entry]));
-  const weekHours = [...byWeekday.values()].reduce((sum, entry) => sum + shiftHours(entry), 0);
-  if (!weekHours || !(fixedAmount > 0)) return { absences: [], discount: 0, hourValue: 0 };
-  const hourValue = fixedAmount / weekHours;
+  // Lo que cuesta faltar cada día: el monto que se le puso a ese día, o sus horas al valor
+  // de la hora (sueldo entre las horas de su semana) si solo tiene hora de salida.
+  const timed = (schedules || []).filter((entry) => shiftHours(entry) > 0);
+  const weekHours = timed.reduce((sum, entry) => sum + shiftHours(entry), 0);
+  const hourValue = weekHours > 0 && fixedAmount > 0 ? fixedAmount / weekHours : 0;
+  const costOf = (entry) => (entry.dayPay != null ? Number(entry.dayPay) : shiftHours(entry) * hourValue);
+  const byWeekday = new Map((schedules || []).filter((entry) => costOf(entry) > 0).map((entry) => [entry.weekday, entry]));
+  if (!byWeekday.size || !(fixedAmount > 0)) return { absences: [], discount: 0, hourValue: 0 };
   const todayStr = mxDayString(new Date());
   const absences = [];
   for (let date = parseDateOnly(startStr); dateOnlyString(date) <= endStr; date.setUTCDate(date.getUTCDate() + 1)) {
@@ -237,7 +241,7 @@ function fixedAbsences({ schedules, workedDays, fixedAmount, startStr, endStr })
     if (day >= todayStr) break;
     const entry = byWeekday.get(weekdayOfDayStr(day));
     if (!entry || workedDays.has(day)) continue;
-    absences.push({ date: day, pactada: entry.startTime, salida: entry.endTime, hours: Number(shiftHours(entry).toFixed(2)), discount: toMoney(shiftHours(entry) * hourValue) });
+    absences.push({ date: day, pactada: entry.startTime, salida: entry.endTime || null, hours: Number(shiftHours(entry).toFixed(2)), discount: toMoney(costOf(entry)) });
   }
   return { absences, discount: toMoney(absences.reduce((sum, item) => sum + item.discount, 0)), hourValue };
 }
