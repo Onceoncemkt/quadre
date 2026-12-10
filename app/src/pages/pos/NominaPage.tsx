@@ -32,6 +32,8 @@ function DayRow({ token, day, bucket, onSaved }: { token: string; day: string; b
   const punch: AttendancePunch | undefined = (bucket.days[day] || [])[0]
   const extra = (bucket.days[day] || []).length - 1
   const usual = bucket.employee.payType === 'HOURLY' ? bucket.employee.hourlyRate : null
+  // Quien cubre dos puestos tiene dos sueldos por hora: se elige con cuál trabajó ese día.
+  const second = bucket.employee.payType === 'HOURLY' && Number(bucket.employee.hourlyRate2) > 0 ? Number(bucket.employee.hourlyRate2) : 0
   const saved = { start: timeOf(punch?.clockIn || null), end: timeOf(punch?.clockOut || null), rate: punch?.hourlyRate != null ? String(punch.hourlyRate) : '', late: punch?.lateMinutes != null ? String(punch.lateMinutes) : '' }
   const [start, setStart] = useState(saved.start)
   const [end, setEnd] = useState(saved.end)
@@ -84,7 +86,18 @@ function DayRow({ token, day, bucket, onSaved }: { token: string; day: string; b
       <td><input aria-label={`Salida de ${bucket.employee.name}`} className="pos-time-input q-mono" type="time" disabled={busy} value={end} onChange={(event) => setEnd(event.target.value)} onBlur={() => save(now)} /></td>
       <td className="q-mono">{hoursText(hours)}</td>
       <td>
-        {hourly ? (
+        {hourly && second ? (
+          <select
+            aria-label={`Con cuál sueldo trabajó ${bucket.employee.name} este día`}
+            disabled={busy}
+            value={rate === '' ? '' : Number(rate) === second ? 'two' : 'other'}
+            onChange={(event) => { const next = event.target.value === 'two' ? String(second) : ''; setRate(next); save({ ...now, rate: next }) }}
+          >
+            <option value="">{bucket.employee.rateLabel || 'Sueldo 1'}, {fmt(usual)}</option>
+            <option value="two">{bucket.employee.rateLabel2 || 'Sueldo 2'}, {fmt(second)}</option>
+            {rate !== '' && Number(rate) !== second && <option value="other">Otra tarifa, {fmt(rate)}</option>}
+          </select>
+        ) : hourly ? (
           <input aria-label={`Tarifa por hora de ${bucket.employee.name} este día`} className="pos-tip-input q-mono" type="number" min={0} step="0.01" inputMode="decimal" placeholder={usual ? String(usual) : 'sin tarifa'} disabled={busy} value={rate} onChange={(event) => setRate(event.target.value)} onBlur={() => save(now)} onKeyDown={(event) => { if (event.key === 'Enter') (event.target as HTMLInputElement).blur() }} />
         ) : (
           <small>{bucket.employee.payType === 'FIXED' ? 'Sueldo fijo' : 'Por día'}</small>
@@ -131,7 +144,7 @@ function HoursTab({ token, locationId }: { token: string; locationId: string }) 
           <button type="button" className="pos-btn" disabled={day >= today()} onClick={() => setDay(shift(day, 1))}>Día siguiente</button>
         </div>
       </div>
-      <p className="pos-hint">Anota a qué hora entró y salió cada quien. Se guarda al salir de la casilla; quien no trabajó se deja en blanco. La tarifa solo se llena si ese día ganó distinto a lo de siempre. El retardo se calcula solo con su hora de entrada; si escribes los minutos, se cobran esos, a $2 cada uno.</p>
+      <p className="pos-hint">Anota a qué hora entró y salió cada quien. Se guarda al salir de la casilla; quien no trabajó se deja en blanco. La tarifa solo se llena si ese día ganó distinto a lo de siempre; quien tiene dos sueldos elige con cuál trabajó. El retardo se calcula solo con su hora de entrada; si escribes los minutos, se cobran esos, a $2 cada uno.</p>
       {error && <p className="pos-alert pos-alert-error" role="alert">{error}</p>}
       {!items && !error && <p className="pos-hint">Leyendo…</p>}
       {items && !items.length && <p className="pos-hint">No hay nadie dado de alta en el equipo. Agrégalos en Configuración.</p>}
@@ -503,6 +516,39 @@ const weekDays: Array<{ weekday: number; label: string }> = [
   { weekday: 1, label: 'Lun' }, { weekday: 2, label: 'Mar' }, { weekday: 3, label: 'Mié' }, { weekday: 4, label: 'Jue' }, { weekday: 5, label: 'Vie' }, { weekday: 6, label: 'Sáb' }, { weekday: 0, label: 'Dom' },
 ]
 
+// Segundo sueldo por hora, para quien cubre dos puestos, con el nombre de cada uno.
+function SecondRate({ token, businessId, employee, onSaved }: { token: string; businessId: string; employee: PayrollEmployee; onSaved: (next: PayrollEmployee) => void }) {
+  const [label, setLabel] = useState(employee.rateLabel || '')
+  const [label2, setLabel2] = useState(employee.rateLabel2 || '')
+  const [rate2, setRate2] = useState(employee.hourlyRate2 ? String(employee.hourlyRate2) : '')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [saved, setSaved] = useState(false)
+  return (
+    <form
+      className="pos-loan-pay pos-schedule"
+      onSubmit={(event) => {
+        event.preventDefault()
+        setBusy(true)
+        setError('')
+        posApi
+          .setPayRate(token, businessId, employee.id, { rateLabel: label.trim() || null, rateLabel2: label2.trim() || null, hourlyRate2: Number(rate2) > 0 ? Number(rate2) : null })
+          .then((data) => { onSaved({ ...data.employee, schedule: data.employee.schedule || employee.schedule }); setSaved(true) })
+          .catch((caught) => setError(caught instanceof Error ? caught.message : 'No se pudo guardar'))
+          .finally(() => setBusy(false))
+      }}
+    >
+      <p className="pos-hint">Para quien cubre dos puestos con sueldo distinto. Al anotar sus horas se elige con cuál trabajó ese día.</p>
+      <label><span>Nombre del sueldo de siempre</span><input type="text" maxLength={30} placeholder="Barra" value={label} onChange={(event) => { setSaved(false); setLabel(event.target.value) }} /></label>
+      <label><span>Nombre del segundo</span><input type="text" maxLength={30} placeholder="Mesas" value={label2} onChange={(event) => { setSaved(false); setLabel2(event.target.value) }} /></label>
+      <label><span>Segundo sueldo por hora $</span><input className="q-mono" type="number" min={0} step="0.0001" inputMode="decimal" placeholder="0" value={rate2} onChange={(event) => { setSaved(false); setRate2(event.target.value) }} /></label>
+      <button type="submit" className="pos-btn pos-btn-primary" disabled={busy}>Guardar segundo sueldo</button>
+      {saved && <span className="pos-hint" role="status">Guardado</span>}
+      {error && <p className="pos-alert pos-alert-error" role="alert">{error}</p>}
+    </form>
+  )
+}
+
 // Hora de entrada pactada de una persona, por día. Con ella se calculan los retardos.
 function ScheduleEditor({ token, employee, onSaved }: { token: string; employee: PayrollEmployee; onSaved: (schedule: Array<{ weekday: number; startTime: string }>) => void }) {
   const [times, setTimes] = useState<Record<number, string>>(() => Object.fromEntries((employee.schedule || []).map((entry) => [entry.weekday, entry.startTime])))
@@ -554,6 +600,7 @@ function RateRow({ token, businessId, employee, onSaved }: { token: string; busi
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [scheduleOpen, setScheduleOpen] = useState(false)
+  const [secondOpen, setSecondOpen] = useState(false)
   const set = employee.schedule || []
   const sameTime = set.length > 0 && set.every((entry) => entry.startTime === set[0].startTime)
 
@@ -583,12 +630,26 @@ function RateRow({ token, businessId, employee, onSaved }: { token: string; busi
       <td>
         <input aria-label={`Sueldo de ${employee.name}`} className="pos-tip-input q-mono" type="number" min={0} step="0.0001" inputMode="decimal" placeholder="0" disabled={busy} value={rate} onChange={(event) => setRate(event.target.value)} onBlur={() => save(type, rate)} onKeyDown={(event) => { if (event.key === 'Enter') (event.target as HTMLInputElement).blur() }} />
       </td>
-      <td style={{ textAlign: 'left' }}>{Number(rate) > 0 ? (type === 'HOURLY' ? `${fmt(Number(rate) * 8)} por un día de 8 horas` : type === 'FIXED' ? 'Se paga completo cada periodo, sin contar horas' : '') : <span className="is-short">Sin sueldo: no se le calcula nada</span>}</td>
+      <td style={{ textAlign: 'left', whiteSpace: 'normal' }}>
+        {type === 'HOURLY' && Number(rate) > 0 && (
+          <>
+            {Number(employee.hourlyRate2) > 0 ? `${employee.rateLabel || 'Sueldo 1'}. ${employee.rateLabel2 || 'Sueldo 2'}: ${fmt(employee.hourlyRate2)} por hora` : ''}{' '}
+            <button type="button" className="pos-link" aria-expanded={secondOpen} onClick={() => setSecondOpen(!secondOpen)}>{secondOpen ? 'Cerrar' : Number(employee.hourlyRate2) > 0 ? 'Cambiar segundo sueldo' : 'Agregar segundo sueldo'}</button>{' '}
+          </>
+        )}
+        {Number(rate) > 0 ? (type === 'FIXED' ? 'Se paga completo cada periodo, sin contar horas' : '') : <span className="is-short">Sin sueldo: no se le calcula nada</span>}</td>
       <td style={{ textAlign: 'left', whiteSpace: 'normal' }}>
         {set.length ? (sameTime ? `Entra a las ${set[0].startTime}, ${set.length === 7 ? 'todos los días' : `${set.length} días`}` : `Hora de entrada en ${set.length} días`) : 'Sin hora de entrada: no se le cuentan retardos'}{' '}
         <button type="button" className="pos-link" aria-expanded={scheduleOpen} onClick={() => setScheduleOpen(!scheduleOpen)}>{scheduleOpen ? 'Cerrar' : 'Cambiar horario'}</button>
       </td>
     </tr>,
+    secondOpen && type === 'HOURLY' && (
+      <tr key={`${employee.id}-second`}>
+        <td colSpan={5} style={{ textAlign: 'left', whiteSpace: 'normal' }}>
+          <SecondRate token={token} businessId={businessId} employee={employee} onSaved={onSaved} />
+        </td>
+      </tr>
+    ),
     scheduleOpen && (
       <tr key={`${employee.id}-schedule`}>
         <td colSpan={5} style={{ textAlign: 'left', whiteSpace: 'normal' }}>

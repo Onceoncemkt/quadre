@@ -37,6 +37,9 @@ const updateEmployeeSchema = z
     payType: z.enum(payTypes).optional(),
     dailyRate: z.union([z.coerce.number().nonnegative(), z.null()]).optional(),
     hourlyRate: z.union([z.coerce.number().nonnegative(), z.null()]).optional(),
+    hourlyRate2: z.union([z.coerce.number().nonnegative().max(100000), z.null()]).optional(),
+    rateLabel: z.union([z.string().trim().max(30), z.null()]).optional(),
+    rateLabel2: z.union([z.string().trim().max(30), z.null()]).optional(),
     biometricId: z.union([z.string().trim().min(1), z.null()]).optional(),
     locationId: z.union([z.string().trim().min(1), z.null()]).optional(),
     hiredAt: z.union([z.string().regex(/^\d{4}-\d{2}-\d{2}$/), z.null()]).optional(),
@@ -555,6 +558,9 @@ function serializeEmployee(employee) {
     payType: employee.payType,
     dailyRate: employee.dailyRate != null ? toMoney(employee.dailyRate) : null,
     hourlyRate: employee.hourlyRate != null ? toRate(employee.hourlyRate) : null,
+    hourlyRate2: employee.hourlyRate2 != null ? toRate(employee.hourlyRate2) : null,
+    rateLabel: employee.rateLabel || null,
+    rateLabel2: employee.rateLabel2 || null,
     needsReview: Boolean(employee.needsReview),
     biometricId: employee.biometricId,
     active: status === 'ACTIVO',
@@ -678,6 +684,9 @@ employeesRouter.patch(
       if (parsed.data.payType !== undefined) data.payType = parsed.data.payType;
       if (parsed.data.dailyRate !== undefined) data.dailyRate = parsed.data.dailyRate === null ? null : toMoney(parsed.data.dailyRate);
       if (parsed.data.hourlyRate !== undefined) data.hourlyRate = parsed.data.hourlyRate === null ? null : toRate(parsed.data.hourlyRate);
+      if (parsed.data.hourlyRate2 !== undefined) data.hourlyRate2 = parsed.data.hourlyRate2 === null || Number(parsed.data.hourlyRate2) === 0 ? null : toRate(parsed.data.hourlyRate2);
+      if (parsed.data.rateLabel !== undefined) data.rateLabel = parsed.data.rateLabel || null;
+      if (parsed.data.rateLabel2 !== undefined) data.rateLabel2 = parsed.data.rateLabel2 || null;
       if (parsed.data.biometricId !== undefined) data.biometricId = parsed.data.biometricId;
       if (parsed.data.locationId !== undefined) data.locationId = parsed.data.locationId;
       if (parsed.data.hiredAt !== undefined) data.hiredAt = parsed.data.hiredAt ? new Date(`${parsed.data.hiredAt}T00:00:00.000Z`) : null;
