@@ -1669,6 +1669,29 @@ async function main() {
       JSON.stringify({ rate: dpRate.status, why: why(dpRate), period: dpPeriod.status, whyPeriod: why(dpPeriod), row: dpRow && { d: dpRow.daysWorked, pay: dpRow.days?.map((item) => item.dayPay), total: dpRow.total } }),
     );
 
+    console.log('\nContraseña');
+    const { hashPassword } = require('../src/lib/auth');
+    const passUser = await prisma.user.create({ data: { email: `prueba-clave-${stamp}@quadre.test`, passwordHash: await hashPassword('clave-vieja-1'), name: 'Prueba clave' } });
+    // Un pase abierto hace un minuto, como el de otro dispositivo.
+    const oldPass = require('jsonwebtoken').sign({ userId: passUser.id, iat: Math.floor(Date.now() / 1000) - 60 }, process.env.JWT_SECRET || 'change-me', { expiresIn: '30d' });
+    const passBefore = await call('GET', '/me', null, oldPass);
+    const passWrong = await call('POST', '/auth/change-password', { currentPassword: 'no-es', newPassword: 'clave-nueva-1' }, oldPass);
+    const passShort = await call('POST', '/auth/change-password', { currentPassword: 'clave-vieja-1', newPassword: 'corta' }, oldPass);
+    const passChanged = await call('POST', '/auth/change-password', { currentPassword: 'clave-vieja-1', newPassword: 'clave-nueva-1' }, oldPass);
+    const passOldMe = await call('GET', '/me', null, oldPass);
+    const passOldPos = await call('GET', `/locations/${location.id}/pos/floor`, null, oldPass);
+    const passNewMe = await call('GET', '/me', null, passChanged.json.token);
+    const passOldLogin = await call('POST', '/auth/login', { email: passUser.email, password: 'clave-vieja-1' }, null);
+    const passNewLogin = await call('POST', '/auth/login', { email: passUser.email, password: 'clave-nueva-1' }, null);
+    const passMain = await call('GET', '/me');
+    await prisma.user.delete({ where: { id: passUser.id } });
+    check(
+      'cambiar la contraseña: pide la actual y 8 caracteres, cierra la sesión de los demás dispositivos, este sigue adentro con su pase nuevo, y la contraseña anterior ya no entra',
+      passBefore.status === 200 && passWrong.status === 403 && passShort.status === 400 && passChanged.status === 200 && Boolean(passChanged.json.token) &&
+        passOldMe.status === 401 && passOldMe.json.code === 'SESION_CERRADA' && passOldPos.status === 401 && passNewMe.status === 200 && passOldLogin.status === 401 && passNewLogin.status === 200 && passMain.status === 200,
+      JSON.stringify({ before: passBefore.status, wrong: passWrong.status, short: passShort.status, changed: passChanged.status, oldMe: passOldMe.status, oldPos: passOldPos.status, newMe: passNewMe.status, oldLogin: passOldLogin.status, newLogin: passNewLogin.status }),
+    );
+
     console.log('\nÁreas');
     const areaId = area.json.area?.id;
     const renamed = await call('PATCH', `/pos/areas/${areaId}`, { name: 'Salón principal' });
