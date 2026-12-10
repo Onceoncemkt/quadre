@@ -3286,3 +3286,46 @@ a.pos-link {
     color: var(--muted);
   }
 }
+
+/* Saldo de tarjeta del mes. */
+.pos-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+}
+.pos-card-head input {
+  min-height: 44px;
+}
+.pos-card-nums {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem 2rem;
+  margin: 1rem 0;
+  padding: 1rem 0;
+  border-top: 2px solid var(--ink);
+  border-bottom: 1px solid var(--rule);
+}
+.pos-card-nums dt {
+  font-weight: 700;
+}
+.pos-card-nums dd {
+  margin: 0;
+  font-size: 1.6rem;
+  font-weight: 700;
+}
+.pos-card-nums .is-main dd {
+  font-size: 2.2rem;
+}
+.pos-card-nums small {
+  color: var(--muted);
+}
+.pos-card-nums .is-short {
+  color: var(--red);
+}
+@media (max-width: 720px) {
+  .pos-card-nums {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

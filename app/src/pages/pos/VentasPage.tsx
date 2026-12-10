@@ -8,6 +8,7 @@ import { ProductStats } from './ProductStats'
 import { LiveCash } from './LiveCash'
 import { TurnPanel } from './TurnPanel'
 import { EnvelopesView } from './Envelopes'
+import { CardBalanceView } from './CardBalance'
 import { LoanList } from './Loans'
 import { PosNav } from './PosNav'
 import './pos.css'
@@ -62,7 +63,7 @@ export function VentasPage() {
   const staff = getPosStaff()
   // Administrar (ventas, corte, configuración, mapa) es solo de la cuenta; quien entra con PIN no.
   const canManage = !staff && Boolean(location && managerRoles.includes(location.role))
-  const [view, setView] = useState<'day' | 'cuts' | 'envelopes' | 'report' | 'tips' | 'alerts' | 'log' | 'products'>('day')
+  const [view, setView] = useState<'day' | 'cuts' | 'envelopes' | 'card' | 'report' | 'tips' | 'alerts' | 'log' | 'products'>('day')
   // El corte de caja también se puede hacer desde aquí, sin ir a Sala.
   const [cutOpen, setCutOpen] = useState(false)
   const [cutNotice, setCutNotice] = useState('')
@@ -153,6 +154,7 @@ export function VentasPage() {
           </button>
           <button type="button" className={`pos-tab${view === 'cuts' ? ' is-active' : ''}`} aria-pressed={view === 'cuts'} onClick={() => setView('cuts')}>Cortes</button>
           <button type="button" className={`pos-tab${view === 'envelopes' ? ' is-active' : ''}`} aria-pressed={view === 'envelopes'} onClick={() => setView('envelopes')}>Sobres</button>
+          <button type="button" className={`pos-tab${view === 'card' ? ' is-active' : ''}`} aria-pressed={view === 'card'} onClick={() => setView('card')}>Tarjeta</button>
           <button type="button" className={`pos-tab${view === 'report' ? ' is-active' : ''}`} aria-pressed={view === 'report'} onClick={() => { setView('report') }}>Reporte</button>
           <button type="button" className={`pos-tab${view === 'tips' ? ' is-active' : ''}`} aria-pressed={view === 'tips'} onClick={() => { setView('tips') }}>Propinas</button>
           <button type="button" className={`pos-tab${view === 'log' ? ' is-active' : ''}`} aria-pressed={view === 'log'} onClick={() => { setView('log') }}>Bitácora</button>
@@ -192,6 +194,7 @@ export function VentasPage() {
       )}
       {view === 'cuts' && token && <LoanList token={token} locationId={currentLocationId} refreshKey={cutKey} onChanged={() => setCutKey((value) => value + 1)} />}
       {view === 'cuts' && token && <TurnHistory key={cutKey} token={token} locationId={currentLocationId} />}
+      {view === 'card' && token && <CardBalanceView token={token} locationId={currentLocationId} />}
       {view === 'envelopes' && token && <EnvelopesView token={token} locationId={currentLocationId} />}
 
       {view === 'tips' && token && <TipsView token={token} locationId={currentLocationId} date={date} />}
@@ -444,6 +447,8 @@ const logLabels: Record<string, string> = {
   PRESTAMO_CAJA: 'Préstamo a la caja',
   PRESTAMO_PAGADO: 'Pagó un préstamo de la caja',
   SOBRE_NUEVO: 'Creó un sobre',
+  GASTO_TARJETA: 'Anotó un gasto con tarjeta',
+  GASTO_TARJETA_BORRADO: 'Quitó un gasto con tarjeta',
   SOBRE_ABONO: 'Abonó a un sobre',
   SOBRE_RETIRO: 'Retiró de un sobre',
   DESCUENTO: 'Dio un descuento',
