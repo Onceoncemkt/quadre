@@ -24,7 +24,7 @@ const hoursText = (hours: number) => (hours > 0 ? `${Math.round(hours * 100) / 1
 const mondayOf = (day: string) => shift(day, -((atNoon(day).getUTCDay() + 6) % 7))
 const fromNames: Record<string, string> = { CAJA: 'de la caja', SOBRE: 'de un sobre', TARJETA: 'con tarjeta o transferencia', OTRO: 'por fuera' }
 
-type Tab = 'hours' | 'file' | 'periods' | 'rates'
+type Tab = 'hours' | 'month' | 'file' | 'periods' | 'rates'
 
 // ---------- Horas del día, a mano ----------
 
@@ -206,6 +206,122 @@ function HoursTab({ token, locationId }: { token: string; locationId: string }) 
                   </tr>
                 ))}
               </tbody>
+            </table>
+          </div>
+        </>
+      )}
+    </section>
+  )
+}
+
+// ---------- Resumen del mes ----------
+
+const monthTitle = new Intl.DateTimeFormat('es-MX', { month: 'long', year: 'numeric', timeZone: 'America/Mexico_City' })
+
+// Lo trabajado en el mes por persona: días, horas, cómo se repartió por semana y cuánto va de sueldo.
+function MonthTab({ token, locationId }: { token: string; locationId: string }) {
+  const [month, setMonth] = useState(today().slice(0, 7))
+  const [items, setItems] = useState<AttendanceBucket[] | null>(null)
+  const [error, setError] = useState('')
+  const first = `${month}-01`
+  const [year, monthNumber] = month.split('-').map(Number)
+  const last = `${month}-${String(new Date(Date.UTC(year, monthNumber, 0)).getUTCDate()).padStart(2, '0')}`
+
+  useEffect(() => {
+    let cancelled = false
+    posApi
+      .attendance(token, locationId, first, last)
+      .then((data) => {
+        if (cancelled) return
+        setItems(data.items.filter((item) => Object.keys(item.days).length > 0))
+        setError('')
+      })
+      .catch((caught) => {
+        if (!cancelled) setError(caught instanceof Error ? caught.message : 'No se pudo leer el mes')
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [token, locationId, first, last])
+
+  // Las semanas del mes, de lunes a domingo, recortadas al mes.
+  const weeks: Array<{ from: string; to: string }> = []
+  for (let start = mondayOf(first); start <= last; start = shift(start, 7)) weeks.push({ from: start < first ? first : start, to: shift(start, 6) > last ? last : shift(start, 6) })
+
+  const rows = (items || []).map((bucket) => {
+    const days = Object.keys(bucket.days).filter((date) => date >= first && date <= last)
+    const hoursOn = (date: string) => (bucket.days[date] || []).reduce((sum, punch) => sum + punch.hours, 0)
+    const hours = days.reduce((sum, date) => sum + hoursOn(date), 0)
+    const late = days.reduce((sum, date) => sum + (bucket.days[date] || []).reduce((inner, punch) => inner + (punch.lateMinutes || 0), 0), 0)
+    const open = days.filter((date) => (bucket.days[date] || []).some((punch) => !punch.clockOut)).length
+    const employee = bucket.employee
+    // Sueldo que lleva, sin retardos ni bonos: el cálculo fino sale en el periodo.
+    const pay =
+      employee.payType === 'HOURLY'
+        ? days.reduce((sum, date) => sum + (bucket.days[date] || []).reduce((inner, punch) => inner + punch.hours * (punch.hourlyRate ?? employee.hourlyRate ?? 0), 0), 0)
+        : employee.payType === 'DAILY'
+          ? days.length * (employee.dailyRate || 0)
+          : null
+    return { bucket, days: days.length, hours, late, open, pay, byWeek: weeks.map((week) => days.filter((date) => date >= week.from && date <= week.to).reduce((sum, date) => sum + hoursOn(date), 0)) }
+  }).sort((a, b) => b.hours - a.hours)
+
+  const totalHours = rows.reduce((sum, row) => sum + row.hours, 0)
+  const totalPay = rows.reduce((sum, row) => sum + (row.pay || 0), 0)
+  const totalDays = rows.reduce((sum, row) => sum + row.days, 0)
+  return (
+    <section className="pos-report" aria-label="Resumen del mes">
+      <div className="pos-card-head">
+        <h3>Resumen de {monthTitle.format(atNoon(first))}</h3>
+        <label>
+          <span className="pos-sr">Mes</span>
+          <input type="month" value={month} max={today().slice(0, 7)} onChange={(event) => { if (event.target.value) setMonth(event.target.value) }} />
+        </label>
+      </div>
+      <p className="pos-hint">Lo trabajado en el mes con las horas que ya están anotadas. El sueldo es lo que lleva cada quien por sus horas o días, antes de retardos, bonos y descuentos; lo definitivo sale en "Periodos y pagos".</p>
+      {error && <p className="pos-alert pos-alert-error" role="alert">{error}</p>}
+      {!items && !error && <p className="pos-hint">Leyendo…</p>}
+      {items && !rows.length && <p className="pos-hint">No hay horas anotadas en este mes.</p>}
+      {rows.length > 0 && (
+        <>
+          <dl className="pos-card-nums pos-envelope-nums">
+            <div><dt>Horas trabajadas</dt><dd className="q-mono">{Math.round(totalHours * 10) / 10}</dd><small>{rows.length === 1 ? '1 persona' : `${rows.length} personas`}, {totalDays} {totalDays === 1 ? 'jornada' : 'jornadas'}</small></div>
+            <div><dt>Promedio por jornada</dt><dd className="q-mono">{totalDays ? `${Math.round((totalHours / totalDays) * 10) / 10} h` : ''}</dd></div>
+            <div className="is-main"><dt>Sueldos que lleva el mes</dt><dd className="q-mono">{fmt(Math.round(totalPay))}</dd><small>sin contar sueldos fijos, retardos ni bonos</small></div>
+          </dl>
+          <div className="pos-report-scroll">
+            <table className="pos-report-table">
+              <thead>
+                <tr>
+                  <th>Persona</th>
+                  <th>Días</th>
+                  <th>Horas</th>
+                  {weeks.map((week) => <th key={week.from}>{Number(week.from.slice(8))} al {Number(week.to.slice(8))}</th>)}
+                  <th>Retardo anotado</th>
+                  <th>Sueldo que lleva</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((row) => (
+                  <tr key={row.bucket.employee.id}>
+                    <th>{row.bucket.employee.name}<small>{row.bucket.employee.position}{row.open > 0 ? `, ${row.open} ${row.open === 1 ? 'día' : 'días'} sin salida anotada` : ''}</small></th>
+                    <td className="q-mono">{row.days}</td>
+                    <td className="q-mono"><strong>{hoursText(row.hours)}</strong></td>
+                    {row.byWeek.map((hours, index) => <td key={weeks[index].from} className="q-mono">{hoursText(hours)}</td>)}
+                    <td className="q-mono">{row.late > 0 ? `${row.late} min` : ''}</td>
+                    <td className="q-mono">{row.pay === null ? 'Fijo' : fmt(Math.round(row.pay))}</td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr>
+                  <th>Total</th>
+                  <td className="q-mono">{totalDays}</td>
+                  <td className="q-mono">{hoursText(totalHours)}</td>
+                  {weeks.map((week, index) => <td key={week.from} className="q-mono">{hoursText(rows.reduce((sum, row) => sum + row.byWeek[index], 0))}</td>)}
+                  <td />
+                  <td className="q-mono">{fmt(Math.round(totalPay))}</td>
+                </tr>
+              </tfoot>
             </table>
           </div>
         </>
@@ -778,6 +894,7 @@ export function NominaPage() {
 
   const tabs: Array<{ id: Tab; label: string }> = [
     { id: 'hours', label: 'Horas de la semana' },
+    { id: 'month', label: 'Resumen del mes' },
     { id: 'file', label: 'Archivo del checador' },
     { id: 'periods', label: 'Periodos y pagos' },
     { id: 'rates', label: 'Sueldos' },
@@ -806,6 +923,7 @@ export function NominaPage() {
       </header>
       {!canManage && <p className="pos-alert pos-alert-error" role="alert">La nómina la maneja la administración, desde su cuenta y sin PIN.</p>}
       {canManage && token && tab === 'hours' && <HoursTab token={token} locationId={location.id} />}
+      {canManage && token && tab === 'month' && <MonthTab token={token} locationId={location.id} />}
       {canManage && token && tab === 'file' && <FileTab token={token} locationId={location.id} onSeeWeek={() => setTab('hours')} />}
       {canManage && token && tab === 'periods' && <PeriodsTab token={token} locationId={location.id} businessId={location.businessId} role={location.role} />}
       {canManage && token && tab === 'rates' && <RatesTab token={token} businessId={location.businessId} />}
