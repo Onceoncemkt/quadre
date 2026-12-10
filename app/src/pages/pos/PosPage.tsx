@@ -2264,7 +2264,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                 )}
 
                 {payRows && !picked && (
-                  <div className="pos-sheet">
+                  <div className="pos-sheet pos-pay">
                     <h3>Cobrar {fmt(totalCents / 100)}</h3>
                     {Number(order.paid || 0) > 0 && <p className="pos-hint">Ya se cobraron {fmt(Number(order.paid))} de esta cuenta.</p>}
                     {inKitchen > 0 && (
@@ -2276,7 +2276,107 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                     {storedDiscount > 0 && (
                       <p className="pos-hint">Ya trae un descuento de {fmt(storedDiscount)}{order.discountReason ? `: ${order.discountReason}` : ''}. Para cambiarlo, regresa y quítalo.</p>
                     )}
+                    {payRows.length === 1 && (
+                      <>
+                        <section className="pos-pay-part">
+                          <h4>Forma de pago</h4>
+                          <div className="pos-pay-methods" role="group" aria-label="Forma de pago">
+                            {payMethodLabels.map((method) => (
+                              <button key={method.value} type="button" className={`pos-pay-method${payRows[0].method === method.value ? ' is-active' : ''}`} aria-pressed={payRows[0].method === method.value} disabled={courtesy} onClick={() => updatePayRow(0, { method: method.value, received: '' })}>
+                                {method.label}
+                              </button>
+                            ))}
+                          </div>
+                        </section>
+                        {!courtesy && (
+                          <section className="pos-pay-part">
+                            <h4>Propina</h4>
+                            <div className="pos-inline-form">
+                              <button type="button" className={`pos-btn${Number(payRows[0].tip || 0) === 0 ? ' is-active' : ''}`} onClick={() => updatePayRow(0, { tip: '' })}>Sin propina</button>
+                              {print.tips.map((percent) => {
+                                const value = (Math.round((totalCents * percent) / 100) / 100).toFixed(2)
+                                return (
+                                  <button key={percent} type="button" className={`pos-btn${payRows[0].tip === value ? ' is-active' : ''}`} onClick={() => updatePayRow(0, { tip: value })}>
+                                    {percent}%, {fmt(Number(value))}
+                                  </button>
+                                )
+                              })}
+                              <label className="pos-field">
+                                Otra cantidad $
+                                <input aria-label="Propina" type="number" min={0} step="0.01" inputMode="decimal" placeholder="0.00" value={payRows[0].tip} onChange={(event) => updatePayRow(0, { tip: event.target.value })} />
+                              </label>
+                            </div>
+                          </section>
+                        )}
+                        {payRows[0].method === 'EFECTIVO' && !courtesy && (() => {
+                          const dueCents = Math.round((Number(payRows[0].amount || 0) + Number(payRows[0].tip || 0)) * 100)
+                          const change = Math.round(Number(payRows[0].received || 0) * 100) - dueCents
+                          return (
+                            <section className="pos-pay-part">
+                              <h4>Con cuánto paga y cuánto se le da de cambio</h4>
+                              <div className="pos-change">
+                                <label className="pos-field">
+                                  Recibí $
+                                  <input aria-label="Con cuánto paga" type="number" min={0} step="0.01" inputMode="decimal" placeholder="0.00" value={payRows[0].received || ''} onChange={(event) => updatePayRow(0, { received: event.target.value })} />
+                                </label>
+                                <button type="button" className="pos-btn" onClick={() => updatePayRow(0, { received: (dueCents / 100).toFixed(2) })}>Exacto</button>
+                                {[50, 100, 200, 500, 1000].filter((bill) => bill * 100 >= dueCents).slice(0, 4).map((bill) => (
+                                  <button key={bill} type="button" className="pos-btn" onClick={() => updatePayRow(0, { received: String(bill) })}>${bill}</button>
+                                ))}
+                                <strong className={`pos-change-due${Number(payRows[0].received) > 0 && change < 0 ? ' is-short' : ''}`} role="status">
+                                  {!(Number(payRows[0].received) > 0) ? 'Escribe con cuánto paga para ver el cambio' : change >= 0 ? `Cambio: ${fmt(change / 100)}` : `Le faltan ${fmt(-change / 100)}`}
+                                </strong>
+                              </div>
+                            </section>
+                          )
+                        })()}
+                      </>
+                    )}
+                    {payRows.length > 1 && (
+                      <section className="pos-pay-part">
+                        <h4>Pagos</h4>
+                    {payRows.map((row, index) => (
+                      <div key={index} className="pos-pay-row">
+                        <select aria-label="Forma de pago" value={row.method} onChange={(event) => updatePayRow(index, { method: event.target.value as PayMethod })}>
+                          {payMethodLabels.map((method) => (
+                            <option key={method.value} value={method.value}>{method.label}</option>
+                          ))}
+                        </select>
+                        <label className="pos-field">
+                          Monto
+                          <input type="number" min={0} step="0.01" inputMode="decimal" value={row.amount} onChange={(event) => updatePayRow(index, { amount: event.target.value })} />
+                        </label>
+                        <label className="pos-field">
+                          Propina
+                          <input type="number" min={0} step="0.01" inputMode="decimal" value={row.tip} onChange={(event) => updatePayRow(index, { tip: event.target.value })} />
+                        </label>
+                        {row.method === 'EFECTIVO' && !courtesy && (
+                          <div className="pos-change">
+                            <label className="pos-field">
+                              Recibí
+                              <input aria-label="Con cuánto paga" type="number" min={0} step="0.01" inputMode="decimal" placeholder="Con cuánto paga" value={row.received || ''} onChange={(event) => updatePayRow(index, { received: event.target.value })} />
+                            </label>
+                            {[100, 200, 500, 1000].filter((bill) => bill * 100 >= Math.round((Number(row.amount || 0) + Number(row.tip || 0)) * 100)).slice(0, 3).map((bill) => (
+                              <button key={bill} type="button" className="pos-btn" onClick={() => updatePayRow(index, { received: String(bill) })}>${bill}</button>
+                            ))}
+                            {Number(row.received) > 0 && (() => {
+                              const change = Math.round(Number(row.received) * 100) - Math.round((Number(row.amount || 0) + Number(row.tip || 0)) * 100)
+                              return (
+                                <strong className={`pos-change-due${change < 0 ? ' is-short' : ''}`} role="status">
+                                  {change >= 0 ? `Cambio: ${fmt(change / 100)}` : `Le faltan ${fmt(-change / 100)}`}
+                                </strong>
+                              )
+                            })()}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                      </section>
+                    )}
                     {canAuthorize && !order.employeeDeal && storedDiscount === 0 && (
+                      <section className="pos-pay-part">
+                        <h4>Descuento o cortesía</h4>
+                    {(
                       <div className="pos-inline-form">
                         <label className="pos-field">
                           Descuento
@@ -2315,6 +2415,10 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                         <input aria-label={courtesy ? 'Motivo de la cortesía' : 'Motivo del descuento'} placeholder={courtesy ? 'Motivo de la cortesía' : 'Motivo del descuento'} maxLength={200} value={discountReason} onChange={(event) => setDiscountReason(event.target.value)} />
                       </label>
                     )}
+                      </section>
+                    )}
+                    <section className="pos-pay-part">
+                      <h4>Dividir la cuenta</h4>
                     <div className="pos-inline-form">
                       <span className="pos-hint">Dividir entre</span>
                       <button type="button" className="pos-btn" aria-label="Una parte menos" onClick={() => setSplitInto((value) => Math.max(2, value - 1))}>−</button>
@@ -2323,53 +2427,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                       <button type="button" className="pos-btn" onClick={splitEqually}>Partes iguales</button>
                       {!order.employeeDeal && <button type="button" className="pos-btn" onClick={() => setPicked({})}>Por producto</button>}
                     </div>
-                    {payRows.map((row, index) => (
-                      <div key={index} className="pos-pay-row">
-                        <select aria-label="Forma de pago" value={row.method} onChange={(event) => updatePayRow(index, { method: event.target.value as PayMethod })}>
-                          {payMethodLabels.map((method) => (
-                            <option key={method.value} value={method.value}>{method.label}</option>
-                          ))}
-                        </select>
-                        <label className="pos-field">
-                          Monto
-                          <input type="number" min={0} step="0.01" inputMode="decimal" value={row.amount} onChange={(event) => updatePayRow(index, { amount: event.target.value })} />
-                        </label>
-                        <label className="pos-field">
-                          Propina
-                          <input type="number" min={0} step="0.01" inputMode="decimal" value={row.tip} onChange={(event) => updatePayRow(index, { tip: event.target.value })} />
-                        </label>
-                        {row.method === 'EFECTIVO' && !courtesy && (
-                          <div className="pos-change">
-                            <label className="pos-field">
-                              Recibí
-                              <input aria-label="Con cuánto paga" type="number" min={0} step="0.01" inputMode="decimal" placeholder="Con cuánto paga" value={row.received || ''} onChange={(event) => updatePayRow(index, { received: event.target.value })} />
-                            </label>
-                            {[100, 200, 500, 1000].filter((bill) => bill * 100 >= Math.round((Number(row.amount || 0) + Number(row.tip || 0)) * 100)).slice(0, 3).map((bill) => (
-                              <button key={bill} type="button" className="pos-btn" onClick={() => updatePayRow(index, { received: String(bill) })}>${bill}</button>
-                            ))}
-                            {Number(row.received) > 0 && (() => {
-                              const change = Math.round(Number(row.received) * 100) - Math.round((Number(row.amount || 0) + Number(row.tip || 0)) * 100)
-                              return (
-                                <strong className={`pos-change-due${change < 0 ? ' is-short' : ''}`} role="status">
-                                  {change >= 0 ? `Cambio: ${fmt(change / 100)}` : `Le faltan ${fmt(-change / 100)}`}
-                                </strong>
-                              )
-                            })()}
-                          </div>
-                        )}
-                      </div>
-                    ))}
-                    {print.tips.length > 0 && payRows.length === 1 && (
-                      <div className="pos-inline-form">
-                        <span className="pos-hint">Propina</span>
-                        {print.tips.map((percent) => (
-                          <button key={percent} type="button" className="pos-btn" onClick={() => updatePayRow(0, { tip: (Math.round((totalCents * percent) / 100) / 100).toFixed(2) })}>
-                            {percent}%
-                          </button>
-                        ))}
-                        <button type="button" className="pos-btn" onClick={() => updatePayRow(0, { tip: '' })}>Sin propina</button>
-                      </div>
-                    )}
+                    </section>
                     {tipCents > 0 && (
                       <div className="pos-total">
                         <span>Con propina de {fmt(tipCents / 100)}</span>
