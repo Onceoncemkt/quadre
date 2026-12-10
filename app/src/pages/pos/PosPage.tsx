@@ -983,6 +983,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
       // desde qué dispositivo se pida. Sin ella, se abre la impresión del navegador.
       if (billPrinter) {
         const sent = await posApi.printBill(token, order.id)
+        setOrder((current) => (current && current.id === order.id ? { ...current, billPrinted: true } : current))
         setNotice(`Cuenta enviada a la impresora ${sent.printer}`)
         return
       }
@@ -2377,7 +2378,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                     ))}
                       </section>
                     )}
-                    {canAuthorize && !order.employeeDeal && storedDiscount === 0 && (
+                    {canAuthorize && !order.employeeDeal && storedDiscount === 0 && !order.billPrinted && (
                       <details className="pos-pay-part pos-pay-fold" open={discountCents > 0 || courtesy || undefined}>
                         <summary><span>Descuento o cortesía</span><strong className="q-mono">{courtesy ? 'Cortesía' : discountCents > 0 ? `-${fmt(discountCents / 100)}` : 'Ninguno'}</strong></summary>
                     {(
@@ -2555,7 +2556,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                     {storedDiscount > 0 && (
                       <div className="pos-discount-line">
                         <span>Subtotal {fmt(order.subtotal)}. Descuento de {fmt(storedDiscount)}{order.discountReason ? `: ${order.discountReason}` : ''}{order.discountByName ? `, autorizó ${order.discountByName}` : ''}</span>
-                        {canAuthorize && Number(order.paid || 0) === 0 && (
+                        {canAuthorize && Number(order.paid || 0) === 0 && !order.billPrinted && (
                           <button type="button" className="pos-link" disabled={busy} onClick={() => saveEarlyDiscount(0, '')}>Quitar descuento</button>
                         )}
                       </div>
@@ -2588,7 +2589,10 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                         Enviar todo junto ({pendingToSend})
                       </button>
                     )}
-                    {canAuthorize && !order.employeeDeal && storedDiscount === 0 && Number(order.paid || 0) === 0 && visibleItems.length > 0 && (
+                    {canAuthorize && !order.employeeDeal && order.billPrinted && Number(order.paid || 0) === 0 && (
+                      <p className="pos-hint">La cuenta ya se imprimió: ya no admite descuento ni cortesía.</p>
+                    )}
+                    {canAuthorize && !order.employeeDeal && !order.billPrinted && storedDiscount === 0 && Number(order.paid || 0) === 0 && visibleItems.length > 0 && (
                       <button type="button" className="pos-btn pos-btn-block" disabled={busy} onClick={() => setEarly({ value: '', percent: false, reason: '' })}>
                         Poner descuento
                       </button>

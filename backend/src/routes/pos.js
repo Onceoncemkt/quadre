@@ -484,6 +484,8 @@ async function pinTaken(businessId, pinValue, exceptId) {
 
 // Un mesero con PIN solo trabaja sus propias cuentas; quien puede autorizar
 // entra a todas. Sin PIN (cuenta de administración) no hay restricción.
+const billPrintedMessage = 'La cuenta ya se imprimió: el descuento o la cortesía se ponen antes de imprimirla';
+
 // Cobrar es de la caja (la cuenta de administración, sin PIN) y de quien tenga el permiso.
 // Con PIN y sin permiso solo se imprime la cuenta.
 function requireCanCharge(staff) {
@@ -577,6 +579,7 @@ function presentOrder(order) {
     total: fromCents(Math.max(0, subtotal - discount)),
     // Cuando se cobra por partes: lo ya pagado y lo que falta.
     paid: fromCents(paidCents(order.payments)),
+    billPrinted: Boolean(order.billPrintedAt),
     due: fromCents(Math.max(0, subtotal - discount - paidCents(order.payments))),
     ...(deal
       ? {
@@ -1521,6 +1524,8 @@ posRouter.post(
         total: fromCents(total),
       }),
     );
+    // La cuenta completa ya está en manos del cliente: desde aquí no se le mueve el descuento.
+    if (!seat && openOrderStatuses.includes(full.status)) await prisma.posOrder.update({ where: { id: full.id }, data: { billPrintedAt: new Date() } });
     const printedBefore = await prisma.posLog.count({ where: { orderId: full.id, action: { in: ['IMPRESION_CUENTA', 'REIMPRESION'] } } });
     await audit(req, location, printedBefore ? 'REIMPRESION' : 'IMPRESION_CUENTA', `${table || `Cuenta ${full.folio}`}${printedBefore ? `, impresión número ${printedBefore + 1}` : ''}`, { amount: fromCents(total), orderId: full.id });
     res.status(201).json({ ok: true, printer: printer.name });
@@ -1810,10 +1815,11 @@ posRouter.post(
     });
 
     await prisma.$transaction(rows.map((data) => prisma.posOrderItem.create({ data })));
-    // Si ya había pedido la cuenta y agregan algo, la orden vuelve a abierta.
+    // Si ya había pedido la cuenta y agregan algo, la orden vuelve a abierta
+    // y la cuenta impresa deja de valer: hay que imprimirla otra vez.
     const updated = await prisma.posOrder.update({
       where: { id: order.id },
-      data: { status: 'ABIERTA' },
+      data: { status: 'ABIERTA', billPrintedAt: null },
       include: orderInclude,
     });
     res.status(201).json({ ok: true, order: presentOrder(updated) });
@@ -2096,7 +2102,8 @@ posRouter.post(
     if (order.status !== 'ABIERTA') throw new HttpError(409, 'La orden no está abierta');
     const updated = await prisma.posOrder.update({
       where: { id: order.id },
-      data: { status: 'PIDIO_CUENTA' },
+      // Pedir la cuenta es imprimirla (también cuando sale por el navegador, sin impresora).
+      data: { status: 'PIDIO_CUENTA', billPrintedAt: new Date() },
       include: orderInclude,
     });
     res.json({ ok: true, order: presentOrder(updated) });
@@ -2274,6 +2281,7 @@ posRouter.post(
       // Ya lo autorizó alguien al ponerlo: cualquiera puede cobrarlo.
       discountByName = order.discountByName;
     } else if (discountCents > 0 && !isEmployee) {
+      if (order.billPrintedAt) throw new HttpError(409, billPrintedMessage);
       const authorizer = await requireAuthorizer(req, location, membership);
       if (!discountReason || discountReason.length < 2) throw new HttpError(400, courtesy ? 'Escribe el motivo de la cortesía' : 'Escribe el motivo del descuento');
       discountByName = await actorName(req, authorizer);
@@ -2338,6 +2346,7 @@ posRouter.post(
     const { order, location, membership } = await requireOrderAccess(req.userId, req.params.orderId);
     if (!openOrderStatuses.includes(order.status)) throw new HttpError(409, 'La orden ya está cerrada');
     if (isTab(order)) throw new HttpError(400, 'El descuento de esta cuenta lo pone el sistema');
+    if (order.billPrintedAt) throw new HttpError(409, billPrintedMessage);
     const authorizer = await requireAuthorizer(req, location, membership);
     const { discount, discountReason } = z.object({ discount: z.coerce.number().min(0).max(1000000), discountReason: z.string().trim().max(200).optional() }).parse(req.body);
     const [items, payments] = await Promise.all([

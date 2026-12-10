@@ -1306,6 +1306,9 @@ async function main() {
     const earlyTooMuch = await call('POST', `/pos/orders/${earlyId}/discount`, { discount: 999999, discountReason: 'Todo' });
     const earlySet = await call('POST', `/pos/orders/${earlyId}/discount`, { discount: 30, discountReason: 'Tardó el platillo' });
     await call('POST', `/pos/orders/${earlyId}/print-bill`);
+    const earlyAfterPrint = await call('POST', `/pos/orders/${earlyId}/discount`, { discount: 50, discountReason: 'Ya impresa' });
+    const earlyGiftAfterPrint = await call('POST', `/pos/orders/${earlyId}/pay`, { courtesy: true, discountReason: 'Ya impresa', payments: [] });
+    const earlyPrinted = (await call('GET', `/pos/orders/${earlyId}`)).json.order;
     const earlyByItem = await call('POST', `/pos/orders/${earlyId}/pay-items`, { items: [{ itemId: earlyFull?.items?.[0]?.id, quantity: 1 }], payments: [{ method: 'EFECTIVO', amount: 1 }] });
     staffToken = waiterToken;
     const earlyWrong = await call('POST', `/pos/orders/${earlyId}/pay`, { payments: [{ method: 'EFECTIVO', amount: Number(earlyFull?.total) }] });
@@ -1319,9 +1322,10 @@ async function main() {
     await call('POST', `/pos/orders/${earlyOther.json.order?.id}/cancel`, { reason: 'Prueba' });
     staffToken = tokenForEarly;
     check(
-      'descuento antes de cobrar: lo pone un gerente con su motivo, la cuenta ya sale con el total rebajado, el mesero la cobra así sin poder cambiarlo, y se puede quitar',
+      'descuento antes de cobrar: lo pone un gerente con su motivo, la cuenta ya sale con el total rebajado, el mesero la cobra así sin poder cambiarlo, y se puede quitar; ya impresa la cuenta no admite descuento ni cortesía',
       earlyWaiter.status === 403 && earlyNoReason.status === 400 && earlyTooMuch.status === 400 && earlySet.status === 200 &&
         Math.round(Number(earlySet.json.order?.total) * 100) === Math.round((Number(earlyFull?.total) - 30) * 100) && earlySet.json.order?.discountReason === 'Tardó el platillo' && Boolean(earlySet.json.order?.discountByName) &&
+        earlyAfterPrint.status === 409 && earlyGiftAfterPrint.status === 409 && earlyPrinted?.billPrinted === true && Number(earlyPrinted?.discount) === 30 &&
         earlyByItem.status === 409 && earlyWrong.status === 400 && earlyPaid.status === 200 && Number(earlyPaid.json.order?.discount) === 30 && earlyPaid.json.order?.discountReason === 'Tardó el platillo' && earlyPaid.json.order?.status === 'PAGADA' &&
         earlyPut.status === 200 && earlyCleared.status === 200 && Number(earlyCleared.json.order?.discount) === 0 && earlyCleared.json.order?.discountByName === null,
       JSON.stringify({ waiter: earlyWaiter.status, noReason: earlyNoReason.status, tooMuch: earlyTooMuch.status, set: earlySet.status, total: [earlyFull?.total, earlySet.json.order?.total], byItem: earlyByItem.status, wrong: earlyWrong.status, paid: earlyPaid.status, why: why(earlyPaid), cleared: earlyCleared.status }),
@@ -1571,7 +1575,7 @@ async function main() {
     staffToken = tokenForCharge;
     check(
       'quién cobra: con PIN y sin permiso se comanda y se imprime la cuenta pero no se cobra, ni completa ni por producto; la cobra la caja, y el permiso solo lo da la administración',
-      noChargeStaff.json.staff?.canCharge === false && noChargeLogin.json.staff?.canCharge === false && noChargeOrder.status === 201 && noChargePrint.status === 200 && noChargePay.status === 403 && noChargeItems.status === 403 &&
+      noChargeStaff.json.staff?.canCharge === false && noChargeLogin.json.staff?.canCharge === false && noChargeOrder.status === 201 && noChargePrint.status === 201 && noChargePay.status === 403 && noChargeItems.status === 403 &&
         noChargeSelfGrant.status === 403 && noChargeTill.status === 200 && noChargeGrant.status === 200 && noChargeGrant.json.staff?.canCharge === true && noChargeAgain.json.staff?.canCharge === true,
       JSON.stringify({ staff: noChargeStaff.status, why: why(noChargeStaff), login: noChargeLogin.status, order: noChargeOrder.status, whyOrder: why(noChargeOrder), print: noChargePrint.status, pay: noChargePay.status, items: noChargeItems.status, self: noChargeSelfGrant.status, till: noChargeTill.status, whyTill: why(noChargeTill), grant: noChargeGrant.status }),
     );

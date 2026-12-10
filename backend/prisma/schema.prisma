@@ -1156,6 +1156,8 @@ model PosOrder {
   cancelReason String?
   cancelledByName String? // quién autorizó cancelar la cuenta completa
   discountByName String?  // quién autorizó el descuento o la cortesía
+  // Cuándo se imprimió la cuenta. Ya impresa no admite descuento ni cortesía; si agregan algo, se borra.
+  billPrintedAt  DateTime?
   discountReason String?
   discountKind   String?  // CORTESIA cuando la cuenta se regaló completa
 

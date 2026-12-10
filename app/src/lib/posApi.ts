@@ -184,6 +184,8 @@ export type Order = {
   // Descuento puesto antes de cobrar: quién lo autorizó y por qué.
   discountByName?: string | null
   discountReason?: string | null
+  // La cuenta ya se imprimió: no admite descuento ni cortesía.
+  billPrinted?: boolean
   total: string
   // Cuando se cobra por partes: lo ya pagado y lo que falta.
   paid?: string
