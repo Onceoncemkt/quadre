@@ -1616,22 +1616,23 @@ async function main() {
       JSON.stringify({ a: hrPunchA.status, b: hrPunchB.status, why: why(hrPunchB), period: hrPeriod.status, whyPeriod: why(hrPeriod), row: hrRow && { d: hrRow.daysWorked, pay: hrRow.days?.map((item) => item.dayPay), late: hrRow.tardinessDiscount, total: hrRow.total }, fixed: hrFixedRow && { t: hrFixedRow.total, d: hrFixedRow.daysWorked, a: hrFixedRow.absences, disc: hrFixedRow.absenceDiscount }, sched: hrSchedule.status }),
     );
 
-    // Por día con montos distintos según el día de la semana: día completo y medio día.
+    // Por día con medio día: hasta 5 horas cobra el medio día; con más, el día completo sin tope.
     staffToken = '';
     const dpWho = hrWho;
-    const dpDayA = new Date(new Date(`${payDay}T12:00:00-06:00`).getTime() - 6 * 86400000).toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' });
-    const dpDayB = new Date(new Date(`${payDay}T12:00:00-06:00`).getTime() - 5 * 86400000).toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' });
-    await call('PATCH', `/businesses/${business.id}/employees/${dpWho}`, { payType: 'DAILY', dailyRate: 450 });
-    const dpSchedule = await call('PUT', `/employees/${dpWho}/schedule`, { schedule: [{ weekday: new Date(`${dpDayB}T12:00:00.000Z`).getUTCDay(), startTime: '13:00', endTime: '18:00', dayPay: 225 }] });
-    await call('POST', `/employees/${dpWho}/attendance`, { clockIn: `${dpDayA}T13:00:00-06:00`, clockOut: `${dpDayA}T22:00:00-06:00` });
-    await call('POST', `/employees/${dpWho}/attendance`, { clockIn: `${dpDayB}T13:00:00-06:00`, clockOut: `${dpDayB}T18:00:00-06:00` });
-    const dpPeriod = await call('POST', `/businesses/${business.id}/payroll-periods`, { startDate: dpDayA, endDate: dpDayB });
+    const dpDay = (back) => new Date(new Date(`${payDay}T12:00:00-06:00`).getTime() - back * 86400000).toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' });
+    const dpRate = await call('PATCH', `/businesses/${business.id}/employees/${dpWho}`, { payType: 'DAILY', dailyRate: 450, halfDayHours: 5, halfDayPay: 225 });
+    await call('PUT', `/employees/${dpWho}/schedule`, { schedule: [] });
+    await call('POST', `/employees/${dpWho}/attendance`, { clockIn: `${dpDay(8)}T13:00:00-06:00`, clockOut: `${dpDay(8)}T18:00:00-06:00` });
+    await call('POST', `/employees/${dpWho}/attendance`, { clockIn: `${dpDay(7)}T13:00:00-06:00`, clockOut: `${dpDay(7)}T18:30:00-06:00` });
+    await call('POST', `/employees/${dpWho}/attendance`, { clockIn: `${dpDay(6)}T13:00:00-06:00`, clockOut: `${dpDay(6)}T23:30:00-06:00` });
+    await call('POST', `/employees/${dpWho}/attendance`, { clockIn: `${dpDay(5)}T13:00:00-06:00`, clockOut: `${dpDay(5)}T16:00:00-06:00` });
+    const dpPeriod = await call('POST', `/businesses/${business.id}/payroll-periods`, { startDate: dpDay(8), endDate: dpDay(5) });
     const dpRow = ((await call('GET', `/payroll-periods/${dpPeriod.json.period?.id}`)).json.rows || []).find((row) => row.employeeId === dpWho);
     staffToken = tokenForPayroll;
     check(
-      'nómina por día: el día completo paga el sueldo de siempre y el día con su propio monto (medio día) paga ese monto; el día que no viene no cobra',
-      dpSchedule.status === 200 && dpSchedule.json.schedule?.[0]?.dayPay === 225 && dpPeriod.status === 201 && dpRow?.daysWorked === 2 && dpRow?.days?.[0]?.dayPay === 450 && dpRow?.days?.[1]?.dayPay === 225 && dpRow?.total === 675,
-      JSON.stringify({ sched: dpSchedule.status, why: why(dpSchedule), period: dpPeriod.status, whyPeriod: why(dpPeriod), row: dpRow && { d: dpRow.daysWorked, pay: dpRow.days?.map((item) => item.dayPay), total: dpRow.total } }),
+      'nómina por día con medio día: hasta 5 horas cobra el medio día, con más horas el día completo sin tope, y el día que no viene no cobra',
+      dpRate.status === 200 && dpRate.json.employee?.halfDayPay === 225 && dpPeriod.status === 201 && dpRow?.daysWorked === 4 && JSON.stringify(dpRow?.days?.map((item) => item.dayPay)) === '[225,450,450,225]' && dpRow?.days?.[0]?.halfDay === true && dpRow?.days?.[2]?.halfDay === false && dpRow?.total === 1350,
+      JSON.stringify({ rate: dpRate.status, why: why(dpRate), period: dpPeriod.status, whyPeriod: why(dpPeriod), row: dpRow && { d: dpRow.daysWorked, pay: dpRow.days?.map((item) => item.dayPay), total: dpRow.total } }),
     );
 
     console.log('\nÁreas');

@@ -540,6 +540,9 @@ model Employee {
   hourlyRate  Decimal? @db.Decimal(12, 4) // con cuatro decimales: hay tarifas como 42.2222 (380 entre 9 horas)
   // Segundo sueldo por hora, para quien cubre dos puestos (barra y mesas, por ejemplo), con el nombre de cada uno.
   hourlyRate2 Decimal? @db.Decimal(12, 4)
+  // Quien cobra por día: hasta cuántas horas cuenta como medio día y cuánto se paga. Con más horas es día completo.
+  halfDayHours Decimal? @db.Decimal(5, 2)
+  halfDayPay   Decimal? @db.Decimal(12, 2)
   rateLabel   String?
   rateLabel2  String?
   needsReview Boolean  @default(false)

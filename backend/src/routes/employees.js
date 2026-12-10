@@ -38,6 +38,8 @@ const updateEmployeeSchema = z
     dailyRate: z.union([z.coerce.number().nonnegative(), z.null()]).optional(),
     hourlyRate: z.union([z.coerce.number().nonnegative(), z.null()]).optional(),
     hourlyRate2: z.union([z.coerce.number().nonnegative().max(100000), z.null()]).optional(),
+    halfDayHours: z.union([z.coerce.number().nonnegative().max(24), z.null()]).optional(),
+    halfDayPay: z.union([z.coerce.number().nonnegative().max(1000000), z.null()]).optional(),
     rateLabel: z.union([z.string().trim().max(30), z.null()]).optional(),
     rateLabel2: z.union([z.string().trim().max(30), z.null()]).optional(),
     biometricId: z.union([z.string().trim().min(1), z.null()]).optional(),
@@ -559,6 +561,8 @@ function serializeEmployee(employee) {
     dailyRate: employee.dailyRate != null ? toMoney(employee.dailyRate) : null,
     hourlyRate: employee.hourlyRate != null ? toRate(employee.hourlyRate) : null,
     hourlyRate2: employee.hourlyRate2 != null ? toRate(employee.hourlyRate2) : null,
+    halfDayHours: employee.halfDayHours != null ? Number(employee.halfDayHours) : null,
+    halfDayPay: employee.halfDayPay != null ? toMoney(employee.halfDayPay) : null,
     rateLabel: employee.rateLabel || null,
     rateLabel2: employee.rateLabel2 || null,
     needsReview: Boolean(employee.needsReview),
@@ -685,6 +689,8 @@ employeesRouter.patch(
       if (parsed.data.dailyRate !== undefined) data.dailyRate = parsed.data.dailyRate === null ? null : toMoney(parsed.data.dailyRate);
       if (parsed.data.hourlyRate !== undefined) data.hourlyRate = parsed.data.hourlyRate === null ? null : toRate(parsed.data.hourlyRate);
       if (parsed.data.hourlyRate2 !== undefined) data.hourlyRate2 = parsed.data.hourlyRate2 === null || Number(parsed.data.hourlyRate2) === 0 ? null : toRate(parsed.data.hourlyRate2);
+      if (parsed.data.halfDayHours !== undefined) data.halfDayHours = parsed.data.halfDayHours === null || Number(parsed.data.halfDayHours) === 0 ? null : Number(Number(parsed.data.halfDayHours).toFixed(2));
+      if (parsed.data.halfDayPay !== undefined) data.halfDayPay = parsed.data.halfDayPay === null ? null : toMoney(parsed.data.halfDayPay);
       if (parsed.data.rateLabel !== undefined) data.rateLabel = parsed.data.rateLabel || null;
       if (parsed.data.rateLabel2 !== undefined) data.rateLabel2 = parsed.data.rateLabel2 || null;
       if (parsed.data.biometricId !== undefined) data.biometricId = parsed.data.biometricId;
