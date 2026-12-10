@@ -255,6 +255,17 @@ export type EnvelopeList = { canManage: boolean; total: string | null; envelopes
 export type EnvelopeMoves = { name: string; saved: string; moves: Array<{ id: string; at: string; day: string; kind: 'ABONO' | 'RETIRO'; amount: string; note: string | null }> }
 // De dónde salió un préstamo: de un sobre o de una persona.
 export type LoanSource = { lender?: string; envelopeId?: string }
+// Saldo de tarjeta del mes: lo vendido con tarjeta menos lo pagado con tarjeta.
+export type CardBalance = {
+  month: string
+  sales: string
+  tips: string
+  spent: string
+  balance: string
+  payments: number
+  days: Array<{ day: string; sales: string; spent: string }>
+  expenses: Array<{ id: string; day: string; concept: string; notes: string | null; category: string | null; amount: string; canDelete: boolean }>
+}
 export type LogEntry = { id: string; at: string; by: string; action: string; detail: string; amount: string | null }
 export type PosAccountInfo = { id: string; name: string; discountPct?: number }
 export type TurnInfo = { id: string; openedAt: string; openedByName: string; openingCash?: string }
@@ -660,6 +671,10 @@ export const posApi = {
   cashMoves: (token: string, locationId: string) => request<CashMoves>(token, 'GET', `/locations/${locationId}/pos/cash-moves`),
   addCashMove: (token: string, locationId: string, amount: number, reason: string, kind: 'RETIRO' | 'INGRESO' = 'RETIRO', loan: LoanSource = {}) =>
     request<CashMoves>(token, 'POST', `/locations/${locationId}/pos/cash-moves`, { amount, reason, kind, ...loan }),
+  cardBalance: (token: string, locationId: string, month: string) => request<CardBalance>(token, 'GET', `/locations/${locationId}/pos/card-balance?month=${month}`),
+  addCardExpense: (token: string, locationId: string, payload: { concept: string; amount: number; date: string; notes?: string }) =>
+    request<CardBalance>(token, 'POST', `/locations/${locationId}/pos/card-expenses`, payload),
+  removeCardExpense: (token: string, locationId: string, expenseId: string) => request<CardBalance>(token, 'DELETE', `/locations/${locationId}/pos/card-expenses/${expenseId}`),
   loans: (token: string, locationId: string) => request<CashLoans>(token, 'GET', `/locations/${locationId}/pos/loans`),
   payLoan: (token: string, locationId: string, loanId: string, amount: number, fromCash: boolean) =>
     request<CashLoans>(token, 'POST', `/locations/${locationId}/pos/loans/${loanId}/pay`, { amount, fromCash }),

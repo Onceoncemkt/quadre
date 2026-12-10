@@ -1470,6 +1470,26 @@ async function main() {
       JSON.stringify({ expense: shortExpense.status, why: why(shortExpense), expected: shortTurn?.expectedCash, close: shortClose.status, whyClose: why(shortClose), turn: shortClose.json.turn?.expectedCash, owed: shortLoans.json.owed, reopen: shortReopen.status }),
     );
 
+    console.log('\nSaldo de tarjeta');
+    const tokenForCard = staffToken;
+    staffToken = '';
+    const cardStart = await call('GET', `/locations/${location.id}/pos/card-balance`);
+    const cardBad = await call('POST', `/locations/${location.id}/pos/card-expenses`, { concept: '', amount: 10 });
+    const cardSpend = await call('POST', `/locations/${location.id}/pos/card-expenses`, { concept: 'Pedido de Sams', amount: 25.5 });
+    const cardTurn = (await call('GET', `/locations/${location.id}/pos/turn`)).json.summary;
+    const cardGone = await call('DELETE', `/locations/${location.id}/pos/card-expenses/${cardSpend.json.expenses?.[0]?.id}`);
+    const cardOld = await call('GET', `/locations/${location.id}/pos/card-balance?month=2020-01`);
+    staffToken = bossToken;
+    const cardBoss = await call('GET', `/locations/${location.id}/pos/card-balance`);
+    staffToken = tokenForCard;
+    check(
+      'saldo de tarjeta: suma lo cobrado con tarjeta en el mes, le resta los gastos pagados con tarjeta sin tocar la caja, empieza de cero cada mes y solo lo ve la administración',
+      cardStart.status === 200 && Number(cardStart.json.sales) > 0 && cardStart.json.spent === '0.00' && cardStart.json.balance === cardStart.json.sales && cardBad.status === 400 &&
+        cardSpend.status === 201 && cardSpend.json.spent === '25.50' && Math.round((Number(cardSpend.json.sales) - Number(cardSpend.json.balance)) * 100) === 2550 && cardSpend.json.expenses?.[0]?.concept === 'Pedido de Sams' &&
+        cardTurn?.expectedCash === '100.00' && cardGone.status === 200 && cardGone.json.spent === '0.00' && cardOld.json.sales === '0.00' && cardOld.json.balance === '0.00' && cardBoss.status === 403,
+      JSON.stringify({ start: cardStart.status, why: why(cardStart), sales: cardStart.json.sales, spend: cardSpend.status, spent: cardSpend.json.spent, turn: cardTurn?.expectedCash, gone: cardGone.status, old: cardOld.json.sales, boss: cardBoss.status }),
+    );
+
     console.log('\nÁreas');
     const areaId = area.json.area?.id;
     const renamed = await call('PATCH', `/pos/areas/${areaId}`, { name: 'Salón principal' });

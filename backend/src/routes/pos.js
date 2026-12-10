@@ -2935,6 +2935,109 @@ posRouter.post(
   }),
 );
 
+// ---------- Saldo de tarjeta ----------
+
+// Lo vendido con tarjeta en el mes menos lo que se pagó con tarjeta (el pedido
+// de Sam's, por ejemplo). Empieza de cero cada mes.
+async function cardBalanceOf(location, month) {
+  const [year, monthNumber] = month.split('-').map(Number);
+  const next = monthNumber === 12 ? `${year + 1}-01` : `${year}-${String(monthNumber + 1).padStart(2, '0')}`;
+  const start = mexicoDayRange(`${month}-01`);
+  const end = mexicoDayRange(`${next}-01`);
+  if (!start || !end) throw new HttpError(400, 'Mes inválido');
+  const [payments, expenses] = await Promise.all([
+    prisma.posPayment.findMany({ where: { method: 'TARJETA', createdAt: { gte: start.start, lt: end.start }, order: { locationId: location.id } }, select: { amount: true, tip: true, createdAt: true } }),
+    prisma.expense.findMany({
+      where: { locationId: location.id, method: 'TARJETA', date: { gte: new Date(`${month}-01T00:00:00.000Z`), lt: new Date(`${next}-01T00:00:00.000Z`) } },
+      orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
+      include: { category: { select: { name: true } } },
+    }),
+  ]);
+  const days = new Map();
+  let sales = 0;
+  let tips = 0;
+  payments.forEach((payment) => {
+    const day = new Date(payment.createdAt).toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' });
+    const row = days.get(day) || { day, sales: 0, spent: 0 };
+    row.sales += toCents(payment.amount);
+    days.set(day, row);
+    sales += toCents(payment.amount);
+    tips += toCents(payment.tip);
+  });
+  let spent = 0;
+  expenses.forEach((expense) => {
+    const day = expense.date.toISOString().slice(0, 10);
+    const row = days.get(day) || { day, sales: 0, spent: 0 };
+    row.spent += toCents(expense.amount);
+    days.set(day, row);
+    spent += toCents(expense.amount);
+  });
+  return {
+    month,
+    sales: fromCents(sales),
+    tips: fromCents(tips),
+    spent: fromCents(spent),
+    balance: fromCents(sales - spent),
+    payments: payments.length,
+    days: [...days.values()].sort((a, b) => (a.day < b.day ? 1 : -1)).map((row) => ({ day: row.day, sales: fromCents(row.sales), spent: fromCents(row.spent) })),
+    expenses: expenses.map((expense) => ({ id: expense.id, day: expense.date.toISOString().slice(0, 10), concept: expense.concept, notes: expense.notes || null, category: expense.category ? expense.category.name : null, amount: money2(expense.amount), canDelete: expense.source === 'MANUAL' && !expense.paidFromCash })),
+  };
+}
+
+const cardMonth = (value) => (typeof value === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(value) ? value : mexicoToday().slice(0, 7));
+
+async function requireCardAdmin(req) {
+  const { location } = await requireLocationAccess(req.userId, req.params.locationId, managerRoles);
+  if (await staffFrom(req, location.businessId)) throw new HttpError(403, 'El saldo de tarjeta se ve desde la cuenta de administración, sin PIN');
+  return location;
+}
+
+posRouter.get(
+  '/locations/:locationId/pos/card-balance',
+  posAuth,
+  handler(async (req, res) => {
+    const location = await requireCardAdmin(req);
+    res.json({ ok: true, ...(await cardBalanceOf(location, cardMonth(req.query.month))) });
+  }),
+);
+
+// Un gasto pagado con tarjeta. No toca la caja del turno.
+posRouter.post(
+  '/locations/:locationId/pos/card-expenses',
+  posAuth,
+  handler(async (req, res) => {
+    const location = await requireCardAdmin(req);
+    const data = z
+      .object({ concept: z.string().trim().min(2).max(120), amount: z.coerce.number().positive().max(10000000), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), notes: z.string().trim().max(300).optional() })
+      .parse(req.body);
+    const date = data.date || mexicoToday();
+    if (!mexicoDayRange(date) || date > mexicoToday()) throw new HttpError(400, 'Fecha inválida');
+    const category = await prisma.expenseCategory.upsert({
+      where: { businessId_name: { businessId: location.businessId, name: 'Pagos con tarjeta' } },
+      update: {},
+      create: { businessId: location.businessId, name: 'Pagos con tarjeta' },
+    });
+    await prisma.expense.create({
+      data: { locationId: location.id, categoryId: category.id, date: new Date(`${date}T00:00:00.000Z`), concept: data.concept, notes: data.notes || null, amount: fromCents(toCents(data.amount)), method: 'TARJETA', paidFromCash: false, source: 'MANUAL', createdById: accountId(req) },
+    });
+    await audit(req, location, 'GASTO_TARJETA', `${data.concept}, del día ${date}`, { amount: fromCents(toCents(data.amount)) });
+    res.status(201).json({ ok: true, ...(await cardBalanceOf(location, date.slice(0, 7))) });
+  }),
+);
+
+posRouter.delete(
+  '/locations/:locationId/pos/card-expenses/:expenseId',
+  posAuth,
+  handler(async (req, res) => {
+    const location = await requireCardAdmin(req);
+    const expense = await prisma.expense.findFirst({ where: { id: req.params.expenseId, locationId: location.id, method: 'TARJETA', paidFromCash: false, source: 'MANUAL' } });
+    if (!expense) throw new HttpError(404, 'Ese gasto no existe o no se capturó aquí');
+    await prisma.expense.delete({ where: { id: expense.id } });
+    await audit(req, location, 'GASTO_TARJETA_BORRADO', expense.concept, { amount: money2(expense.amount) });
+    res.json({ ok: true, ...(await cardBalanceOf(location, expense.date.toISOString().slice(0, 7))) });
+  }),
+);
+
 // ---------- Sobres de ahorro ----------
 
 const envelopeDay = () => new Date(`${mexicoToday()}T00:00:00.000Z`);

@@ -1,0 +1,142 @@
+import { useEffect, useState } from 'react'
+import { posApi } from '../../lib/posApi'
+import type { CardBalance } from '../../lib/posApi'
+
+const money = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' })
+const fmt = (value: string | number) => money.format(Number(value || 0))
+const dayName = new Intl.DateTimeFormat('es-MX', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'America/Mexico_City' })
+const monthName = new Intl.DateTimeFormat('es-MX', { month: 'long', year: 'numeric', timeZone: 'America/Mexico_City' })
+const atNoon = (day: string) => new Date(`${day}T12:00:00-06:00`)
+const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' })
+
+// Saldo de tarjeta: lo vendido con tarjeta en el mes menos lo que se pagó con
+// tarjeta. Empieza de cero cada mes.
+export function CardBalanceView({ token, locationId }: { token: string; locationId: string }) {
+  const [month, setMonth] = useState(today().slice(0, 7))
+  const [data, setData] = useState<CardBalance | null>(null)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [concept, setConcept] = useState('')
+  const [amount, setAmount] = useState('')
+  const [date, setDate] = useState(today())
+  const [notes, setNotes] = useState('')
+  const [showDays, setShowDays] = useState(false)
+
+  useEffect(() => {
+    let cancelled = false
+    posApi
+      .cardBalance(token, locationId, month)
+      .then((next) => {
+        if (cancelled) return
+        setData(next)
+        setError('')
+      })
+      .catch((caught) => {
+        if (!cancelled) setError(caught instanceof Error ? caught.message : 'No se pudo leer el saldo de tarjeta')
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [token, locationId, month])
+
+  function run(action: () => Promise<CardBalance>, done?: () => void) {
+    setBusy(true)
+    setError('')
+    action()
+      .then((next) => {
+        setData(next)
+        setMonth(next.month)
+        done?.()
+      })
+      .catch((caught) => setError(caught instanceof Error ? caught.message : 'No se pudo guardar'))
+      .finally(() => setBusy(false))
+  }
+
+  const ready = concept.trim().length >= 2 && Number(amount) > 0 && date !== ''
+  const balance = Number(data?.balance || 0)
+  return (
+    <section className="pos-report" aria-label="Saldo de tarjeta">
+      <div className="pos-card-head">
+        <h3>Saldo de tarjeta</h3>
+        <label>
+          <span className="pos-sr">Mes</span>
+          <input type="month" value={month} max={today().slice(0, 7)} onChange={(event) => { if (event.target.value) setMonth(event.target.value) }} />
+        </label>
+      </div>
+      <p className="pos-hint">Lo que se ha cobrado con tarjeta en el mes menos lo que se ha pagado con tarjeta. Empieza de cero cada mes.</p>
+      {error && <p className="pos-alert pos-alert-error" role="alert">{error}</p>}
+      {!data && !error && <p className="pos-hint">Leyendo…</p>}
+      {data && (
+        <>
+          <dl className="pos-card-nums">
+            <div><dt>Vendido con tarjeta</dt><dd className="q-mono">{fmt(data.sales)}</dd><small>{data.payments === 1 ? '1 cobro' : `${data.payments} cobros`} en {monthName.format(atNoon(`${data.month}-01`))}</small></div>
+            <div><dt>Pagado con tarjeta</dt><dd className="q-mono">{fmt(-Number(data.spent))}</dd><small>{data.expenses.length === 1 ? '1 gasto' : `${data.expenses.length} gastos`}</small></div>
+            <div className="is-main"><dt>{balance < 0 ? 'Se ha pagado de más' : 'Disponible en tarjeta'}</dt><dd className={`q-mono${balance < 0 ? ' is-short' : ''}`}>{fmt(Math.abs(balance))}</dd><small>ventas menos gastos</small></div>
+          </dl>
+          <p className="pos-hint">
+            Aparte entraron {fmt(data.tips)} de propinas con tarjeta, que son de los meseros. La comisión del banco no está descontada.
+            {data.days.length > 0 && <> <button type="button" className="pos-link" aria-expanded={showDays} onClick={() => setShowDays(!showDays)}>{showDays ? 'Ocultar día por día' : 'Ver día por día'}</button></>}
+          </p>
+          {showDays && (
+            <div className="pos-report-scroll">
+              <table className="pos-report-table">
+                <thead><tr><th>Día</th><th>Vendido con tarjeta</th><th>Pagado con tarjeta</th></tr></thead>
+                <tbody>
+                  {data.days.map((row) => (
+                    <tr key={row.day}><th>{dayName.format(atNoon(row.day))}</th><td className="q-mono">{fmt(row.sales)}</td><td className="q-mono">{Number(row.spent) > 0 ? fmt(-Number(row.spent)) : ''}</td></tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          <h4>Gastos pagados con tarjeta</h4>
+          <form
+            className="pos-loan-pay"
+            onSubmit={(event) => {
+              event.preventDefault()
+              if (!ready) return
+              run(() => posApi.addCardExpense(token, locationId, { concept: concept.trim(), amount: Number(amount), date, ...(notes.trim() ? { notes: notes.trim() } : {}) }), () => { setConcept(''); setAmount(''); setNotes('') })
+            }}
+          >
+            <label className="is-wide">
+              <span>Qué se pagó</span>
+              <input type="text" maxLength={120} placeholder="Pedido de Sam's" value={concept} onChange={(event) => setConcept(event.target.value)} />
+            </label>
+            <label>
+              <span>Cuánto $</span>
+              <input className="q-mono" type="number" min={0} step="0.01" inputMode="decimal" value={amount} onChange={(event) => setAmount(event.target.value)} />
+            </label>
+            <label>
+              <span>Día</span>
+              <input type="date" value={date} max={today()} onChange={(event) => setDate(event.target.value)} />
+            </label>
+            <label className="is-wide">
+              <span>Nota (opcional)</span>
+              <input type="text" maxLength={300} value={notes} onChange={(event) => setNotes(event.target.value)} />
+            </label>
+            <button type="submit" className="pos-btn pos-btn-primary" disabled={busy || !ready}>Anotar gasto con tarjeta</button>
+          </form>
+          {!data.expenses.length && <p className="pos-hint">Sin gastos con tarjeta este mes.</p>}
+          {data.expenses.length > 0 && (
+            <div className="pos-report-scroll">
+              <table className="pos-report-table">
+                <thead><tr><th>Día</th><th>Qué se pagó</th><th>Monto</th><th /></tr></thead>
+                <tbody>
+                  {data.expenses.map((expense) => (
+                    <tr key={expense.id}>
+                      <th>{dayName.format(atNoon(expense.day))}</th>
+                      <td style={{ textAlign: 'left', whiteSpace: 'normal' }}>{expense.concept}{expense.notes ? <small> {expense.notes}</small> : null}</td>
+                      <td className="q-mono">{fmt(expense.amount)}</td>
+                      <td>{expense.canDelete && <button type="button" className="pos-link" disabled={busy} onClick={() => run(() => posApi.removeCardExpense(token, locationId, expense.id))}>Quitar</button>}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </>
+      )}
+    </section>
+  )
+}
