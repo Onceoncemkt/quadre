@@ -58,7 +58,7 @@ export function TurnPanel({ token, locationId, onClose, onChanged }: { token: st
         <button type="button" className="pos-btn" onClick={onClose}>Volver</button>
       </div>
       {error && <p className="pos-alert pos-alert-error" role="alert">{error}</p>}
-      {!state && !error && <p className="pos-hint">Leyendo el turno...</p>}
+      {!state && !error && <p className="pos-hint">Cargando…</p>}
       {state && <LoanList token={token} locationId={locationId} refreshKey={loanKey} onChanged={() => { setLoanKey((value) => value + 1); posApi.turn(token, locationId).then(setState).catch(() => undefined) }} />}
 
       {state && !state.turn && (
@@ -73,7 +73,7 @@ export function TurnPanel({ token, locationId, onClose, onChanged }: { token: st
             })
           }}
         >
-          <p className="pos-hint">Cuenta el efectivo con el que arranca la caja. Con el turno abierto ya se pueden abrir mesas y cobrar.</p>
+          <p className="pos-hint">Captura el fondo inicial de caja. Con el turno abierto ya se pueden abrir mesas y cobrar.</p>
           {state.last && (
             <p className="pos-hint">
               El turno anterior lo cerró {state.last.closedByName} el {when.format(new Date(state.last.closedAt as string))} con {money.format(Number(state.last.countedCash))} contados.

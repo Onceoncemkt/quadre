@@ -96,7 +96,7 @@ export function PrintersPanel({ token, location, stations, onStationsChanged }: 
     }
   }
 
-  if (!data) return <p className="pos-hint">Cargando impresoras...</p>
+  if (!data) return <p className="pos-hint">Cargando…</p>
 
   const { agent, printers } = data
   const unused = agent.printers.filter((name) => !printers.some((printer) => printer.systemName === name))
@@ -198,7 +198,7 @@ export function PrintersPanel({ token, location, stations, onStationsChanged }: 
           <button type="submit" className="pos-btn pos-btn-primary" disabled={busy || !draft.name.trim() || !draft.systemName}>Agregar</button>
         </form>
         {agent.printers.length === 0 && <p className="pos-hint">Cuando la computadora se conecte, aquí aparecerá la lista de sus impresoras para elegir.</p>}
-        <p className="pos-hint">Si los acentos salen como símbolos raros, déjalos apagados: se imprime «Angel» en vez de «Ángel».</p>
+        <p className="pos-hint">Si la impresora no reconoce acentos, desactívalos: se imprime «Angel» en lugar de «Ángel».</p>
       </div>
 
       {printers.length > 0 && (

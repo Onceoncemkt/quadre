@@ -199,7 +199,7 @@ export function CostingPanel({ token, businessId }: { token: string; businessId:
     }
   }
 
-  if (!data) return <p className="pos-hint">{error || 'Cargando el costeo...'}</p>
+  if (!data) return <p className="pos-hint">{error || 'Cargando…'}</p>
 
   const needle = query.trim().toLowerCase()
   const costed = data.products.filter((product) => product.cost !== null)

@@ -121,13 +121,13 @@ export function EnvelopesView({ token, locationId }: { token: string; locationId
     }
   }
 
-  if (!list) return error ? <p className="pos-alert pos-alert-error" role="alert">{error}</p> : <p className="pos-hint">Leyendo los sobres…</p>
+  if (!list) return error ? <p className="pos-alert pos-alert-error" role="alert">{error}</p> : <p className="pos-hint">Cargando…</p>
   if (!list.canManage) return <p className="pos-hint">Los sobres se manejan desde la cuenta de administración, sin PIN.</p>
   const pendingToday = Number(list.dueTodayTotal || 0)
   return (
     <section className="pos-report" aria-label="Sobres">
       <h3>Sobres</h3>
-      <p className="pos-hint">El ahorro del negocio, apartado por concepto. Con la meta y la fecha de pago de cada sobre se calcula cuánto guardar al día para llegar a tiempo.</p>
+      <p className="pos-hint">Fondos reservados por concepto. Con la meta y la fecha de pago de cada sobre se calcula cuánto guardar al día para llegar a tiempo.</p>
       <dl className="pos-card-nums pos-envelope-nums">
         <div><dt>Guardado en total</dt><dd className="q-mono">{fmt(list.total)}</dd></div>
         <div><dt>Toca guardar al día</dt><dd className="q-mono">{fmt(list.dailyTotal)}</dd><small>entre todos los sobres con fecha de pago</small></div>

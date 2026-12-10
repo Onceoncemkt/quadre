@@ -109,7 +109,7 @@ export function CardBalanceView({ token, locationId }: { token: string; location
                 <input className="q-mono" type="number" min={0} max={20} step="0.001" inputMode="decimal" value={feeText} onChange={(event) => setFeeText(event.target.value)} />
               </label>
               <button type="submit" className="pos-btn pos-btn-primary" disabled={busy || feeText.trim() === ''}>Guardar comisión</button>
-              <p className="pos-hint">Si de un cobro de $198.00 te depositan $192.37, la comisión es 2.842% (2.45% más IVA). Se aplica a todo el mes que estés viendo y a los que siguen.</p>
+              <p className="pos-hint">Porcentaje que retiene el banco por cada cobro con tarjeta, IVA incluido. Se aplica al mes en pantalla y a los siguientes.</p>
             </form>
           )}
           {showDays && (
@@ -126,7 +126,7 @@ export function CardBalanceView({ token, locationId }: { token: string; location
           )}
 
           <h4>Depósitos a la cuenta</h4>
-          <p className="pos-hint">Dinero que entra a tu cuenta para pagar algo, como la renta o el pedido de Sam's. No es venta: solo sube lo disponible. Di de dónde salió para que se descuente de ahí.</p>
+          <p className="pos-hint">Depósitos a la cuenta para cubrir un pago. No son venta: solo aumentan el saldo disponible. Indica el origen para descontarlo de ahí.</p>
           <form
             className="pos-loan-pay"
             onSubmit={(event) => {

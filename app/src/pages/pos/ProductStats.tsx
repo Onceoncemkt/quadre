@@ -98,7 +98,7 @@ export function ProductStats({ token, locationId }: { token: string; locationId:
         </label>
       </div>
       {error && <p className="pos-alert pos-alert-error" role="alert">{error}</p>}
-      {!stats && !error && <p className="pos-hint">Cargando estadísticas...</p>}
+      {!stats && !error && <p className="pos-hint">Cargando…</p>}
 
       {stats && stats.summary.orders === 0 && <p className="pos-empty">No hay cuentas cobradas en estas fechas.</p>}
 

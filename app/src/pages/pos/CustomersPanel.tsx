@@ -115,7 +115,7 @@ export function CustomersPanel({ token, locationId }: { token: string; locationI
                 )}
                 {historyOf === customer.id && (
                   <div className="pos-customer-history">
-                    {!history && <p className="pos-hint">Buscando sus pedidos…</p>}
+                    {!history && <p className="pos-hint">Cargando…</p>}
                     {history && !history.orders.length && <p className="pos-hint">Todavía no tiene pedidos en Quadre.</p>}
                     {history && history.orders.length > 0 && (
                       <>
