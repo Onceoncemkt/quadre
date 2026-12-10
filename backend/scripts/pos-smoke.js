@@ -249,8 +249,8 @@ async function main() {
     console.log('\nMeseros');
     const noPin = await call('GET', `/locations/${location.id}/pos/staff`);
     check('sin PIN configurado no se pide PIN', noPin.status === 200 && noPin.json.requirePin === false, why(noPin));
-    const waiter = await call('POST', `/businesses/${business.id}/pos/staff`, { name: 'Mesero de prueba', pin: '1234' });
-    const boss = await call('POST', `/businesses/${business.id}/pos/staff`, { name: 'Gerente de prueba', pin: '9999', posManager: true });
+    const waiter = await call('POST', `/businesses/${business.id}/pos/staff`, { name: 'Mesero de prueba', pin: '1234', canCharge: true });
+    const boss = await call('POST', `/businesses/${business.id}/pos/staff`, { name: 'Gerente de prueba', pin: '9999', posManager: true, canCharge: true });
     check('dar de alta mesero y gerente con PIN', waiter.status === 201 && boss.status === 201 && waiter.json.staff?.hasPin === true, why(waiter));
     const cook = await call('POST', `/businesses/${business.id}/pos/staff`, { name: 'Cocinero sin PIN', position: 'Cocina' });
     const cookList = await call('GET', `/locations/${location.id}/pos/employees`);
@@ -429,7 +429,7 @@ async function main() {
     check('un mesero no puede cancelar algo ya enviado', waiterCancel.status === 403, why(waiterCancel));
     const waiterDiscount = await call('POST', `/pos/orders/${orderId}/pay`, { discount: 10, payments: [{ method: 'EFECTIVO', amount: 453 }] });
     check('un mesero no puede dar descuento', waiterDiscount.status === 403, why(waiterDiscount));
-    const other = await call('POST', `/businesses/${business.id}/pos/staff`, { name: 'Otro mesero', pin: '5678' });
+    const other = await call('POST', `/businesses/${business.id}/pos/staff`, { name: 'Otro mesero', pin: '5678', canCharge: true });
     const otherLogin = await call('POST', `/locations/${location.id}/pos/staff/login`, { pin: '5678' });
     staffToken = otherLogin.json.token;
     const peek = await call('GET', `/pos/orders/${orderId}`);
@@ -827,7 +827,7 @@ async function main() {
       why(latePaid),
     );
     staffToken = '';
-    const owner = await call('POST', `/businesses/${business.id}/pos/staff`, { name: 'Señora de la casa', position: 'Administración', pin: '7777' });
+    const owner = await call('POST', `/businesses/${business.id}/pos/staff`, { name: 'Señora de la casa', position: 'Administración', pin: '7777', canCharge: true });
     staffToken = bossToken;
     const bossGivesHouse = await call('PATCH', `/businesses/${business.id}/pos/staff/${owner.json.staff?.id}`, { houseAccount: true });
     staffToken = '';
@@ -1544,6 +1544,36 @@ async function main() {
         cardFee.status === 200 && cardFee.json.feePct === 2.842 && Number(cardFee.json.fee) > 0 && Math.abs(Number(cardFee.json.fee) - (Number(cardFee.json.sales) + Number(cardFee.json.tips)) * 0.02842) < 0.05 &&
         Math.round((Number(cardFee.json.sales) - Number(cardFee.json.fee) - Number(cardFee.json.balance)) * 100) === 0 && cardFeeBad.status === 400,
       JSON.stringify({ start: cardStart.status, why: why(cardStart), sales: cardStart.json.sales, spend: cardSpend.status, spent: cardSpend.json.spent, turn: cardTurn?.expectedCash, gone: cardGone.status, old: cardOld.json.sales, boss: cardBoss.status }),
+    );
+
+    console.log('\nQuién cobra');
+    const tokenForCharge = staffToken;
+    staffToken = '';
+    const noChargeStaff = await call('POST', `/businesses/${business.id}/pos/staff`, { name: 'Mesera sin cobro', pin: '4321' });
+    const noChargeLogin = await call('POST', `/locations/${location.id}/pos/staff/login`, { pin: '4321' });
+    staffToken = noChargeLogin.json.token;
+    const noChargeOrder = await call('POST', `/locations/${location.id}/pos/orders`, { type: 'PARA_LLEVAR', customerName: 'Solo imprime' });
+    const noChargeId = noChargeOrder.json.order?.id;
+    await call('POST', `/pos/orders/${noChargeId}/items`, { items: [{ productId: cerveza.json.product?.id, quantity: 2 }] });
+    await call('POST', `/pos/orders/${noChargeId}/send`);
+    const noChargeDue = (await call('GET', `/pos/orders/${noChargeId}`)).json.order;
+    const noChargePrint = await call('POST', `/pos/orders/${noChargeId}/print-bill`);
+    const noChargePay = await call('POST', `/pos/orders/${noChargeId}/pay`, { payments: [{ method: 'EFECTIVO', amount: Number(noChargeDue?.total) }] });
+    const noChargeItems = await call('POST', `/pos/orders/${noChargeId}/pay-items`, { items: [{ itemId: noChargeDue?.items?.[0]?.id, quantity: 1 }], payments: [{ method: 'EFECTIVO', amount: Number(noChargeDue?.total) / 2 }] });
+    staffToken = bossToken;
+    const noChargeSelfGrant = await call('PATCH', `/businesses/${business.id}/pos/staff/${noChargeStaff.json.staff?.id}`, { canCharge: true });
+    staffToken = '';
+    const noChargeTill = await call('POST', `/pos/orders/${noChargeId}/pay`, { payments: [{ method: 'TRANSFERENCIA', amount: Number(noChargeDue?.total) }] });
+    const noChargeGrant = await call('PATCH', `/businesses/${business.id}/pos/staff/${noChargeStaff.json.staff?.id}`, { canCharge: true });
+    const noChargeAgain = await call('POST', `/locations/${location.id}/pos/staff/login`, { pin: '4321' });
+    const noChargeJobs = await agent('/pos/agent/poll', {}, agentKey);
+    await Promise.all((noChargeJobs.json.jobs || []).map((job) => agent(`/pos/agent/jobs/${job.id}`, { ok: true }, agentKey)));
+    staffToken = tokenForCharge;
+    check(
+      'quién cobra: con PIN y sin permiso se comanda y se imprime la cuenta pero no se cobra, ni completa ni por producto; la cobra la caja, y el permiso solo lo da la administración',
+      noChargeStaff.json.staff?.canCharge === false && noChargeLogin.json.staff?.canCharge === false && noChargeOrder.status === 201 && noChargePrint.status === 200 && noChargePay.status === 403 && noChargeItems.status === 403 &&
+        noChargeSelfGrant.status === 403 && noChargeTill.status === 200 && noChargeGrant.status === 200 && noChargeGrant.json.staff?.canCharge === true && noChargeAgain.json.staff?.canCharge === true,
+      JSON.stringify({ staff: noChargeStaff.status, why: why(noChargeStaff), login: noChargeLogin.status, order: noChargeOrder.status, whyOrder: why(noChargeOrder), print: noChargePrint.status, pay: noChargePay.status, items: noChargeItems.status, self: noChargeSelfGrant.status, till: noChargeTill.status, whyTill: why(noChargeTill), grant: noChargeGrant.status }),
     );
 
     console.log('\nNómina');

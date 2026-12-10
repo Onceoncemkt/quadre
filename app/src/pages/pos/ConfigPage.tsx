@@ -185,14 +185,14 @@ const managerAreas = ['Gerente', 'Administración']
 // Quien se dio de alta antes de que hubiera áreas se acomoda por lo que ya se sabe de él.
 const areaOf = (member: StaffMember) => (staffAreas.includes(member.position) ? member.position : member.posManager ? 'Gerente' : member.hasPin ? 'Mesas' : 'Cocina')
 
-function StaffRow({ member, busy, onSave, onRemove }: { member: StaffMember; busy: boolean; onSave: (payload: { pin?: string | null; posManager?: boolean; position?: string; houseAccount?: boolean }, done: string) => void; onRemove: () => void }) {
+function StaffRow({ member, busy, onSave, onRemove }: { member: StaffMember; busy: boolean; onSave: (payload: { pin?: string | null; posManager?: boolean; position?: string; houseAccount?: boolean; canCharge?: boolean }, done: string) => void; onRemove: () => void }) {
   const [pin, setPin] = useState('')
   const [confirming, setConfirming] = useState(false)
   return (
     <li className="pos-cfg-row">
       <span className="pos-staff-name">
         <strong>{member.name}</strong>
-        <span className="pos-hint">{areaOf(member)}{managerAreas.includes(areaOf(member)) ? ', puede autorizar' : ''}{member.houseAccount ? ', cuenta de la casa al 100%' : ''}</span>
+        <span className="pos-hint">{areaOf(member)}{managerAreas.includes(areaOf(member)) ? ', puede autorizar' : ''}{member.hasPin ? (member.canCharge ? ', puede cobrar' : ', no cobra: solo imprime la cuenta') : ''}{member.houseAccount ? ', cuenta de la casa al 100%' : ''}</span>
       </span>
       <span className={`pos-chip${member.hasPin ? ' is-listo' : ''}`}>{member.hasPin ? 'Con PIN' : 'Sin PIN'}</span>
       <input
@@ -211,6 +211,18 @@ function StaffRow({ member, busy, onSave, onRemove }: { member: StaffMember; bus
           <option key={area} value={area}>{area}</option>
         ))}
       </select>
+      {member.hasPin && (
+        <button
+          type="button"
+          className={`pos-tab${member.canCharge ? ' is-active' : ''}`}
+          aria-pressed={Boolean(member.canCharge)}
+          disabled={busy}
+          title="Sin esto, con su PIN solo imprime la cuenta y la cobra la caja"
+          onClick={() => onSave({ canCharge: !member.canCharge }, member.canCharge ? `${member.name} ya no cobra: solo imprime la cuenta` : `${member.name} ya puede cobrar con su PIN`)}
+        >
+          Puede cobrar
+        </button>
+      )}
       <button
         type="button"
         className={`pos-tab${member.houseAccount ? ' is-active' : ''}`}
@@ -868,7 +880,7 @@ export function ConfigPage({ section = 'config' }: { section?: 'menu' | 'cliente
             {!team.length && <li className="pos-hint">Aún no hay nadie. Agrega al primer mesero aquí abajo.</li>}
             {team.map((member) => (
               <StaffRow
-                key={`${member.id}-${member.hasPin}-${member.posManager}-${member.position}-${member.houseAccount}`}
+                key={`${member.id}-${member.hasPin}-${member.posManager}-${member.position}-${member.houseAccount}-${member.canCharge}`}
                 member={member}
                 busy={busy}
                 onSave={(payload, done) => save(() => posApi.staffPatch(token, businessId, member.id, payload), done)}

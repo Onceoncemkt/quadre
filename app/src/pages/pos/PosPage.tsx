@@ -112,7 +112,7 @@ function minutesSince(iso: string) {
 export type PosTerminalSession = {
   token: string
   location: { id: string; name: string }
-  staff: { id: string; name: string; manager: boolean }
+  staff: { id: string; name: string; manager: boolean; canCharge?: boolean }
   onLock: () => void
   // Abre el monitor de cocina dentro del mismo enlace.
   onMonitor?: () => void
@@ -142,11 +142,13 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
   const location = locations.find((item) => item.id === locationId) || locations[0]
   // Quién usa la tablet. Si hay alguien con PIN, sus permisos mandan sobre los de la cuenta.
   const [staff, setStaff] = useState<PosStaff | null>(() =>
-    session ? { token: '', id: session.staff.id, name: session.staff.name, manager: session.staff.manager } : getPosStaff(),
+    session ? { token: '', id: session.staff.id, name: session.staff.name, manager: session.staff.manager, canCharge: session.staff.canCharge } : getPosStaff(),
   )
   const [requirePin, setRequirePin] = useState(false)
   // Administrar (ventas, corte, configuración, mapa) es solo de la cuenta; quien entra con PIN no.
   const canAuthorize = staff ? staff.manager : Boolean(location && managerRoles.includes(location.role))
+  // Cobra la caja (la cuenta sin PIN) y quien tenga el permiso. Los demás solo imprimen la cuenta.
+  const canCharge = staff ? Boolean(staff.canCharge) : true
   const canManage = !staff && Boolean(location && managerRoles.includes(location.role))
 
   const [areas, setAreas] = useState<FloorArea[]>([])
@@ -1217,7 +1219,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
         place={location.name}
         check={async (pin) => {
           const data = await posApi.staffLogin(token, location.id, pin)
-          const next: PosStaff = { token: data.token, id: data.staff.id, name: data.staff.name, manager: data.staff.manager }
+          const next: PosStaff = { token: data.token, id: data.staff.id, name: data.staff.name, manager: data.staff.manager, canCharge: data.staff.canCharge }
           setPosStaff(next)
           setStaff(next)
         }}
@@ -2094,7 +2096,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                               {billPrinter && item.seat && (
                                 <button type="button" className="pos-link" disabled={busy || pendingToSend > 0} onClick={() => printSeat(item.seat as number)}>Imprimir</button>
                               )}
-                              <button type="button" className="pos-link" disabled={busy || pendingToSend > 0} onClick={() => startSeatPay(item.seat || null)}>Cobrar</button>
+                              {canCharge && <button type="button" className="pos-link" disabled={busy || pendingToSend > 0} onClick={() => startSeatPay(item.seat || null)}>Cobrar</button>}
                             </span>
                           ) : (
                             <span className="pos-chip is-pagado">Pagado</span>
@@ -2569,15 +2571,18 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                           ? `Enviar ${coursePlural[pendingCourses[0]]} (${order.items.filter((item) => item.status === 'CAPTURADO' && (item.course || 1) === pendingCourses[0]).length})`
                           : `Enviar a cocina${pendingToSend ? ` (${pendingToSend})` : ''}`}
                       </button>
-                      <button
-                        type="button"
-                        className="pos-btn pos-btn-primary"
-                        disabled={busy || !visibleItems.length || pendingToSend > 0 || Boolean(order.employeeDeal?.house)}
-                        onClick={startPay}
-                      >
-                        Cobrar
-                      </button>
+                      {canCharge && (
+                        <button
+                          type="button"
+                          className="pos-btn pos-btn-primary"
+                          disabled={busy || !visibleItems.length || pendingToSend > 0 || Boolean(order.employeeDeal?.house)}
+                          onClick={startPay}
+                        >
+                          Cobrar
+                        </button>
+                      )}
                     </div>
+                    {!canCharge && <p className="pos-hint">Con tu PIN no se cobra: imprime la cuenta y la cobran en caja.</p>}
                     {pendingCourses.length > 1 && (
                       <button type="button" className="pos-link" disabled={busy} onClick={() => sendToKitchen()}>
                         Enviar todo junto ({pendingToSend})
