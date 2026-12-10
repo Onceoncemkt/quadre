@@ -290,11 +290,11 @@ export type CardBalance = {
   expenses: Array<{ id: string; day: string; concept: string; notes: string | null; category: string | null; amount: string; canDelete: boolean }>
 }
 // ---------- Nómina ----------
-export type PayrollEmployee = { id: string; name: string; position: string; locationId: string | null; payType: 'DAILY' | 'HOURLY' | 'FIXED'; dailyRate: number | null; hourlyRate: number | null; hourlyRate2?: number | null; rateLabel?: string | null; rateLabel2?: string | null; active?: boolean; biometricId?: string | null; schedule?: Array<{ weekday: number; startTime: string }> }
+export type PayrollEmployee = { id: string; name: string; position: string; locationId: string | null; payType: 'DAILY' | 'HOURLY' | 'FIXED'; dailyRate: number | null; hourlyRate: number | null; hourlyRate2?: number | null; rateLabel?: string | null; rateLabel2?: string | null; active?: boolean; biometricId?: string | null; schedule?: Array<{ weekday: number; startTime: string; endTime?: string | null }> }
 export type AttendancePunch = { id: string; clockIn: string; clockOut: string | null; hours: number; source: 'BIOMETRIC' | 'MANUAL'; adjusted: boolean; notes: string | null; hourlyRate?: number | null; lateMinutes?: number | null }
 export type AttendanceBucket = { employee: PayrollEmployee; days: Record<string, AttendancePunch[]>; totals: { days: number; hours: number } }
 export type PayrollPeriod = { id: string; businessId: string; startDate: string; endDate: string; status: 'DRAFT' | 'REVIEW' | 'CLOSED'; closedAt: string | null; total?: number }
-export type PayrollDay = { date: string; clockInLabel: string | null; clockOutLabel: string | null; pactada: string | null; tardinessMin: number; hours: number; dayPay: number; dayDiscount: number; missingPunch: 'ENTRADA' | 'SALIDA' | null; dayFine: number }
+export type PayrollDay = { date: string; clockInLabel: string | null; clockOutLabel: string | null; pactada: string | null; tardinessMin: number; hours: number; dayPay: number; dayDiscount: number; missingPunch: 'ENTRADA' | 'SALIDA' | null; dayFine: number; absent?: boolean; scheduledHours?: number; scheduledEnd?: string | null }
 export type PayrollRow = {
   employeeId: string
   employee: PayrollEmployee
@@ -309,6 +309,9 @@ export type PayrollRow = {
   tardinessDiscount: number
   noCheckCount: number
   noCheckFine: number
+  // Sueldo fijo: días que le tocaban y no vino, y lo que se le descuenta por ellos.
+  absences?: number
+  absenceDiscount?: number
   total: number
   notes: string | null
   // Solo en periodos cerrados: cuándo se pagó, de dónde salió y quién lo anotó.
@@ -757,8 +760,8 @@ export const posApi = {
   setPayRate: (token: string, businessId: string, employeeId: string, payload: { payType?: 'DAILY' | 'HOURLY' | 'FIXED'; dailyRate?: number; hourlyRate?: number; hourlyRate2?: number | null; rateLabel?: string | null; rateLabel2?: string | null }) =>
     request<{ employee: PayrollEmployee }>(token, 'PATCH', `/businesses/${businessId}/employees/${employeeId}`, payload),
   // Hora de entrada pactada por día de la semana (0 = domingo). Los días sin hora no cuentan retardo.
-  setSchedule: (token: string, employeeId: string, schedule: Array<{ weekday: number; startTime: string }>) =>
-    request<{ schedule: Array<{ weekday: number; startTime: string }> }>(token, 'PUT', `/employees/${employeeId}/schedule`, { schedule }),
+  setSchedule: (token: string, employeeId: string, schedule: Array<{ weekday: number; startTime: string; endTime?: string | null }>) =>
+    request<{ schedule: Array<{ weekday: number; startTime: string; endTime?: string | null }> }>(token, 'PUT', `/employees/${employeeId}/schedule`, { schedule }),
   payrollPeriods: (token: string, businessId: string) => request<{ items: PayrollPeriod[] }>(token, 'GET', `/businesses/${businessId}/payroll-periods`),
   addPayrollPeriod: (token: string, businessId: string, startDate: string, endDate: string) =>
     request<{ period: PayrollPeriod }>(token, 'POST', `/businesses/${businessId}/payroll-periods`, { startDate, endDate }),

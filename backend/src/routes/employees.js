@@ -566,7 +566,7 @@ function serializeEmployee(employee) {
     active: status === 'ACTIVO',
     hiredAt: employee.hiredAt ? new Date(employee.hiredAt).toISOString().slice(0, 10) : null,
     schedule: (employee.schedules || [])
-      .map((entry) => ({ weekday: entry.weekday, startTime: entry.startTime }))
+      .map((entry) => ({ weekday: entry.weekday, startTime: entry.startTime, endTime: entry.endTime || null }))
       .sort((a, b) => a.weekday - b.weekday),
   };
 }
@@ -1121,6 +1121,7 @@ const scheduleSchema = z.object({
       z.object({
         weekday: z.coerce.number().int().min(0).max(6),
         startTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+        endTime: z.union([z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/), z.null()]).optional(),
       }),
     )
     .max(7),
@@ -1145,18 +1146,18 @@ employeesRouter.put('/employees/:employeeId/schedule', authMiddleware, async (re
     }
     // Upsert completo: un weekday sin entrada = sin horario.
     const deduped = new Map();
-    for (const entry of parsed.data.schedule) deduped.set(entry.weekday, entry.startTime);
+    for (const entry of parsed.data.schedule) deduped.set(entry.weekday, { startTime: entry.startTime, endTime: entry.endTime || null });
 
     await prisma.$transaction(async (tx) => {
       await tx.employeeSchedule.deleteMany({ where: { employeeId } });
       if (deduped.size) {
         await tx.employeeSchedule.createMany({
-          data: [...deduped.entries()].map(([weekday, startTime]) => ({ employeeId, weekday, startTime })),
+          data: [...deduped.entries()].map(([weekday, times]) => ({ employeeId, weekday, startTime: times.startTime, endTime: times.endTime })),
         });
       }
     });
 
-    const schedule = [...deduped.entries()].map(([weekday, startTime]) => ({ weekday, startTime })).sort((a, b) => a.weekday - b.weekday);
+    const schedule = [...deduped.entries()].map(([weekday, times]) => ({ weekday, startTime: times.startTime, endTime: times.endTime })).sort((a, b) => a.weekday - b.weekday);
     res.status(200).json({ ok: true, schedule });
   } catch (error) {
     next(error);

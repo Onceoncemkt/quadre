@@ -570,6 +570,8 @@ model EmployeeSchedule {
   employeeId String
   weekday    Int
   startTime  String // "HH:MM"
+  // Hora de salida de ese día. Sirve para quien tiene sueldo fijo: si falta, se le descuentan las horas que le tocaban.
+  endTime    String?
 
   employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
 

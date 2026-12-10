@@ -1596,6 +1596,10 @@ async function main() {
     // Una checada repetida al salir no debe contar como otro turno ni como salida faltante.
     await call('POST', `/employees/${hrWho}/attendance`, { clockIn: `${hrDayA}T21:39:00-06:00` });
     const hrPeriod = await call('POST', `/businesses/${business.id}/payroll-periods`, { startDate: hrDayA, endDate: hrDayB });
+    // Sueldo fijo con horario: de los dos días del periodo le tocaba trabajar los dos y no vino a ninguno.
+    const hrWeekdayA = new Date(`${hrDayA}T12:00:00.000Z`).getUTCDay();
+    const hrWeekdayB = new Date(`${hrDayB}T12:00:00.000Z`).getUTCDay();
+    const hrSchedule = await call('PUT', `/employees/${payWho}/schedule`, { schedule: [{ weekday: hrWeekdayA, startTime: '13:00', endTime: '18:00' }, { weekday: hrWeekdayB, startTime: '13:00', endTime: '23:00' }, { weekday: (hrWeekdayB + 2) % 7, startTime: '13:00', endTime: '23:00' }] });
     const hrLive = await call('GET', `/payroll-periods/${hrPeriod.json.period?.id}`);
     const hrRow = (hrLive.json.rows || []).find((row) => row.employeeId === hrWho);
     const hrFixedRow = (hrLive.json.rows || []).find((row) => row.employeeId === payWho);
@@ -1603,12 +1607,13 @@ async function main() {
     const hrSeen = (hrList.json.items || []).find((item) => item.employee.id === hrWho);
     staffToken = tokenForPayroll;
     check(
-      'nómina por hora: paga las horas exactas con la tarifa de cada día, cobra $2 por cada minuto de retardo anotado, no multa la checada, respeta el sueldo fijo semanal y cierra en pesos sin centavos',
+      'nómina por hora: paga las horas exactas con la tarifa de cada día, cobra $2 por cada minuto de retardo anotado, no multa la checada, cierra en pesos sin centavos, y al de sueldo fijo le descuenta las horas de los días que le tocaban y no vino',
       hrPunchA.status < 300 && hrPunchB.status < 300 && hrPeriod.status === 201 && hrRow?.daysWorked === 2 && hrRow?.days?.[0]?.dayPay === 556.8 && hrRow?.days?.[1]?.dayPay === 454.17 &&
-        hrRow?.tardinessDiscount === 6 && hrRow?.noCheckFine === 0 && hrRow?.noCheckCount === 0 && hrRow?.days?.[0]?.missingPunch === null && hrRow?.total === 1005 && hrFixed.status === 200 && hrFixedRow?.total === 2975 && hrFixedRow?.daysWorked === 0 &&
+        hrRow?.tardinessDiscount === 6 && hrRow?.noCheckFine === 0 && hrRow?.noCheckCount === 0 && hrRow?.days?.[0]?.missingPunch === null && hrRow?.total === 1005 && hrFixed.status === 200 && hrSchedule.status === 200 && hrSchedule.json.schedule?.[0]?.endTime !== undefined && hrFixedRow?.daysWorked === 0 && hrFixedRow?.absences === 2 &&
+        hrFixedRow?.absenceDiscount === 1785 && hrFixedRow?.total === 1190 && hrFixedRow?.days?.filter((item) => item.absent).length === 2 &&
         hrSeen?.days?.[hrDayA]?.find((punch) => punch.clockOut)?.hourlyRate === 64 && hrSeen?.days?.[hrDayB]?.[0]?.lateMinutes === 3 &&
         hrTwo.status === 200 && hrTwo.json.employee?.hourlyRate2 === 39 && hrTwo.json.employee?.rateLabel2 === 'Mesas' && hrSeen?.employee?.hourlyRate2 === 39,
-      JSON.stringify({ a: hrPunchA.status, b: hrPunchB.status, why: why(hrPunchB), period: hrPeriod.status, whyPeriod: why(hrPeriod), row: hrRow && { d: hrRow.daysWorked, pay: hrRow.days?.map((item) => item.dayPay), late: hrRow.tardinessDiscount, total: hrRow.total }, fixed: hrFixedRow && { t: hrFixedRow.total, d: hrFixedRow.daysWorked } }),
+      JSON.stringify({ a: hrPunchA.status, b: hrPunchB.status, why: why(hrPunchB), period: hrPeriod.status, whyPeriod: why(hrPeriod), row: hrRow && { d: hrRow.daysWorked, pay: hrRow.days?.map((item) => item.dayPay), late: hrRow.tardinessDiscount, total: hrRow.total }, fixed: hrFixedRow && { t: hrFixedRow.total, d: hrFixedRow.daysWorked, a: hrFixedRow.absences, disc: hrFixedRow.absenceDiscount }, sched: hrSchedule.status }),
     );
 
     console.log('\nÁreas');

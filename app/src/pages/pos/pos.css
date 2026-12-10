@@ -3530,3 +3530,24 @@ a.pos-link {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
+
+.pos-schedule-day {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.4rem 0.5rem;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+}
+.pos-schedule-day label {
+  display: grid;
+  grid-template-columns: 3rem auto;
+  align-items: center;
+  gap: 0.4rem;
+}
+.pos-schedule-day .pos-time-input {
+  width: 7.5rem;
+  min-height: 40px;
+}
+.pos-payroll-days .is-short {
+  color: var(--red);
+}
