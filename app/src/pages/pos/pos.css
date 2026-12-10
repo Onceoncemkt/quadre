@@ -1098,7 +1098,9 @@ button.pos-nav-item {
 .pos-sales-total strong {
   font-size: clamp(44px, 6vw, 72px);
   font-weight: 700;
-  line-height: 1.15;
+  /* La coma de los miles baja más que los números: se le deja su espacio para que no pise el renglón de abajo. */
+  line-height: 1.2;
+  padding-bottom: 0.16em;
   letter-spacing: -0.02em;
 }
 
@@ -3628,4 +3630,4 @@ a.pos-link {
 
 /* Ventas: lo cobrado más lo que sigue en mesas abiertas. */
 .pos-sales-total .pos-sales-with-open { display: block; margin-top: 0.5rem; font-size: 1rem; color: var(--ink); }
-.pos-sales-total .pos-sales-with-open strong { font-size: 1.15rem; font-weight: 700; }
+.pos-sales-total .pos-sales-with-open strong { font-size: 1.15rem; font-weight: 700; padding-bottom: 0; }
