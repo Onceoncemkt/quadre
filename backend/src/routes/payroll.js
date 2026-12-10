@@ -53,7 +53,7 @@ function hoursBetween(clockIn, clockOut) {
 
 const TARDINESS_TOLERANCE_MIN = 6;
 const TARDINESS_PESOS_POR_MIN = 2;
-const NO_CHECK_FINE = 100; // $ por cada checada faltante
+const NO_CHECK_FINE = 0; // Ya no se multa la checada faltante; solo se cuenta y se avisa.
 const STANDARD_SHIFT_HOURS = 8; // turno fijo para reconstruir una salida faltante
 const RECON_THRESHOLD_MIN = 4 * 60; // si la checada suelta es > 4h después de la pactada, es la SALIDA (falta entrada)
 

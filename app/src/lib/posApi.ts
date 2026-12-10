@@ -290,7 +290,7 @@ export type CardBalance = {
   expenses: Array<{ id: string; day: string; concept: string; notes: string | null; category: string | null; amount: string; canDelete: boolean }>
 }
 // ---------- Nómina ----------
-export type PayrollEmployee = { id: string; name: string; position: string; locationId: string | null; payType: 'DAILY' | 'HOURLY' | 'FIXED'; dailyRate: number | null; hourlyRate: number | null; active?: boolean; biometricId?: string | null }
+export type PayrollEmployee = { id: string; name: string; position: string; locationId: string | null; payType: 'DAILY' | 'HOURLY' | 'FIXED'; dailyRate: number | null; hourlyRate: number | null; active?: boolean; biometricId?: string | null; schedule?: Array<{ weekday: number; startTime: string }> }
 export type AttendancePunch = { id: string; clockIn: string; clockOut: string | null; hours: number; source: 'BIOMETRIC' | 'MANUAL'; adjusted: boolean; notes: string | null }
 export type AttendanceBucket = { employee: PayrollEmployee; days: Record<string, AttendancePunch[]>; totals: { days: number; hours: number } }
 export type PayrollPeriod = { id: string; businessId: string; startDate: string; endDate: string; status: 'DRAFT' | 'REVIEW' | 'CLOSED'; closedAt: string | null; total?: number }
@@ -755,6 +755,9 @@ export const posApi = {
   payrollEmployees: (token: string, businessId: string) => request<{ items: PayrollEmployee[] }>(token, 'GET', `/businesses/${businessId}/employees`),
   setPayRate: (token: string, businessId: string, employeeId: string, payload: { payType: 'DAILY' | 'HOURLY'; dailyRate?: number; hourlyRate?: number }) =>
     request<{ employee: PayrollEmployee }>(token, 'PATCH', `/businesses/${businessId}/employees/${employeeId}`, payload),
+  // Hora de entrada pactada por día de la semana (0 = domingo). Los días sin hora no cuentan retardo.
+  setSchedule: (token: string, employeeId: string, schedule: Array<{ weekday: number; startTime: string }>) =>
+    request<{ schedule: Array<{ weekday: number; startTime: string }> }>(token, 'PUT', `/employees/${employeeId}/schedule`, { schedule }),
   payrollPeriods: (token: string, businessId: string) => request<{ items: PayrollPeriod[] }>(token, 'GET', `/businesses/${businessId}/payroll-periods`),
   addPayrollPeriod: (token: string, businessId: string, startDate: string, endDate: string) =>
     request<{ period: PayrollPeriod }>(token, 'POST', `/businesses/${businessId}/payroll-periods`, { startDate, endDate }),
