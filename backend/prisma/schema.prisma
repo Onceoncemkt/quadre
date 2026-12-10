@@ -171,6 +171,8 @@ model Location {
   posTipShare      Json?
   // A dónde se manda el resumen al cerrar el turno (un flujo de n8n, por ejemplo).
   posSummaryWebhook String?
+  // Lo que cobra el banco por cada cobro con tarjeta, IVA incluido (2.842 = 2.45% más IVA).
+  posCardFeePct     Decimal  @default(0) @db.Decimal(6, 3)
   posWebOrders     PosWebOrder[]
   posReservations  PosReservation[]
   posTipHandovers  PosTipHandover[]

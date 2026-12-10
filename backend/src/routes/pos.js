@@ -2956,7 +2956,11 @@ async function cardBalanceOf(location, month) {
   const days = new Map();
   let sales = 0;
   let tips = 0;
+  // El banco cobra su comisión sobre todo el cobro, propina incluida, y redondea cobro por cobro.
+  const feePct = Number(location.posCardFeePct || 0);
+  let fee = 0;
   payments.forEach((payment) => {
+    fee += Math.round(((toCents(payment.amount) + toCents(payment.tip)) * feePct) / 100);
     const day = new Date(payment.createdAt).toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' });
     const row = days.get(day) || { day, sales: 0, spent: 0 };
     row.sales += toCents(payment.amount);
@@ -2977,7 +2981,9 @@ async function cardBalanceOf(location, month) {
     sales: fromCents(sales),
     tips: fromCents(tips),
     spent: fromCents(spent),
-    balance: fromCents(sales - spent),
+    feePct,
+    fee: fromCents(fee),
+    balance: fromCents(sales - fee - spent),
     payments: payments.length,
     days: [...days.values()].sort((a, b) => (a.day < b.day ? 1 : -1)).map((row) => ({ day: row.day, sales: fromCents(row.sales), spent: fromCents(row.spent) })),
     expenses: expenses.map((expense) => ({ id: expense.id, day: expense.date.toISOString().slice(0, 10), concept: expense.concept, notes: expense.notes || null, category: expense.category ? expense.category.name : null, amount: money2(expense.amount), canDelete: expense.source === 'MANUAL' && !expense.paidFromCash })),
@@ -2998,6 +3004,19 @@ posRouter.get(
   handler(async (req, res) => {
     const location = await requireCardAdmin(req);
     res.json({ ok: true, ...(await cardBalanceOf(location, cardMonth(req.query.month))) });
+  }),
+);
+
+// La comisión del banco por cobro con tarjeta, IVA incluido.
+posRouter.put(
+  '/locations/:locationId/pos/card-fee',
+  posAuth,
+  handler(async (req, res) => {
+    const location = await requireCardAdmin(req);
+    const { percent } = z.object({ percent: z.coerce.number().min(0).max(20) }).parse(req.body);
+    const saved = await prisma.location.update({ where: { id: location.id }, data: { posCardFeePct: percent.toFixed(3) } });
+    await audit(req, location, 'COMISION_TARJETA', `Comisión del banco por cobro con tarjeta: ${percent.toFixed(3)}%`);
+    res.json({ ok: true, ...(await cardBalanceOf(saved, cardMonth(req.body.month))) });
   }),
 );
 

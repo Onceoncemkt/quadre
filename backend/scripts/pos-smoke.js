@@ -1478,15 +1478,19 @@ async function main() {
     const cardSpend = await call('POST', `/locations/${location.id}/pos/card-expenses`, { concept: 'Pedido de Sams', amount: 25.5 });
     const cardTurn = (await call('GET', `/locations/${location.id}/pos/turn`)).json.summary;
     const cardGone = await call('DELETE', `/locations/${location.id}/pos/card-expenses/${cardSpend.json.expenses?.[0]?.id}`);
+    const cardFee = await call('PUT', `/locations/${location.id}/pos/card-fee`, { percent: 2.842 });
+    const cardFeeBad = await call('PUT', `/locations/${location.id}/pos/card-fee`, { percent: 50 });
     const cardOld = await call('GET', `/locations/${location.id}/pos/card-balance?month=2020-01`);
     staffToken = bossToken;
     const cardBoss = await call('GET', `/locations/${location.id}/pos/card-balance`);
     staffToken = tokenForCard;
     check(
-      'saldo de tarjeta: suma lo cobrado con tarjeta en el mes, le resta los gastos pagados con tarjeta sin tocar la caja, empieza de cero cada mes y solo lo ve la administración',
+      'saldo de tarjeta: suma lo cobrado con tarjeta en el mes, le resta la comisión del banco y los gastos pagados con tarjeta sin tocar la caja, empieza de cero cada mes y solo lo ve la administración',
       cardStart.status === 200 && Number(cardStart.json.sales) > 0 && cardStart.json.spent === '0.00' && cardStart.json.balance === cardStart.json.sales && cardBad.status === 400 &&
         cardSpend.status === 201 && cardSpend.json.spent === '25.50' && Math.round((Number(cardSpend.json.sales) - Number(cardSpend.json.balance)) * 100) === 2550 && cardSpend.json.expenses?.[0]?.concept === 'Pedido de Sams' &&
-        cardTurn?.expectedCash === '100.00' && cardGone.status === 200 && cardGone.json.spent === '0.00' && cardOld.json.sales === '0.00' && cardOld.json.balance === '0.00' && cardBoss.status === 403,
+        cardTurn?.expectedCash === '100.00' && cardGone.status === 200 && cardGone.json.spent === '0.00' && cardOld.json.sales === '0.00' && cardOld.json.balance === '0.00' && cardBoss.status === 403 &&
+        cardFee.status === 200 && cardFee.json.feePct === 2.842 && Number(cardFee.json.fee) > 0 && Math.abs(Number(cardFee.json.fee) - (Number(cardFee.json.sales) + Number(cardFee.json.tips)) * 0.02842) < 0.05 &&
+        Math.round((Number(cardFee.json.sales) - Number(cardFee.json.fee) - Number(cardFee.json.balance)) * 100) === 0 && cardFeeBad.status === 400,
       JSON.stringify({ start: cardStart.status, why: why(cardStart), sales: cardStart.json.sales, spend: cardSpend.status, spent: cardSpend.json.spent, turn: cardTurn?.expectedCash, gone: cardGone.status, old: cardOld.json.sales, boss: cardBoss.status }),
     );
 
