@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { posApi } from '../../lib/posApi'
-import type { CardBalance } from '../../lib/posApi'
+import type { CardBalance, EnvelopeList } from '../../lib/posApi'
 
 const money = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' })
 const fmt = (value: string | number) => money.format(Number(value || 0))
@@ -25,6 +25,8 @@ export function CardBalanceView({ token, locationId }: { token: string; location
   const [inConcept, setInConcept] = useState('')
   const [inAmount, setInAmount] = useState('')
   const [inDate, setInDate] = useState(today())
+  const [inFrom, setInFrom] = useState('FUERA')
+  const [envelopes, setEnvelopes] = useState<EnvelopeList | null>(null)
   const [feeText, setFeeText] = useState('')
 
   useEffect(() => {
@@ -43,6 +45,14 @@ export function CardBalanceView({ token, locationId }: { token: string; location
       cancelled = true
     }
   }, [token, locationId, month])
+
+  useEffect(() => {
+    let cancelled = false
+    posApi.envelopes(token, locationId).then((next) => { if (!cancelled) setEnvelopes(next) }).catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [token, locationId, data])
 
   function run(action: () => Promise<CardBalance>, done?: () => void) {
     setBusy(true)
@@ -116,17 +126,17 @@ export function CardBalanceView({ token, locationId }: { token: string; location
           )}
 
           <h4>Depósitos a la cuenta</h4>
-          <p className="pos-hint">Dinero que te depositan para pagar algo, como la renta o el pedido de Sam's. No es venta ni pasa por la caja: solo sube lo disponible.</p>
+          <p className="pos-hint">Dinero que entra a tu cuenta para pagar algo, como la renta o el pedido de Sam's. No es venta: solo sube lo disponible. Di de dónde salió para que se descuente de ahí.</p>
           <form
             className="pos-loan-pay"
             onSubmit={(event) => {
               event.preventDefault()
               if (inConcept.trim().length < 2 || !(Number(inAmount) > 0) || !inDate) return
-              run(() => posApi.addCardDeposit(token, locationId, { concept: inConcept.trim(), amount: Number(inAmount), date: inDate }), () => { setInConcept(''); setInAmount('') })
+              run(() => posApi.addCardDeposit(token, locationId, { concept: inConcept.trim(), amount: Number(inAmount), date: inDate, ...(inFrom.startsWith('SOBRE:') ? { from: 'SOBRE' as const, envelopeId: inFrom.slice(6) } : { from: inFrom as 'FUERA' | 'CAJA' }) }), () => { setInConcept(''); setInAmount('') })
             }}
           >
             <label className="is-wide">
-              <span>Quién depositó y para qué</span>
+              <span>Para qué es el depósito</span>
               <input type="text" maxLength={200} placeholder="Depósito para la renta" value={inConcept} onChange={(event) => setInConcept(event.target.value)} />
             </label>
             <label>
@@ -137,7 +147,16 @@ export function CardBalanceView({ token, locationId }: { token: string; location
               <span>Día</span>
               <input type="date" value={inDate} max={today()} onChange={(event) => setInDate(event.target.value)} />
             </label>
+            <label>
+              <span>De dónde sale el dinero</span>
+              <select value={inFrom} onChange={(event) => setInFrom(event.target.value)}>
+                <option value="FUERA">De fuera: alguien me lo depositó</option>
+                <option value="CAJA">De la caja de hoy (venta del día)</option>
+                {(envelopes?.envelopes || []).map((envelope) => <option key={envelope.id} value={`SOBRE:${envelope.id}`}>Sobre {envelope.name}{envelope.saved !== null ? `, tiene ${fmt(envelope.saved)}` : ''}</option>)}
+              </select>
+            </label>
             <button type="submit" className="pos-btn pos-btn-primary" disabled={busy || inConcept.trim().length < 2 || !(Number(inAmount) > 0)}>Anotar depósito</button>
+            <p className="pos-hint">{inFrom === 'CAJA' ? 'Sale de la caja como retiro del turno de hoy.' : inFrom.startsWith('SOBRE:') ? 'Se retira de ese sobre.' : 'No mueve la caja ni los sobres.'}</p>
           </form>
           {data.deposits.length > 0 && (
             <div className="pos-report-scroll">
@@ -147,7 +166,7 @@ export function CardBalanceView({ token, locationId }: { token: string; location
                   {data.deposits.map((deposit) => (
                     <tr key={deposit.id}>
                       <th>{dayName.format(atNoon(deposit.day))}</th>
-                      <td style={{ textAlign: 'left', whiteSpace: 'normal' }}>{deposit.concept}<small> anotó {deposit.by}</small></td>
+                      <td style={{ textAlign: 'left', whiteSpace: 'normal' }}>{deposit.concept}<small> {deposit.from === 'CAJA' ? 'salió de la caja' : deposit.from === 'SOBRE' ? `salió del sobre ${deposit.envelope || ''}` : 'vino de fuera'}, anotó {deposit.by}</small></td>
                       <td className="q-mono">{fmt(deposit.amount)}</td>
                       <td><button type="button" className="pos-link" disabled={busy} onClick={() => run(() => posApi.removeCardDeposit(token, locationId, deposit.id))}>Quitar</button></td>
                     </tr>

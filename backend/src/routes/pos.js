@@ -2945,9 +2945,16 @@ async function cardBalanceOf(location, month) {
   const start = mexicoDayRange(`${month}-01`);
   const end = mexicoDayRange(`${next}-01`);
   if (!start || !end) throw new HttpError(400, 'Mes inválido');
+  // Nómina pagada con tarjeta o transferencia: también sale de esta cuenta.
+  const payroll = await prisma.payrollEntry.findMany({
+    where: { paidFrom: 'TARJETA', paidAt: { gte: start.start, lt: end.start }, employee: { businessId: location.businessId, OR: [{ locationId: location.id }, { locationId: null }] } },
+    orderBy: { paidAt: 'desc' },
+    include: { employee: { select: { name: true } } },
+  });
+  const envelopeNames = new Map((await prisma.envelope.findMany({ where: { businessId: location.businessId }, select: { id: true, name: true } })).map((envelope) => [envelope.id, envelope.name]));
   const [deposits, payments, expenses] = await Promise.all([
     // Dinero que depositan a la cuenta para pagar algo (la renta, Sam's): no es venta ni pasa por la caja.
-    prisma.posCashMove.findMany({ where: { locationId: location.id, kind: 'DEPOSITO_TARJETA', createdAt: { gte: start.start, lt: end.start } }, orderBy: { createdAt: 'desc' } }),
+    prisma.posCashMove.findMany({ where: { locationId: location.id, kind: { startsWith: 'DEPOSITO_TARJETA' }, createdAt: { gte: start.start, lt: end.start } }, orderBy: { createdAt: 'desc' } }),
     prisma.posPayment.findMany({ where: { method: 'TARJETA', createdAt: { gte: start.start, lt: end.start }, order: { locationId: location.id } }, select: { amount: true, tip: true, createdAt: true } }),
     prisma.expense.findMany({
       where: { locationId: location.id, method: 'TARJETA', date: { gte: new Date(`${month}-01T00:00:00.000Z`), lt: new Date(`${next}-01T00:00:00.000Z`) } },
@@ -2979,6 +2986,14 @@ async function cardBalanceOf(location, month) {
     days.set(day, row);
     spent += toCents(expense.amount);
   });
+  const payrollRows = payroll.map((entry) => {
+    const day = new Date(entry.paidAt).toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' });
+    const row = days.get(day) || { day, sales: 0, spent: 0 };
+    row.spent += toCents(entry.total);
+    days.set(day, row);
+    spent += toCents(entry.total);
+    return { id: `nomina-${entry.id}`, day, concept: `Nómina de ${entry.employee.name}`, notes: null, category: 'Sueldos', amount: money2(entry.total), canDelete: false };
+  });
   return {
     month,
     sales: fromCents(sales),
@@ -2987,11 +3002,11 @@ async function cardBalanceOf(location, month) {
     feePct,
     fee: fromCents(fee),
     deposited: fromCents(deposited),
-    deposits: deposits.map((move) => ({ id: move.id, day: new Date(move.createdAt).toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' }), concept: move.reason, by: move.byName, amount: money2(move.amount) })),
+    deposits: deposits.map((move) => ({ id: move.id, day: new Date(move.createdAt).toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' }), concept: move.reason, by: move.byName, amount: money2(move.amount), from: move.kind === 'DEPOSITO_TARJETA_CAJA' ? 'CAJA' : move.kind.startsWith('DEPOSITO_TARJETA_SOBRE') ? 'SOBRE' : 'FUERA', envelope: move.kind.startsWith('DEPOSITO_TARJETA_SOBRE:') ? envelopeNames.get(move.kind.split(':')[1]) || null : null })),
     balance: fromCents(sales - fee + deposited - spent),
     payments: payments.length,
     days: [...days.values()].sort((a, b) => (a.day < b.day ? 1 : -1)).map((row) => ({ day: row.day, sales: fromCents(row.sales), spent: fromCents(row.spent) })),
-    expenses: expenses.map((expense) => ({ id: expense.id, day: expense.date.toISOString().slice(0, 10), concept: expense.concept, notes: expense.notes || null, category: expense.category ? expense.category.name : null, amount: money2(expense.amount), canDelete: expense.source === 'MANUAL' && !expense.paidFromCash })),
+    expenses: [...payrollRows, ...expenses.map((expense) => ({ id: expense.id, day: expense.date.toISOString().slice(0, 10), concept: expense.concept, notes: expense.notes || null, category: expense.category ? expense.category.name : null, amount: money2(expense.amount), canDelete: expense.source === 'MANUAL' && !expense.paidFromCash }))].sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : 0)),
   };
 }
 
@@ -3025,31 +3040,66 @@ posRouter.put(
   }),
 );
 
-// Un depósito a la cuenta: alguien manda dinero para pagar algo. Sube el disponible sin ser venta.
+// Un depósito a la cuenta para pagar algo: sube el disponible sin ser venta. Puede
+// venir de fuera, o ser efectivo que se sacó de la caja del día o de un sobre.
 posRouter.post(
   '/locations/:locationId/pos/card-deposits',
   posAuth,
   handler(async (req, res) => {
     const location = await requireCardAdmin(req);
     const data = z
-      .object({ concept: z.string().trim().min(2).max(200), amount: z.coerce.number().positive().max(10000000), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() })
+      .object({
+        concept: z.string().trim().min(2).max(200),
+        amount: z.coerce.number().positive().max(10000000),
+        date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+        from: z.enum(['FUERA', 'CAJA', 'SOBRE']).default('FUERA'),
+        envelopeId: z.string().trim().min(1).max(60).optional(),
+      })
       .parse(req.body);
     const date = data.date || mexicoToday();
     if (!mexicoDayRange(date) || date > mexicoToday()) throw new HttpError(400, 'Fecha inválida');
+    const cents = toCents(data.amount);
+    const by = await actorName(req, null);
+    let kind = 'DEPOSITO_TARJETA';
+    if (data.from === 'CAJA') {
+      // Efectivo de la venta del día que se va al banco: sale de la caja como retiro.
+      const turn = await requireOpenTurn(location.id);
+      const summary = await turnSummary(turn);
+      if (cents > toCents(summary.expectedCash)) throw new HttpError(400, `En caja debe haber $${summary.expectedCash}; no alcanza para depositar $${fromCents(cents)}`);
+      await prisma.posCashMove.create({ data: { locationId: location.id, kind: 'RETIRO', amount: fromCents(cents), reason: `Depósito a la cuenta: ${data.concept}`, byName: by } });
+      kind = 'DEPOSITO_TARJETA_CAJA';
+    }
+    if (data.from === 'SOBRE') {
+      if (!data.envelopeId) throw new HttpError(400, 'Elige de qué sobre sale el depósito');
+      const envelope = await envelopeOf(location, data.envelopeId);
+      if (cents > envelopeSaved(envelope)) throw new HttpError(400, `El sobre ${envelope.name} tiene $${fromCents(envelopeSaved(envelope))}; no alcanza para depositar $${fromCents(cents)}`);
+      await prisma.envelopeDeposit.create({ data: { envelopeId: envelope.id, date: envelopeDay(), amount: fromCents(-cents), note: `WITHDRAW:Depósito a la cuenta: ${data.concept}` } });
+      kind = `DEPOSITO_TARJETA_SOBRE:${envelope.id}`;
+    }
     // Al mediodía del día elegido, para que caiga en ese día y en ese mes.
-    await prisma.posCashMove.create({ data: { locationId: location.id, kind: 'DEPOSITO_TARJETA', amount: fromCents(toCents(data.amount)), reason: data.concept, byName: await actorName(req, null), createdAt: new Date(`${date}T12:00:00.000-06:00`) } });
-    await audit(req, location, 'DEPOSITO_TARJETA', `${data.concept}, del día ${date}`, { amount: fromCents(toCents(data.amount)) });
+    await prisma.posCashMove.create({ data: { locationId: location.id, kind, amount: fromCents(cents), reason: data.concept, byName: by, createdAt: new Date(`${date}T12:00:00.000-06:00`) } });
+    await audit(req, location, 'DEPOSITO_TARJETA', `${data.concept}, del día ${date}${data.from === 'CAJA' ? ', salió de la caja' : data.from === 'SOBRE' ? ', salió de un sobre' : ''}`, { amount: fromCents(cents) });
     res.status(201).json({ ok: true, ...(await cardBalanceOf(location, date.slice(0, 7))) });
   }),
 );
 
+// Quitar un depósito mal anotado regresa el dinero a la caja o al sobre de donde salió.
 posRouter.delete(
   '/locations/:locationId/pos/card-deposits/:moveId',
   posAuth,
   handler(async (req, res) => {
     const location = await requireCardAdmin(req);
-    const move = await prisma.posCashMove.findFirst({ where: { id: req.params.moveId, locationId: location.id, kind: 'DEPOSITO_TARJETA' } });
+    const move = await prisma.posCashMove.findFirst({ where: { id: req.params.moveId, locationId: location.id, kind: { startsWith: 'DEPOSITO_TARJETA' } } });
     if (!move) throw new HttpError(404, 'Ese depósito no existe');
+    const back = `Se quitó el depósito a la cuenta: ${move.reason}`;
+    if (move.kind === 'DEPOSITO_TARJETA_CAJA') {
+      await requireOpenTurn(location.id);
+      await prisma.posCashMove.create({ data: { locationId: location.id, kind: 'INGRESO', amount: money2(move.amount), reason: back, byName: await actorName(req, null) } });
+    }
+    if (move.kind.startsWith('DEPOSITO_TARJETA_SOBRE:')) {
+      const envelope = await prisma.envelope.findFirst({ where: { id: move.kind.split(':')[1], businessId: location.businessId, active: true } });
+      if (envelope) await prisma.envelopeDeposit.create({ data: { envelopeId: envelope.id, date: envelopeDay(), amount: money2(move.amount), note: back } });
+    }
     await prisma.posCashMove.delete({ where: { id: move.id } });
     await audit(req, location, 'DEPOSITO_TARJETA_BORRADO', move.reason, { amount: money2(move.amount) });
     res.json({ ok: true, ...(await cardBalanceOf(location, new Date(move.createdAt).toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' }).slice(0, 7))) });
@@ -3090,6 +3140,90 @@ posRouter.delete(
     await prisma.expense.delete({ where: { id: expense.id } });
     await audit(req, location, 'GASTO_TARJETA_BORRADO', expense.concept, { amount: money2(expense.amount) });
     res.json({ ok: true, ...(await cardBalanceOf(location, expense.date.toISOString().slice(0, 7))) });
+  }),
+);
+
+// ---------- Pagos de nómina ----------
+
+async function requirePayrollAdmin(req) {
+  const { location } = await requireLocationAccess(req.userId, req.params.locationId, managerRoles);
+  if (await staffFrom(req, location.businessId)) throw new HttpError(403, 'La nómina se maneja desde la cuenta de administración, sin PIN');
+  return location;
+}
+
+async function payrollEntryOf(location, periodId, employeeId) {
+  const period = await prisma.payrollPeriod.findFirst({ where: { id: periodId, businessId: location.businessId } });
+  if (!period) throw new HttpError(404, 'Ese periodo no existe');
+  if (period.status !== 'CLOSED') throw new HttpError(409, 'Cierra el periodo antes de pagar: así los totales ya no cambian');
+  const entry = await prisma.payrollEntry.findUnique({ where: { periodId_employeeId: { periodId, employeeId } }, include: { employee: { select: { name: true } } } });
+  if (!entry) throw new HttpError(404, 'Esa persona no está en este periodo');
+  return entry;
+}
+
+const paidView = (entry) => ({ employeeId: entry.employeeId, paidAt: entry.paidAt, paidFrom: entry.paidFrom, paidBy: entry.paidByName });
+
+// Registra el pago de una persona y lo descuenta de donde salió: la caja del
+// turno (retiro), un sobre, o la cuenta de tarjeta.
+posRouter.post(
+  '/locations/:locationId/pos/payroll/:periodId/pay',
+  posAuth,
+  handler(async (req, res) => {
+    const location = await requirePayrollAdmin(req);
+    const { employeeId, from, envelopeId } = z
+      .object({ employeeId: id, from: z.enum(['CAJA', 'SOBRE', 'TARJETA', 'OTRO']), envelopeId: z.string().trim().min(1).max(60).optional() })
+      .parse(req.body);
+    const entry = await payrollEntryOf(location, req.params.periodId, employeeId);
+    if (entry.paidAt) throw new HttpError(409, `A ${entry.employee.name} ya se le pagó este periodo`);
+    const cents = toCents(entry.total);
+    if (cents <= 0) throw new HttpError(400, `${entry.employee.name} no tiene nada que cobrar en este periodo`);
+    const by = await actorName(req, null);
+    const concept = `Nómina de ${entry.employee.name}`;
+    if (from === 'SOBRE' && !envelopeId) throw new HttpError(400, 'Elige de qué sobre sale el pago');
+    // Primero se aparta el registro, para que dos toques no paguen dos veces.
+    const claimed = await prisma.payrollEntry.updateMany({ where: { id: entry.id, paidAt: null }, data: { paidAt: new Date(), paidFrom: from, paidEnvelopeId: from === 'SOBRE' ? envelopeId : null, paidByName: by } });
+    if (claimed.count !== 1) throw new HttpError(409, `A ${entry.employee.name} ya se le pagó este periodo`);
+    try {
+      if (from === 'CAJA') {
+        const turn = await requireOpenTurn(location.id);
+        const summary = await turnSummary(turn);
+        if (cents > toCents(summary.expectedCash)) throw new HttpError(400, `En caja debe haber $${summary.expectedCash}; no alcanza para pagar $${fromCents(cents)}`);
+        await prisma.posCashMove.create({ data: { locationId: location.id, kind: 'RETIRO', amount: fromCents(cents), reason: concept, byName: by } });
+      }
+      if (from === 'SOBRE') {
+        const envelope = await envelopeOf(location, envelopeId);
+        if (cents > envelopeSaved(envelope)) throw new HttpError(400, `El sobre ${envelope.name} tiene $${fromCents(envelopeSaved(envelope))}; no alcanza para pagar $${fromCents(cents)}`);
+        await prisma.envelopeDeposit.create({ data: { envelopeId: envelope.id, date: envelopeDay(), amount: fromCents(-cents), note: `WITHDRAW:${concept}` } });
+      }
+    } catch (error) {
+      await prisma.payrollEntry.update({ where: { id: entry.id }, data: { paidAt: null, paidFrom: null, paidEnvelopeId: null, paidByName: null } });
+      throw error;
+    }
+    await audit(req, location, 'NOMINA_PAGADA', `${concept}, ${{ CAJA: 'de la caja', SOBRE: 'de un sobre', TARJETA: 'con tarjeta o transferencia', OTRO: 'por fuera' }[from]}`, { amount: fromCents(cents) });
+    res.json({ ok: true, ...paidView(await prisma.payrollEntry.findUnique({ where: { id: entry.id } })) });
+  }),
+);
+
+// Deshace un pago mal registrado y regresa el dinero a donde estaba.
+posRouter.delete(
+  '/locations/:locationId/pos/payroll/:periodId/pay/:employeeId',
+  posAuth,
+  handler(async (req, res) => {
+    const location = await requirePayrollAdmin(req);
+    const entry = await payrollEntryOf(location, req.params.periodId, req.params.employeeId);
+    if (!entry.paidAt) throw new HttpError(409, 'Ese pago no está registrado');
+    const cents = toCents(entry.total);
+    const concept = `Se deshizo el pago de nómina de ${entry.employee.name}`;
+    if (entry.paidFrom === 'CAJA') {
+      await requireOpenTurn(location.id);
+      await prisma.posCashMove.create({ data: { locationId: location.id, kind: 'INGRESO', amount: fromCents(cents), reason: concept, byName: await actorName(req, null) } });
+    }
+    if (entry.paidFrom === 'SOBRE' && entry.paidEnvelopeId) {
+      const envelope = await prisma.envelope.findFirst({ where: { id: entry.paidEnvelopeId, businessId: location.businessId, active: true } });
+      if (envelope) await prisma.envelopeDeposit.create({ data: { envelopeId: envelope.id, date: envelopeDay(), amount: fromCents(cents), note: concept } });
+    }
+    await prisma.payrollEntry.update({ where: { id: entry.id }, data: { paidAt: null, paidFrom: null, paidEnvelopeId: null, paidByName: null } });
+    await audit(req, location, 'NOMINA_PAGO_DESHECHO', concept, { amount: fromCents(cents) });
+    res.json({ ok: true, employeeId: entry.employeeId, paidAt: null, paidFrom: null, paidBy: null });
   }),
 );
 

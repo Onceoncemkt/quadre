@@ -283,12 +283,52 @@ export type CardBalance = {
   fee: string
   // Dinero que depositaron a la cuenta para pagar algo; no es venta.
   deposited: string
-  deposits: Array<{ id: string; day: string; concept: string; by: string; amount: string }>
+  deposits: Array<{ id: string; day: string; concept: string; by: string; amount: string; from?: 'FUERA' | 'CAJA' | 'SOBRE'; envelope?: string | null }>
   balance: string
   payments: number
   days: Array<{ day: string; sales: string; spent: string }>
   expenses: Array<{ id: string; day: string; concept: string; notes: string | null; category: string | null; amount: string; canDelete: boolean }>
 }
+// ---------- Nómina ----------
+export type PayrollEmployee = { id: string; name: string; position: string; locationId: string | null; payType: 'DAILY' | 'HOURLY' | 'FIXED'; dailyRate: number | null; hourlyRate: number | null; active?: boolean; biometricId?: string | null }
+export type AttendancePunch = { id: string; clockIn: string; clockOut: string | null; hours: number; source: 'BIOMETRIC' | 'MANUAL'; adjusted: boolean; notes: string | null }
+export type AttendanceBucket = { employee: PayrollEmployee; days: Record<string, AttendancePunch[]>; totals: { days: number; hours: number } }
+export type PayrollPeriod = { id: string; businessId: string; startDate: string; endDate: string; status: 'DRAFT' | 'REVIEW' | 'CLOSED'; closedAt: string | null; total?: number }
+export type PayrollDay = { date: string; clockInLabel: string | null; clockOutLabel: string | null; pactada: string | null; tardinessMin: number; hours: number; dayPay: number; dayDiscount: number; missingPunch: 'ENTRADA' | 'SALIDA' | null; dayFine: number }
+export type PayrollRow = {
+  employeeId: string
+  employee: PayrollEmployee
+  daysWorked: number
+  regularHours: number
+  basePay: number
+  overtimePay: number
+  bonuses: number
+  tips: number
+  deductions: number
+  tardinessMinutes: number
+  tardinessDiscount: number
+  noCheckCount: number
+  noCheckFine: number
+  total: number
+  notes: string | null
+  // Solo en periodos cerrados: cuándo se pagó, de dónde salió y quién lo anotó.
+  paidAt?: string | null
+  paidFrom?: 'CAJA' | 'SOBRE' | 'TARJETA' | 'OTRO' | null
+  paidBy?: string | null
+  days: PayrollDay[]
+}
+export type PayrollPaid = { employeeId: string; paidAt: string | null; paidFrom: PayrollRow['paidFrom']; paidBy: string | null }
+export type ImportRow = { personId?: string; biometricId?: string; nombre?: string; timestamp: string }
+export type ImportPreview = {
+  rows: ImportRow[]
+  countsByEmployee: Array<{ personId: string; empleado: string; count: number; isNewEmployee: boolean; isInactiveEmployee: boolean }>
+  warnings: string[]
+  nuevos: string[]
+  inactivos: string[]
+  offsetHours: number
+}
+export type ImportResult = { creados: number; saltados: number; sinEmpleado: string[]; nuevosCreados?: number; warnings?: string[] }
+
 export type LogEntry = { id: string; at: string; by: string; action: string; detail: string; amount: string | null }
 export type PosAccountInfo = { id: string; name: string; discountPct?: number }
 export type TurnInfo = { id: string; openedAt: string; openedByName: string; openingCash?: string }
@@ -694,9 +734,42 @@ export const posApi = {
   cashMoves: (token: string, locationId: string) => request<CashMoves>(token, 'GET', `/locations/${locationId}/pos/cash-moves`),
   addCashMove: (token: string, locationId: string, amount: number, reason: string, kind: 'RETIRO' | 'INGRESO' = 'RETIRO', loan: LoanSource = {}) =>
     request<CashMoves>(token, 'POST', `/locations/${locationId}/pos/cash-moves`, { amount, reason, kind, ...loan }),
+  attendance: (token: string, locationId: string, from: string, to: string) =>
+    request<{ items: AttendanceBucket[] }>(token, 'GET', `/locations/${locationId}/attendance?from=${from}&to=${to}`),
+  addAttendance: (token: string, employeeId: string, clockIn: string, clockOut?: string) =>
+    request<{ attendance: { id: string } }>(token, 'POST', `/employees/${employeeId}/attendance`, { clockIn, ...(clockOut ? { clockOut } : {}), notes: 'Capturado a mano' }),
+  patchAttendance: (token: string, attendanceId: string, clockIn: string, clockOut: string | null) =>
+    request<{ attendance: { id: string } }>(token, 'PATCH', `/attendance/${attendanceId}`, { clockIn, clockOut }),
+  removeAttendance: (token: string, attendanceId: string) => request<{ deleted: boolean }>(token, 'DELETE', `/attendance/${attendanceId}`),
+  previewImport: async (token: string, locationId: string, file: File, offsetHours: number): Promise<ImportPreview> => {
+    const form = new FormData()
+    form.append('file', file)
+    form.append('offsetHours', String(offsetHours))
+    const response = await fetch(`${API_URL}/locations/${locationId}/attendance/import/preview`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: form })
+    const json = await response.json().catch(() => null)
+    if (!response.ok) throw new Error(json?.error || 'No se pudo leer el archivo')
+    return json as ImportPreview
+  },
+  importAttendance: (token: string, locationId: string, rows: ImportRow[], offsetHours: number) =>
+    request<ImportResult>(token, 'POST', `/locations/${locationId}/attendance/import`, { rows, offsetHours }),
+  payrollEmployees: (token: string, businessId: string) => request<{ items: PayrollEmployee[] }>(token, 'GET', `/businesses/${businessId}/employees`),
+  setPayRate: (token: string, businessId: string, employeeId: string, payload: { payType: 'DAILY' | 'HOURLY'; dailyRate?: number; hourlyRate?: number }) =>
+    request<{ employee: PayrollEmployee }>(token, 'PATCH', `/businesses/${businessId}/employees/${employeeId}`, payload),
+  payrollPeriods: (token: string, businessId: string) => request<{ items: PayrollPeriod[] }>(token, 'GET', `/businesses/${businessId}/payroll-periods`),
+  addPayrollPeriod: (token: string, businessId: string, startDate: string, endDate: string) =>
+    request<{ period: PayrollPeriod }>(token, 'POST', `/businesses/${businessId}/payroll-periods`, { startDate, endDate }),
+  payrollPeriod: (token: string, periodId: string) => request<{ period: PayrollPeriod; rows: PayrollRow[] }>(token, 'GET', `/payroll-periods/${periodId}`),
+  setPayrollExtras: (token: string, periodId: string, employeeId: string, payload: { bonuses?: number; deductions?: number; overtimePay?: number }) =>
+    request<{ entry: { id: string } }>(token, 'PUT', `/payroll-periods/${periodId}/entries/${employeeId}`, payload),
+  closePayroll: (token: string, periodId: string) => request<{ period: PayrollPeriod }>(token, 'POST', `/payroll-periods/${periodId}/close`),
+  reopenPayroll: (token: string, periodId: string) => request<{ period: PayrollPeriod }>(token, 'POST', `/payroll-periods/${periodId}/reopen`),
+  payPayroll: (token: string, locationId: string, periodId: string, employeeId: string, from: 'CAJA' | 'SOBRE' | 'TARJETA' | 'OTRO', envelopeId?: string) =>
+    request<PayrollPaid>(token, 'POST', `/locations/${locationId}/pos/payroll/${periodId}/pay`, { employeeId, from, ...(envelopeId ? { envelopeId } : {}) }),
+  unpayPayroll: (token: string, locationId: string, periodId: string, employeeId: string) =>
+    request<PayrollPaid>(token, 'DELETE', `/locations/${locationId}/pos/payroll/${periodId}/pay/${employeeId}`),
   cardBalance: (token: string, locationId: string, month: string) => request<CardBalance>(token, 'GET', `/locations/${locationId}/pos/card-balance?month=${month}`),
   setCardFee: (token: string, locationId: string, percent: number, month: string) => request<CardBalance>(token, 'PUT', `/locations/${locationId}/pos/card-fee`, { percent, month }),
-  addCardDeposit: (token: string, locationId: string, payload: { concept: string; amount: number; date: string }) => request<CardBalance>(token, 'POST', `/locations/${locationId}/pos/card-deposits`, payload),
+  addCardDeposit: (token: string, locationId: string, payload: { concept: string; amount: number; date: string; from?: 'FUERA' | 'CAJA' | 'SOBRE'; envelopeId?: string }) => request<CardBalance>(token, 'POST', `/locations/${locationId}/pos/card-deposits`, payload),
   removeCardDeposit: (token: string, locationId: string, moveId: string) => request<CardBalance>(token, 'DELETE', `/locations/${locationId}/pos/card-deposits/${moveId}`),
   addCardExpense: (token: string, locationId: string, payload: { concept: string; amount: number; date: string; notes?: string }) =>
     request<CardBalance>(token, 'POST', `/locations/${locationId}/pos/card-expenses`, payload),

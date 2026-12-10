@@ -1504,6 +1504,26 @@ async function main() {
     const cardDepTurn = (await call('GET', `/locations/${location.id}/pos/turn`)).json.summary;
     const cardDepMoves = await call('GET', `/locations/${location.id}/pos/cash-moves`);
     const cardDepGone = await call('DELETE', `/locations/${location.id}/pos/card-deposits/${cardDep.json.deposits?.[0]?.id}`);
+    // El depósito también puede ser efectivo que salió de la caja del día o de un sobre.
+    const cardEnvBefore = (await call('GET', `/locations/${location.id}/pos/envelopes`)).json.envelopes?.find((item) => item.id === envId)?.saved;
+    const cardFromCash = await call('POST', `/locations/${location.id}/pos/card-deposits`, { concept: 'Venta del día al banco', amount: 40, from: 'CAJA' });
+    const cardCashTurn = (await call('GET', `/locations/${location.id}/pos/turn`)).json.summary;
+    const cardFromEnv = await call('POST', `/locations/${location.id}/pos/card-deposits`, { concept: 'Para la renta', amount: 150, from: 'SOBRE', envelopeId: envId });
+    const cardEnvAfter = (await call('GET', `/locations/${location.id}/pos/envelopes`)).json.envelopes?.find((item) => item.id === envId)?.saved;
+    const cardNoEnv = await call('POST', `/locations/${location.id}/pos/card-deposits`, { concept: 'Sin sobre', amount: 10, from: 'SOBRE' });
+    const cardTooMuch = await call('POST', `/locations/${location.id}/pos/card-deposits`, { concept: 'No alcanza', amount: 999999, from: 'CAJA' });
+    const cardSources = cardFromEnv.json.deposits || [];
+    await call('DELETE', `/locations/${location.id}/pos/card-deposits/${cardSources.find((item) => item.from === 'CAJA')?.id}`);
+    const cardEnvUndo = await call('DELETE', `/locations/${location.id}/pos/card-deposits/${cardSources.find((item) => item.from === 'SOBRE')?.id}`);
+    const cardCashBack = (await call('GET', `/locations/${location.id}/pos/turn`)).json.summary;
+    const cardEnvBack = (await call('GET', `/locations/${location.id}/pos/envelopes`)).json.envelopes?.find((item) => item.id === envId)?.saved;
+    check(
+      'depósito a la cuenta con origen: si sale de la caja del día cuenta como retiro, si sale de un sobre baja el sobre, y al quitarlo el dinero regresa a donde estaba',
+      cardFromCash.status === 201 && cardCashTurn?.expectedCash === '60.00' && cardFromEnv.status === 201 && cardFromEnv.json.deposited === '190.00' && Math.round((Number(cardEnvBefore) - Number(cardEnvAfter)) * 100) === 15000 &&
+        cardSources.some((item) => item.from === 'SOBRE' && item.envelope === 'Ahorro prueba') && cardNoEnv.status === 400 && cardTooMuch.status === 400 &&
+        cardEnvUndo.status === 200 && cardEnvUndo.json.deposited === '0.00' && cardCashBack?.expectedCash === '100.00' && cardEnvBack === cardEnvBefore,
+      JSON.stringify({ cash: cardFromCash.status, why: why(cardFromCash), turn: cardCashTurn?.expectedCash, env: cardFromEnv.status, whyEnv: why(cardFromEnv), saved: [cardEnvBefore, cardEnvAfter, cardEnvBack], noEnv: cardNoEnv.status, tooMuch: cardTooMuch.status, undo: cardEnvUndo.status, back: cardCashBack?.expectedCash }),
+    );
     check(
       'depósito a la cuenta: el dinero que depositan para pagar algo sube lo disponible en tarjeta sin ser venta, no toca la caja del turno y se puede quitar',
       cardDep.status === 201 && cardDep.json.deposited === '5000.00' && Math.round((Number(cardDep.json.balance) - Number(cardDepBefore.balance)) * 100) === 500000 && cardDep.json.sales === cardDepBefore.sales &&
@@ -1524,6 +1544,43 @@ async function main() {
         cardFee.status === 200 && cardFee.json.feePct === 2.842 && Number(cardFee.json.fee) > 0 && Math.abs(Number(cardFee.json.fee) - (Number(cardFee.json.sales) + Number(cardFee.json.tips)) * 0.02842) < 0.05 &&
         Math.round((Number(cardFee.json.sales) - Number(cardFee.json.fee) - Number(cardFee.json.balance)) * 100) === 0 && cardFeeBad.status === 400,
       JSON.stringify({ start: cardStart.status, why: why(cardStart), sales: cardStart.json.sales, spend: cardSpend.status, spent: cardSpend.json.spent, turn: cardTurn?.expectedCash, gone: cardGone.status, old: cardOld.json.sales, boss: cardBoss.status }),
+    );
+
+    console.log('\nNómina');
+    const tokenForPayroll = staffToken;
+    staffToken = '';
+    const payWho = boss.json.staff?.id;
+    const payDay = new Date(Date.now() - 30 * 3600e3).toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' });
+    const payRate = await call('PATCH', `/businesses/${business.id}/employees/${payWho}`, { payType: 'DAILY', dailyRate: 300 });
+    const payPunch = await call('POST', `/employees/${payWho}/attendance`, { clockIn: `${payDay}T10:00:00-06:00`, clockOut: `${payDay}T18:00:00-06:00` });
+    const payPeriod = await call('POST', `/businesses/${business.id}/payroll-periods`, { startDate: payDay, endDate: payDay });
+    const payPeriodId = payPeriod.json.period?.id;
+    const payLive = await call('GET', `/payroll-periods/${payPeriodId}`);
+    const payRow = (payLive.json.rows || []).find((row) => row.employeeId === payWho);
+    const payEarly = await call('POST', `/locations/${location.id}/pos/payroll/${payPeriodId}/pay`, { employeeId: payWho, from: 'OTRO' });
+    const payClosed = await call('POST', `/payroll-periods/${payPeriodId}/close`);
+    const payNoEnvelope = await call('POST', `/locations/${location.id}/pos/payroll/${payPeriodId}/pay`, { employeeId: payWho, from: 'SOBRE' });
+    const payNoCash = await call('POST', `/locations/${location.id}/pos/payroll/${payPeriodId}/pay`, { employeeId: payWho, from: 'CAJA' });
+    const payEnvBefore = (await call('GET', `/locations/${location.id}/pos/envelopes`)).json.envelopes?.find((item) => item.id === envId)?.saved;
+    const payFromEnv = await call('POST', `/locations/${location.id}/pos/payroll/${payPeriodId}/pay`, { employeeId: payWho, from: 'SOBRE', envelopeId: envId });
+    const payEnvAfter = (await call('GET', `/locations/${location.id}/pos/envelopes`)).json.envelopes?.find((item) => item.id === envId)?.saved;
+    const payTwice = await call('POST', `/locations/${location.id}/pos/payroll/${payPeriodId}/pay`, { employeeId: payWho, from: 'OTRO' });
+    const payReopen = await call('POST', `/payroll-periods/${payPeriodId}/reopen`);
+    const payFrozen = await call('GET', `/payroll-periods/${payPeriodId}`);
+    const payUndo = await call('DELETE', `/locations/${location.id}/pos/payroll/${payPeriodId}/pay/${payWho}`);
+    const payEnvBack = (await call('GET', `/locations/${location.id}/pos/envelopes`)).json.envelopes?.find((item) => item.id === envId)?.saved;
+    const payCard = await call('POST', `/locations/${location.id}/pos/payroll/${payPeriodId}/pay`, { employeeId: payWho, from: 'TARJETA' });
+    const payCardBalance = await call('GET', `/locations/${location.id}/pos/card-balance`);
+    staffToken = bossToken;
+    const payBoss = await call('DELETE', `/locations/${location.id}/pos/payroll/${payPeriodId}/pay/${payWho}`);
+    staffToken = tokenForPayroll;
+    check(
+      'nómina: con el sueldo y las horas de un día el periodo calcula lo que toca; se paga solo ya cerrado, sale del sobre, de la caja o de la tarjeta, no se paga dos veces, y un pago se puede deshacer',
+      payRate.status === 200 && payPunch.status < 300 && payPeriod.status === 201 && payRow?.daysWorked === 1 && payRow?.total === 300 && payEarly.status === 409 && payClosed.status === 200 &&
+        payNoEnvelope.status === 400 && payNoCash.status === 400 && payFromEnv.status === 200 && payFromEnv.json.paidFrom === 'SOBRE' && Math.round((Number(payEnvBefore) - Number(payEnvAfter)) * 100) === 30000 &&
+        payTwice.status === 409 && payReopen.status === 409 && (payFrozen.json.rows || []).find((row) => row.employeeId === payWho)?.paidFrom === 'SOBRE' &&
+        payUndo.status === 200 && payEnvBack === payEnvBefore && payCard.status === 200 && payCardBalance.json.spent === '300.00' && (payCardBalance.json.expenses || []).some((item) => item.concept.startsWith('Nómina de')) && payBoss.status === 403,
+      JSON.stringify({ rate: payRate.status, punch: payPunch.status, period: payPeriod.status, why: why(payPeriod), row: payRow && { d: payRow.daysWorked, t: payRow.total }, early: payEarly.status, closed: payClosed.status, whyClosed: why(payClosed), noEnv: payNoEnvelope.status, noCash: payNoCash.status, env: payFromEnv.status, whyEnv: why(payFromEnv), saved: [payEnvBefore, payEnvAfter, payEnvBack], twice: payTwice.status, reopen: payReopen.status, undo: payUndo.status, card: payCard.status, spent: payCardBalance.json.spent, boss: payBoss.status }),
     );
 
     console.log('\nÁreas');
@@ -1552,6 +1609,7 @@ async function main() {
   } finally {
     server.close();
     // Limpieza en orden, para no chocar con las relaciones.
+    await prisma.payrollPeriod.deleteMany({ where: { businessId: business.id } });
     await prisma.posOrder.deleteMany({ where: { locationId: location.id } });
     await prisma.menuProduct.deleteMany({ where: { businessId: business.id } });
     await prisma.modifierGroup.deleteMany({ where: { businessId: business.id } });

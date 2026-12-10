@@ -320,6 +320,9 @@ async function frozenRows(period) {
       noCheckFine: toMoney(e.noCheckFine),
       total: toMoney(e.total),
       notes: e.notes,
+      paidAt: e.paidAt,
+      paidFrom: e.paidFrom,
+      paidBy: e.paidByName,
       days: calc.days,
     };
   });
@@ -615,6 +618,12 @@ payrollRouter.post('/payroll-periods/:periodId/reopen', authMiddleware, async (r
     }
     if (period.status !== 'CLOSED') {
       res.status(409).json({ ok: false, error: 'Solo se puede reabrir un periodo cerrado' });
+      return;
+    }
+    // Con pagos ya registrados no se reabre: cambiarían los totales de algo que ya se pagó.
+    const paid = await prisma.payrollEntry.count({ where: { periodId: period.id, paidAt: { not: null } } });
+    if (paid > 0) {
+      res.status(409).json({ ok: false, error: `Este periodo ya tiene ${paid} ${paid === 1 ? 'pago registrado' : 'pagos registrados'}. Deshaz los pagos antes de reabrirlo.` });
       return;
     }
 
