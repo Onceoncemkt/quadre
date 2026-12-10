@@ -3086,11 +3086,59 @@ async function requireEnvelopeAdmin(req) {
   return location;
 }
 
+// Cuándo toca pagar lo del sobre: el día del mes que sigue, o su fecha única.
+function envelopeDue(envelope, today) {
+  if (envelope.frequency === 'MONTHLY' && envelope.dueDay) {
+    const dayIn = (year, month) => new Date(Date.UTC(year, month, Math.min(envelope.dueDay, new Date(Date.UTC(year, month + 1, 0)).getUTCDate())));
+    const thisMonth = dayIn(today.getUTCFullYear(), today.getUTCMonth());
+    return thisMonth >= today ? thisMonth : dayIn(today.getUTCFullYear(), today.getUTCMonth() + 1);
+  }
+  if (envelope.frequency === 'ONE_TIME' && envelope.dueDate && envelope.dueDate >= today) return envelope.dueDate;
+  return null;
+}
+
+// Cuánto hay que guardar cada día para juntar la meta a tiempo: lo que falta
+// entre los días que quedan, contando hoy.
+function envelopePlan(envelope) {
+  const today = envelopeDay();
+  const saved = envelopeSaved(envelope);
+  const target = toCents(envelope.targetAmount);
+  const due = target > 0 ? envelopeDue(envelope, today) : null;
+  const remaining = Math.max(0, target - saved);
+  if (!due) return { due: null, daysLeft: null, remaining: target > 0 ? fromCents(remaining) : null, daily: null, savedToday: null };
+  const daysLeft = Math.round((due.getTime() - today.getTime()) / 86400000) + 1;
+  const savedToday = (envelope.deposits || []).filter((deposit) => deposit.date.getTime() === today.getTime() && toCents(deposit.amount) > 0).reduce((sum, deposit) => sum + toCents(deposit.amount), 0);
+  // Lo de hoy se calcula sin contar lo que ya se abonó hoy, para que el botón no baje a medio día.
+  const beforeToday = Math.max(0, target - (saved - savedToday));
+  const daily = Math.ceil(beforeToday / daysLeft);
+  return { due: due.toISOString().slice(0, 10), daysLeft, remaining: fromCents(remaining), daily: fromCents(daily), savedToday: fromCents(savedToday), dueToday: fromCents(Math.max(0, Math.min(remaining, daily - savedToday))) };
+}
+
 async function envelopesOf(location, withMoney) {
   const envelopes = await prisma.envelope.findMany({ where: { businessId: location.businessId, active: true }, include: { deposits: true }, orderBy: { createdAt: 'asc' } });
-  const list = envelopes.map((envelope) => ({ id: envelope.id, name: envelope.name, saved: withMoney ? fromCents(envelopeSaved(envelope)) : null, target: withMoney ? money2(envelope.targetAmount) : null }));
-  return { envelopes: list, total: withMoney ? fromCents(envelopes.reduce((sum, envelope) => sum + envelopeSaved(envelope), 0)) : null };
+  const list = envelopes.map((envelope) => ({
+    id: envelope.id,
+    name: envelope.name,
+    saved: withMoney ? fromCents(envelopeSaved(envelope)) : null,
+    target: withMoney ? money2(envelope.targetAmount) : null,
+    monthly: envelope.frequency === 'MONTHLY',
+    dueDay: envelope.dueDay,
+    ...(withMoney ? envelopePlan(envelope) : {}),
+  }));
+  const sumOf = (key) => fromCents(list.reduce((sum, envelope) => sum + toCents(envelope[key] || 0), 0));
+  return { envelopes: list, total: withMoney ? fromCents(envelopes.reduce((sum, envelope) => sum + envelopeSaved(envelope), 0)) : null, dailyTotal: withMoney ? sumOf('daily') : null, dueTodayTotal: withMoney ? sumOf('dueToday') : null };
 }
+
+// La meta y la fecha de pago de un sobre: cada mes un día fijo, o una sola fecha.
+const envelopeGoal = z.object({
+  target: z.coerce.number().min(0).max(100000000).default(0),
+  dueDay: z.coerce.number().int().min(1).max(31).optional(),
+  dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+});
+const goalData = (goal) =>
+  goal.dueDay
+    ? { frequency: 'MONTHLY', dueDay: goal.dueDay, dueDate: null }
+    : { frequency: 'ONE_TIME', dueDay: null, dueDate: goal.dueDate ? new Date(`${goal.dueDate}T00:00:00.000Z`) : envelopeDay() };
 
 // Quien hace el corte ve los nombres para elegir de cuál salió el dinero; los saldos, solo la administración.
 posRouter.get(
@@ -3109,12 +3157,27 @@ posRouter.post(
   posAuth,
   handler(async (req, res) => {
     const location = await requireEnvelopeAdmin(req);
-    const { name, target } = z.object({ name: z.string().trim().min(2).max(60), target: z.coerce.number().min(0).max(100000000).default(0) }).parse(req.body);
+    const { name, ...goal } = envelopeGoal.extend({ name: z.string().trim().min(2).max(60) }).parse(req.body);
+    const target = goal.target;
     const taken = await prisma.envelope.findFirst({ where: { businessId: location.businessId, active: true, name: { equals: name, mode: 'insensitive' } } });
     if (taken) throw new HttpError(409, 'Ya hay un sobre con ese nombre');
-    await prisma.envelope.create({ data: { businessId: location.businessId, name, targetAmount: fromCents(toCents(target)), frequency: 'ONE_TIME', dueDate: envelopeDay() } });
+    await prisma.envelope.create({ data: { businessId: location.businessId, name, targetAmount: fromCents(toCents(target)), ...goalData(goal) } });
     await audit(req, location, 'SOBRE_NUEVO', `Sobre ${name}`);
     res.status(201).json({ ok: true, canManage: true, ...(await envelopesOf(location, true)) });
+  }),
+);
+
+// Cambiar la meta o la fecha de pago de un sobre.
+posRouter.patch(
+  '/locations/:locationId/pos/envelopes/:envelopeId',
+  posAuth,
+  handler(async (req, res) => {
+    const location = await requireEnvelopeAdmin(req);
+    const goal = envelopeGoal.parse(req.body);
+    const envelope = await envelopeOf(location, req.params.envelopeId);
+    await prisma.envelope.update({ where: { id: envelope.id }, data: { targetAmount: fromCents(toCents(goal.target)), ...goalData(goal) } });
+    await audit(req, location, 'SOBRE_META', `Sobre ${envelope.name}: meta ${fromCents(toCents(goal.target))}${goal.dueDay ? `, se paga el día ${goal.dueDay} de cada mes` : goal.dueDate ? `, se paga el ${goal.dueDate}` : ''}`);
+    res.json({ ok: true, canManage: true, ...(await envelopesOf(location, true)) });
   }),
 );
 
@@ -3124,9 +3187,19 @@ posRouter.post(
   posAuth,
   handler(async (req, res) => {
     const location = await requireEnvelopeAdmin(req);
-    const { kind, amount, note } = z.object({ kind: z.enum(['ABONO', 'RETIRO']), amount: z.coerce.number().positive().max(100000000), note: z.string().trim().min(2).max(200) }).parse(req.body);
+    const { kind, amount, note, fromCash } = z
+      .object({ kind: z.enum(['ABONO', 'RETIRO']), amount: z.coerce.number().positive().max(100000000), note: z.string().trim().min(2).max(200), fromCash: z.boolean().default(false) })
+      .parse(req.body);
     const envelope = await envelopeOf(location, req.params.envelopeId);
     const cents = toCents(amount);
+    // El ahorro que sale de la caja del día cuenta como retiro de caja del turno.
+    if (fromCash) {
+      if (kind !== 'ABONO') throw new HttpError(400, 'Solo un abono puede salir de la caja');
+      const turn = await requireOpenTurn(location.id);
+      const summary = await turnSummary(turn);
+      if (cents > toCents(summary.expectedCash)) throw new HttpError(400, `En caja debe haber $${summary.expectedCash}; no alcanza para apartar $${fromCents(cents)}`);
+      await prisma.posCashMove.create({ data: { locationId: location.id, kind: 'RETIRO', amount: fromCents(cents), reason: `Ahorro al sobre ${envelope.name}`, byName: await actorName(req, null) } });
+    }
     if (kind === 'RETIRO' && cents > envelopeSaved(envelope)) throw new HttpError(400, `El sobre ${envelope.name} tiene $${fromCents(envelopeSaved(envelope))}; no se puede retirar más que eso`);
     await prisma.envelopeDeposit.create({ data: { envelopeId: envelope.id, date: envelopeDay(), amount: fromCents(kind === 'RETIRO' ? -cents : cents), note: kind === 'RETIRO' ? `WITHDRAW:${note}` : note } });
     await audit(req, location, kind === 'RETIRO' ? 'SOBRE_RETIRO' : 'SOBRE_ABONO', `Sobre ${envelope.name}: ${note}`, { amount: fromCents(cents) });

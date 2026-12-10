@@ -251,7 +251,24 @@ export type CashMoves = { turnOpen: boolean; total: string; added?: string; move
 export type CashLoan = { id: string; lender: string; envelopeId: string | null; amount: string; paid: string; owed: string; reason: string | null; by: string; at: string; settledAt: string | null; payments: Array<{ at: string; amount: string; fromCash: boolean; by: string }> }
 export type CashLoans = { owed: string; pending: CashLoan[]; settled: CashLoan[] }
 // Sobres de ahorro. Los saldos solo los ve la administración.
-export type EnvelopeList = { canManage: boolean; total: string | null; envelopes: Array<{ id: string; name: string; saved: string | null; target: string | null }> }
+export type EnvelopeItem = {
+  id: string
+  name: string
+  saved: string | null
+  target: string | null
+  // Se paga cada mes el día `dueDay`, o una sola vez en `due`.
+  monthly: boolean
+  dueDay: number | null
+  due?: string | null
+  daysLeft?: number | null
+  remaining?: string | null
+  // Lo que toca guardar cada día para llegar a tiempo, y lo que falta de hoy.
+  daily?: string | null
+  savedToday?: string | null
+  dueToday?: string
+}
+export type EnvelopeList = { canManage: boolean; total: string | null; dailyTotal?: string | null; dueTodayTotal?: string | null; envelopes: EnvelopeItem[] }
+export type EnvelopeGoal = { target: number; dueDay?: number; dueDate?: string }
 export type EnvelopeMoves = { name: string; saved: string; moves: Array<{ id: string; at: string; day: string; kind: 'ABONO' | 'RETIRO'; amount: string; note: string | null }> }
 // De dónde salió un préstamo: de un sobre o de una persona.
 export type LoanSource = { lender?: string; envelopeId?: string }
@@ -683,9 +700,10 @@ export const posApi = {
   payLoan: (token: string, locationId: string, loanId: string, amount: number, fromCash: boolean) =>
     request<CashLoans>(token, 'POST', `/locations/${locationId}/pos/loans/${loanId}/pay`, { amount, fromCash }),
   envelopes: (token: string, locationId: string) => request<EnvelopeList>(token, 'GET', `/locations/${locationId}/pos/envelopes`),
-  addEnvelope: (token: string, locationId: string, name: string, target: number) => request<EnvelopeList>(token, 'POST', `/locations/${locationId}/pos/envelopes`, { name, target }),
-  moveEnvelope: (token: string, locationId: string, envelopeId: string, kind: 'ABONO' | 'RETIRO', amount: number, note: string) =>
-    request<EnvelopeList>(token, 'POST', `/locations/${locationId}/pos/envelopes/${envelopeId}/moves`, { kind, amount, note }),
+  addEnvelope: (token: string, locationId: string, name: string, goal: EnvelopeGoal) => request<EnvelopeList>(token, 'POST', `/locations/${locationId}/pos/envelopes`, { name, ...goal }),
+  setEnvelopeGoal: (token: string, locationId: string, envelopeId: string, goal: EnvelopeGoal) => request<EnvelopeList>(token, 'PATCH', `/locations/${locationId}/pos/envelopes/${envelopeId}`, goal),
+  moveEnvelope: (token: string, locationId: string, envelopeId: string, kind: 'ABONO' | 'RETIRO', amount: number, note: string, fromCash = false) =>
+    request<EnvelopeList>(token, 'POST', `/locations/${locationId}/pos/envelopes/${envelopeId}/moves`, { kind, amount, note, ...(fromCash ? { fromCash: true } : {}) }),
   envelopeMoves: (token: string, locationId: string, envelopeId: string) => request<EnvelopeMoves>(token, 'GET', `/locations/${locationId}/pos/envelopes/${envelopeId}/moves`),
   summaryWebhook: (token: string, locationId: string) => request<{ url: string }>(token, 'GET', `/locations/${locationId}/pos/summary-webhook`),
   saveSummaryWebhook: (token: string, locationId: string, url: string) => request<{ url: string }>(token, 'PUT', `/locations/${locationId}/pos/summary-webhook`, { url }),
