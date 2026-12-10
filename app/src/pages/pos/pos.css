@@ -3625,3 +3625,7 @@ a.pos-link {
 .pos-pay > .pos-hint {
   margin-top: 6px;
 }
+
+/* Ventas: lo cobrado más lo que sigue en mesas abiertas. */
+.pos-sales-total .pos-sales-with-open { display: block; margin-top: 0.5rem; font-size: 1rem; color: var(--ink); }
+.pos-sales-total .pos-sales-with-open strong { font-size: 1.15rem; font-weight: 700; }

@@ -235,6 +235,11 @@ export function VentasPage() {
               <span className="pos-hint">
                 {summary.sales} {summary.sales === 1 ? 'cuenta' : 'cuentas'}, {summary.guests} {summary.guests === 1 ? 'persona' : 'personas'}
               </span>
+              {summary.open > 0 && (
+                <span className="pos-sales-with-open">
+                  Con lo abierto van <strong className="q-mono">{fmt(Number(summary.total) + Number(summary.openTotal))}</strong>
+                </span>
+              )}
             </div>
             <dl className="pos-sales-facts">
               <div><dt>Ticket promedio</dt><dd className="q-mono">{fmt(summary.averageTicket)}</dd></div>
