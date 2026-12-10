@@ -1429,6 +1429,27 @@ async function main() {
       JSON.stringify({ created: envNew.status, why: why(envNew), twice: envTwice.status, saved: envOut.json.envelopes?.[0]?.saved, moves: (envMoves.json.moves || []).length, waiter: envWaiter.status, boss: envBoss.status, bossNew: envBossNew.status }),
     );
 
+    // Meta con fecha de pago: cuánto guardar al día y el abono que sale de la caja.
+    const planToday = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' });
+    const planDue = new Date(new Date(`${planToday}T00:00:00.000Z`).getTime() + 2 * 86400000).toISOString().slice(0, 10);
+    const planTurn = (await call('GET', `/locations/${location.id}/pos/turn`)).json.summary;
+    const planNew = await call('POST', `/locations/${location.id}/pos/envelopes`, { name: 'Renta prueba', target: 3000, dueDate: planDue });
+    const planRow = (planNew.json.envelopes || []).find((item) => item.name === 'Renta prueba');
+    const planPaid = await call('POST', `/locations/${location.id}/pos/envelopes/${planRow?.id}/moves`, { kind: 'ABONO', amount: 100, note: 'Ahorro del día', fromCash: true });
+    const planAfter = (planPaid.json.envelopes || []).find((item) => item.name === 'Renta prueba');
+    const planTurnAfter = (await call('GET', `/locations/${location.id}/pos/turn`)).json.summary;
+    const planOutCash = await call('POST', `/locations/${location.id}/pos/envelopes/${planRow?.id}/moves`, { kind: 'RETIRO', amount: 10, note: 'No aplica', fromCash: true });
+    const planGoal = await call('PATCH', `/locations/${location.id}/pos/envelopes/${planRow?.id}`, { target: 6000, dueDay: 15 });
+    const planMonthly = (planGoal.json.envelopes || []).find((item) => item.name === 'Renta prueba');
+    check(
+      'sobres con meta: calcula cuánto guardar al día para llegar a la fecha de pago, el abono de hoy puede salir de la caja como retiro, y la meta se cambia a un día fijo de cada mes',
+      planNew.status === 201 && planRow?.due === planDue && planRow?.daysLeft === 3 && planRow?.daily === '1000.00' && planRow?.dueToday === '1000.00' && planNew.json.dailyTotal === '1000.00' &&
+        planPaid.status === 201 && planAfter?.saved === '100.00' && planAfter?.daily === '1000.00' && planAfter?.dueToday === '900.00' && planAfter?.remaining === '2900.00' &&
+        Math.round((Number(planTurnAfter?.cashWithdrawn) - Number(planTurn?.cashWithdrawn)) * 100) === 10000 && Math.round((Number(planTurn?.expectedCash) - Number(planTurnAfter?.expectedCash)) * 100) === 10000 &&
+        planOutCash.status === 400 && planGoal.status === 200 && planMonthly?.monthly === true && planMonthly?.dueDay === 15 && planMonthly?.target === '6000.00' && Number(planMonthly?.daily) > 0,
+      JSON.stringify({ created: planNew.status, why: why(planNew), row: planRow, paid: planPaid.status, whyPaid: why(planPaid), after: planAfter, goal: planGoal.status }).slice(0, 600),
+    );
+
     const loanBefore = (await call('GET', `/locations/${location.id}/pos/turn`)).json.summary;
     const loanNoSource = await call('POST', `/locations/${location.id}/pos/cash-moves`, { kind: 'RETIRO', amount: 10, reason: 'No es préstamo', lender: 'Alguien' });
     const loanIn = await call('POST', `/locations/${location.id}/pos/cash-moves`, { kind: 'INGRESO', amount: 300, reason: 'Para pagar al proveedor', envelopeId: envId });
