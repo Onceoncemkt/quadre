@@ -1210,7 +1210,7 @@ export async function createBusinessMember({
     name: string
     email: string
     password: string
-    role: 'ADMIN' | 'MANAGER' | 'STAFF'
+    role: 'OWNER' | 'ADMIN' | 'MANAGER' | 'STAFF'
     locationId?: string | null
   }
 }) {

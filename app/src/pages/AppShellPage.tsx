@@ -503,7 +503,7 @@ function requisitionStatusChipClass(status: RequisitionStatus) {
   return 'pending'
 }
 function formatTeamRole(role: 'OWNER' | 'ADMIN' | 'MANAGER' | 'STAFF') {
-  if (role === 'OWNER') return 'Owner'
+  if (role === 'OWNER') return 'Dueño'
   if (role === 'ADMIN') return 'Administrador'
   if (role === 'MANAGER') return 'Gerente'
   return 'Staff'
@@ -1168,7 +1168,7 @@ export function AppShellPage() {
     name: '',
     email: '',
     password: '',
-    role: 'MANAGER' as 'ADMIN' | 'MANAGER' | 'STAFF',
+    role: 'MANAGER' as 'OWNER' | 'ADMIN' | 'MANAGER' | 'STAFF',
     locationId: 'ALL',
   })
   const [closeDraft, setCloseDraft] = useState<ClosingDraft>({
@@ -7782,10 +7782,11 @@ export function AppShellPage() {
                 onChange={(event) =>
                   setMemberForm((prev) => ({
                     ...prev,
-                    role: event.target.value as 'ADMIN' | 'MANAGER' | 'STAFF',
+                    role: event.target.value as 'OWNER' | 'ADMIN' | 'MANAGER' | 'STAFF',
                   }))
                 }
               >
+                {selectedBusinessMembership?.role === 'OWNER' && <option value="OWNER">Dueño (ve y hace lo mismo que tú)</option>}
                 <option value="ADMIN">Administrador</option>
                 <option value="MANAGER">Gerente</option>
                 <option value="STAFF">Staff</option>
