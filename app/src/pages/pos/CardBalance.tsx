@@ -21,6 +21,8 @@ export function CardBalanceView({ token, locationId }: { token: string; location
   const [date, setDate] = useState(today())
   const [notes, setNotes] = useState('')
   const [showDays, setShowDays] = useState(false)
+  const [feeOpen, setFeeOpen] = useState(false)
+  const [feeText, setFeeText] = useState('')
 
   useEffect(() => {
     let cancelled = false
@@ -70,13 +72,32 @@ export function CardBalanceView({ token, locationId }: { token: string; location
         <>
           <dl className="pos-card-nums">
             <div><dt>Vendido con tarjeta</dt><dd className="q-mono">{fmt(data.sales)}</dd><small>{data.payments === 1 ? '1 cobro' : `${data.payments} cobros`} en {monthName.format(atNoon(`${data.month}-01`))}</small></div>
+            <div><dt>Comisión del banco</dt><dd className="q-mono">{fmt(-Number(data.fee))}</dd><small>{data.feePct > 0 ? `${data.feePct}% de cada cobro, IVA incluido` : 'sin configurar'}</small></div>
             <div><dt>Pagado con tarjeta</dt><dd className="q-mono">{fmt(-Number(data.spent))}</dd><small>{data.expenses.length === 1 ? '1 gasto' : `${data.expenses.length} gastos`}</small></div>
-            <div className="is-main"><dt>{balance < 0 ? 'Se ha pagado de más' : 'Disponible en tarjeta'}</dt><dd className={`q-mono${balance < 0 ? ' is-short' : ''}`}>{fmt(Math.abs(balance))}</dd><small>ventas menos gastos</small></div>
+            <div className="is-main"><dt>{balance < 0 ? 'Se ha pagado de más' : 'Disponible en tarjeta'}</dt><dd className={`q-mono${balance < 0 ? ' is-short' : ''}`}>{fmt(Math.abs(balance))}</dd><small>ventas menos comisión y gastos</small></div>
           </dl>
           <p className="pos-hint">
-            Aparte entraron {fmt(data.tips)} de propinas con tarjeta, que son de los meseros. La comisión del banco no está descontada.
+            Aparte entraron {fmt(data.tips)} de propinas con tarjeta, que son de los meseros{data.feePct > 0 ? '; su comisión ya está restada' : ''}.{' '}
+            <button type="button" className="pos-link" aria-expanded={feeOpen} onClick={() => { setFeeText(data.feePct > 0 ? String(data.feePct) : '2.842'); setFeeOpen(!feeOpen) }}>{data.feePct > 0 ? 'Cambiar la comisión' : 'Poner la comisión del banco'}</button>
             {data.days.length > 0 && <> <button type="button" className="pos-link" aria-expanded={showDays} onClick={() => setShowDays(!showDays)}>{showDays ? 'Ocultar día por día' : 'Ver día por día'}</button></>}
           </p>
+          {feeOpen && (
+            <form
+              className="pos-loan-pay"
+              onSubmit={(event) => {
+                event.preventDefault()
+                if (feeText.trim() === '' || !(Number(feeText) >= 0)) return
+                run(() => posApi.setCardFee(token, locationId, Number(feeText), month), () => setFeeOpen(false))
+              }}
+            >
+              <label>
+                <span>Comisión por cobro, con IVA %</span>
+                <input className="q-mono" type="number" min={0} max={20} step="0.001" inputMode="decimal" value={feeText} onChange={(event) => setFeeText(event.target.value)} />
+              </label>
+              <button type="submit" className="pos-btn pos-btn-primary" disabled={busy || feeText.trim() === ''}>Guardar comisión</button>
+              <p className="pos-hint">Si de un cobro de $198.00 te depositan $192.37, la comisión es 2.842% (2.45% más IVA). Se aplica a todo el mes que estés viendo y a los que siguen.</p>
+            </form>
+          )}
           {showDays && (
             <div className="pos-report-scroll">
               <table className="pos-report-table">

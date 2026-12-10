@@ -448,6 +448,7 @@ const logLabels: Record<string, string> = {
   PRESTAMO_PAGADO: 'Pagó un préstamo de la caja',
   SOBRE_NUEVO: 'Creó un sobre',
   GASTO_TARJETA: 'Anotó un gasto con tarjeta',
+  COMISION_TARJETA: 'Cambió la comisión de tarjeta',
   GASTO_TARJETA_BORRADO: 'Quitó un gasto con tarjeta',
   SOBRE_ABONO: 'Abonó a un sobre',
   SOBRE_RETIRO: 'Retiró de un sobre',
