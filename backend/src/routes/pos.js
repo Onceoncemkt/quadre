@@ -2889,7 +2889,7 @@ posRouter.post(
 // que debe haber al cerrar; no es un gasto.
 async function cashMovesOf(location) {
   const turn = await openTurnOf(location.id);
-  const moves = turn ? await prisma.posCashMove.findMany({ where: { locationId: location.id, createdAt: { gte: turn.openedAt } }, orderBy: { createdAt: 'desc' } }) : [];
+  const moves = turn ? await prisma.posCashMove.findMany({ where: { locationId: location.id, kind: { in: ['RETIRO', 'INGRESO'] }, createdAt: { gte: turn.openedAt } }, orderBy: { createdAt: 'desc' } }) : [];
   return {
     turnOpen: Boolean(turn),
     total: fromCents(moves.filter((move) => move.kind !== 'INGRESO').reduce((sum, move) => sum + toCents(move.amount), 0)),
@@ -2945,7 +2945,9 @@ async function cardBalanceOf(location, month) {
   const start = mexicoDayRange(`${month}-01`);
   const end = mexicoDayRange(`${next}-01`);
   if (!start || !end) throw new HttpError(400, 'Mes inválido');
-  const [payments, expenses] = await Promise.all([
+  const [deposits, payments, expenses] = await Promise.all([
+    // Dinero que depositan a la cuenta para pagar algo (la renta, Sam's): no es venta ni pasa por la caja.
+    prisma.posCashMove.findMany({ where: { locationId: location.id, kind: 'DEPOSITO_TARJETA', createdAt: { gte: start.start, lt: end.start } }, orderBy: { createdAt: 'desc' } }),
     prisma.posPayment.findMany({ where: { method: 'TARJETA', createdAt: { gte: start.start, lt: end.start }, order: { locationId: location.id } }, select: { amount: true, tip: true, createdAt: true } }),
     prisma.expense.findMany({
       where: { locationId: location.id, method: 'TARJETA', date: { gte: new Date(`${month}-01T00:00:00.000Z`), lt: new Date(`${next}-01T00:00:00.000Z`) } },
@@ -2968,6 +2970,7 @@ async function cardBalanceOf(location, month) {
     sales += toCents(payment.amount);
     tips += toCents(payment.tip);
   });
+  const deposited = deposits.reduce((sum, move) => sum + toCents(move.amount), 0);
   let spent = 0;
   expenses.forEach((expense) => {
     const day = expense.date.toISOString().slice(0, 10);
@@ -2983,7 +2986,9 @@ async function cardBalanceOf(location, month) {
     spent: fromCents(spent),
     feePct,
     fee: fromCents(fee),
-    balance: fromCents(sales - fee - spent),
+    deposited: fromCents(deposited),
+    deposits: deposits.map((move) => ({ id: move.id, day: new Date(move.createdAt).toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' }), concept: move.reason, by: move.byName, amount: money2(move.amount) })),
+    balance: fromCents(sales - fee + deposited - spent),
     payments: payments.length,
     days: [...days.values()].sort((a, b) => (a.day < b.day ? 1 : -1)).map((row) => ({ day: row.day, sales: fromCents(row.sales), spent: fromCents(row.spent) })),
     expenses: expenses.map((expense) => ({ id: expense.id, day: expense.date.toISOString().slice(0, 10), concept: expense.concept, notes: expense.notes || null, category: expense.category ? expense.category.name : null, amount: money2(expense.amount), canDelete: expense.source === 'MANUAL' && !expense.paidFromCash })),
@@ -3017,6 +3022,37 @@ posRouter.put(
     const saved = await prisma.location.update({ where: { id: location.id }, data: { posCardFeePct: percent.toFixed(3) } });
     await audit(req, location, 'COMISION_TARJETA', `Comisión del banco por cobro con tarjeta: ${percent.toFixed(3)}%`);
     res.json({ ok: true, ...(await cardBalanceOf(saved, cardMonth(req.body.month))) });
+  }),
+);
+
+// Un depósito a la cuenta: alguien manda dinero para pagar algo. Sube el disponible sin ser venta.
+posRouter.post(
+  '/locations/:locationId/pos/card-deposits',
+  posAuth,
+  handler(async (req, res) => {
+    const location = await requireCardAdmin(req);
+    const data = z
+      .object({ concept: z.string().trim().min(2).max(200), amount: z.coerce.number().positive().max(10000000), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() })
+      .parse(req.body);
+    const date = data.date || mexicoToday();
+    if (!mexicoDayRange(date) || date > mexicoToday()) throw new HttpError(400, 'Fecha inválida');
+    // Al mediodía del día elegido, para que caiga en ese día y en ese mes.
+    await prisma.posCashMove.create({ data: { locationId: location.id, kind: 'DEPOSITO_TARJETA', amount: fromCents(toCents(data.amount)), reason: data.concept, byName: await actorName(req, null), createdAt: new Date(`${date}T12:00:00.000-06:00`) } });
+    await audit(req, location, 'DEPOSITO_TARJETA', `${data.concept}, del día ${date}`, { amount: fromCents(toCents(data.amount)) });
+    res.status(201).json({ ok: true, ...(await cardBalanceOf(location, date.slice(0, 7))) });
+  }),
+);
+
+posRouter.delete(
+  '/locations/:locationId/pos/card-deposits/:moveId',
+  posAuth,
+  handler(async (req, res) => {
+    const location = await requireCardAdmin(req);
+    const move = await prisma.posCashMove.findFirst({ where: { id: req.params.moveId, locationId: location.id, kind: 'DEPOSITO_TARJETA' } });
+    if (!move) throw new HttpError(404, 'Ese depósito no existe');
+    await prisma.posCashMove.delete({ where: { id: move.id } });
+    await audit(req, location, 'DEPOSITO_TARJETA_BORRADO', move.reason, { amount: money2(move.amount) });
+    res.json({ ok: true, ...(await cardBalanceOf(location, new Date(move.createdAt).toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' }).slice(0, 7))) });
   }),
 );
 

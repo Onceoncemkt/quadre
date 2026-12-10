@@ -1499,6 +1499,17 @@ async function main() {
     const cardSpend = await call('POST', `/locations/${location.id}/pos/card-expenses`, { concept: 'Pedido de Sams', amount: 25.5 });
     const cardTurn = (await call('GET', `/locations/${location.id}/pos/turn`)).json.summary;
     const cardGone = await call('DELETE', `/locations/${location.id}/pos/card-expenses/${cardSpend.json.expenses?.[0]?.id}`);
+    const cardDepBefore = (await call('GET', `/locations/${location.id}/pos/card-balance`)).json;
+    const cardDep = await call('POST', `/locations/${location.id}/pos/card-deposits`, { concept: 'Depósito para la renta', amount: 5000 });
+    const cardDepTurn = (await call('GET', `/locations/${location.id}/pos/turn`)).json.summary;
+    const cardDepMoves = await call('GET', `/locations/${location.id}/pos/cash-moves`);
+    const cardDepGone = await call('DELETE', `/locations/${location.id}/pos/card-deposits/${cardDep.json.deposits?.[0]?.id}`);
+    check(
+      'depósito a la cuenta: el dinero que depositan para pagar algo sube lo disponible en tarjeta sin ser venta, no toca la caja del turno y se puede quitar',
+      cardDep.status === 201 && cardDep.json.deposited === '5000.00' && Math.round((Number(cardDep.json.balance) - Number(cardDepBefore.balance)) * 100) === 500000 && cardDep.json.sales === cardDepBefore.sales &&
+        cardDepTurn?.expectedCash === '100.00' && !(cardDepMoves.json.moves || []).some((move) => move.reason === 'Depósito para la renta') && cardDepGone.status === 200 && cardDepGone.json.deposited === '0.00',
+      JSON.stringify({ dep: cardDep.status, why: why(cardDep), deposited: cardDep.json.deposited, turn: cardDepTurn?.expectedCash, gone: cardDepGone.status }),
+    );
     const cardFee = await call('PUT', `/locations/${location.id}/pos/card-fee`, { percent: 2.842 });
     const cardFeeBad = await call('PUT', `/locations/${location.id}/pos/card-fee`, { percent: 50 });
     const cardOld = await call('GET', `/locations/${location.id}/pos/card-balance?month=2020-01`);
