@@ -3631,3 +3631,88 @@ a.pos-link {
 /* Ventas: lo cobrado más lo que sigue en mesas abiertas. */
 .pos-sales-total .pos-sales-with-open { display: block; margin-top: 0.5rem; font-size: 1rem; color: var(--ink); }
 .pos-sales-total .pos-sales-with-open strong { font-size: 1.15rem; font-weight: 700; padding-bottom: 0; }
+
+/* ---------- Zonas con contraste ----------
+   El fondo baja un tono para que las hojas blancas resalten, la barra de
+   arriba y el encabezado de la cuenta van en tinta, y los encabezados de
+   tabla y las hojas de captura llevan su propio tono. */
+.pos-shell:not(.is-dark) {
+  --ground: #e9eae1;
+  --tone: #dfe2d6;
+}
+
+.pos-shell:not(.is-dark) > .pos-top {
+  --text: #f7f7f2;
+  --muted: #b9c5cb;
+  --ground: var(--tinta);
+  --rule: #4a5d6a;
+  --field: #2c4150;
+  margin: -20px -24px 0;
+  padding: 12px 24px;
+  background: var(--tinta);
+  color: var(--text);
+  border-bottom: 0;
+}
+
+.pos-shell:not(.is-dark) > .pos-top .pos-nav-item.is-current {
+  background: var(--lime);
+  color: var(--ink);
+}
+
+.pos-shell:not(.is-dark) > .pos-top :focus-visible {
+  outline-color: var(--lime);
+}
+
+/* Encabezado de la cuenta: mesa, folio y quién atiende, sobre tinta. */
+.pos-paper-head {
+  margin: -22px -22px 0;
+  padding: 18px 22px 16px;
+  background: var(--ink);
+  color: #f7f7f2;
+  border-bottom: 0;
+}
+
+.pos-paper-head .pos-paper-meta dt {
+  color: #b9c5cb;
+}
+
+/* Categorías del menú como panel propio. */
+.pos-shell:not(.is-dark) .pos-cats {
+  background: var(--sheet);
+}
+
+/* Tablas: renglón de encabezado con tono. */
+.pos-data th {
+  background: var(--tone, transparent);
+}
+
+/* Hojas de captura dentro de la cuenta (cobro, abono, descuento). */
+.pos-paper .pos-sheet {
+  padding: 14px;
+  border-radius: 10px;
+  background: #f0f1e9;
+}
+
+/* Tarjetas de configuración y de reportes. */
+.pos-shell:not(.is-dark) .pos-card {
+  padding: 18px;
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  background: var(--sheet);
+}
+
+@media (max-width: 640px) {
+  .pos-shell:not(.is-dark) > .pos-top {
+    margin: -14px -14px 0;
+    padding: 10px 14px;
+  }
+}
+
+@media print {
+  .pos-paper-head {
+    margin: 0;
+    padding: 0 0 14px;
+    background: none;
+    color: inherit;
+  }
+}
