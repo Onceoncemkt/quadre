@@ -627,7 +627,7 @@ export const posApi = {
   closeTurn: (token: string, locationId: string, countedCash: number, notes: string, carryOpen = false, loan: LoanSource = {}) =>
     request<{ turn: TurnRecord }>(token, 'POST', `/locations/${locationId}/pos/turn/close`, { countedCash, ...(notes ? { notes } : {}), ...(carryOpen ? { carryOpen: true } : {}), ...loan }),
   config: (token: string, locationId: string) =>
-    request<{ categories: MenuCategory[]; modifierGroups: ModifierGroup[]; print: PrintSettings; billPrinter: boolean }>(token, 'GET', `/locations/${locationId}/pos/config`),
+    request<{ categories: MenuCategory[]; modifierGroups: ModifierGroup[]; print: PrintSettings; billPrinter: boolean; frequent?: string[] }>(token, 'GET', `/locations/${locationId}/pos/config`),
   printing: (token: string, locationId: string) => request<Printing>(token, 'GET', `/locations/${locationId}/pos/printing`),
   newAgentKey: (token: string, locationId: string) => request<{ key: string }>(token, 'POST', `/locations/${locationId}/pos/agent-key`),
   createPrinter: (token: string, locationId: string, payload: { name: string; systemName: string; paper: 80 | 58 }) =>

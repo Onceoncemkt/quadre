@@ -1739,6 +1739,16 @@ async function main() {
       JSON.stringify({ before: passBefore.status, wrong: passWrong.status, short: passShort.status, changed: passChanged.status, oldMe: passOldMe.status, oldPos: passOldPos.status, newMe: passNewMe.status, oldLogin: passOldLogin.status, newLogin: passNewLogin.status }),
     );
 
+    console.log('\nProductos frecuentes');
+    const frequentConfig = await call('GET', `/locations/${location.id}/pos/config`);
+    const frequentAll = await call('GET', `/locations/${location.id}/pos/config?all=true`);
+    check(
+      'productos frecuentes: el comandero recibe lo más vendido del mes, sin repetir y solo productos de esta sucursal',
+      frequentConfig.status === 200 && Array.isArray(frequentConfig.json.frequent) && frequentConfig.json.frequent.includes(cerveza.json.product?.id) &&
+        new Set(frequentConfig.json.frequent).size === frequentConfig.json.frequent.length && frequentConfig.json.frequent.length <= 12 && Array.isArray(frequentAll.json.frequent) && frequentAll.json.frequent.length === 0,
+      JSON.stringify({ status: frequentConfig.status, frequent: frequentConfig.json.frequent, all: frequentAll.json.frequent }),
+    );
+
     console.log('\nÁreas');
     const areaId = area.json.area?.id;
     const renamed = await call('PATCH', `/pos/areas/${areaId}`, { name: 'Salón principal' });

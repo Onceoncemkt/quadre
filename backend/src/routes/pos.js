@@ -648,7 +648,23 @@ posRouter.get(
     categories.forEach((category) => {
       category.products = category.products.map((product) => ({ ...product, soldOut: isSoldOut(product) }));
     });
-    res.json({ ok: true, businessId: location.businessId, areas, stations, categories: req.query.all === 'true' ? categories : categories.filter((category) => category.products.length > 0), modifierGroups, print: printSettings(location), billPrinter: Boolean(location.posBillPrinterId) });
+    // Lo más vendido de los últimos 30 días en esta sucursal, para tenerlo a la mano al comandar.
+    let frequent = [];
+    if (req.query.all !== 'true') {
+      try {
+        const top = await prisma.posOrderItem.groupBy({
+          by: ['productId'],
+          where: { order: { locationId: location.id }, status: { not: 'CANCELADO' }, productId: { not: null }, createdAt: { gte: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000) } },
+          _sum: { quantity: true },
+          orderBy: { _sum: { quantity: 'desc' } },
+          take: 12,
+        });
+        frequent = top.map((row) => row.productId);
+      } catch (error) {
+        console.error('No se pudieron calcular los productos frecuentes', error);
+      }
+    }
+    res.json({ ok: true, frequent, businessId: location.businessId, areas, stations, categories: req.query.all === 'true' ? categories : categories.filter((category) => category.products.length > 0), modifierGroups, print: printSettings(location), billPrinter: Boolean(location.posBillPrinterId) });
   }),
 );
 

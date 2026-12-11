@@ -12,6 +12,7 @@ import { ModifiersPanel } from './ModifiersPanel'
 import { CostingPanel } from './CostingPanel'
 import { getPosStaff } from '../../lib/posStaff'
 import { useAuth } from '../../state/auth'
+import { Toast } from './Toast'
 import './pos.css'
 
 const managerRoles = ['OWNER', 'ADMIN', 'MANAGER']
@@ -190,13 +191,18 @@ const areaOf = (member: StaffMember) => (staffAreas.includes(member.position) ? 
 function StaffRow({ member, busy, onSave, onRemove }: { member: StaffMember; busy: boolean; onSave: (payload: { pin?: string | null; posManager?: boolean; position?: string; houseAccount?: boolean; canCharge?: boolean }, done: string) => void; onRemove: () => void }) {
   const [pin, setPin] = useState('')
   const [confirming, setConfirming] = useState(false)
+  // La fila muestra lo esencial; lo demás se abre al tocar Editar.
+  const [open, setOpen] = useState(false)
   return (
-    <li className="pos-cfg-row">
+    <li className="pos-cfg-row pos-staff-row">
       <span className="pos-staff-name">
         <strong>{member.name}</strong>
         <span className="pos-hint">{areaOf(member)}{managerAreas.includes(areaOf(member)) ? ', puede autorizar' : ''}{member.hasPin ? (member.canCharge ? ', puede cobrar' : ', no cobra: solo imprime la cuenta') : ''}{member.houseAccount ? ', cuenta de la casa al 100%' : ''}</span>
       </span>
       <span className={`pos-chip${member.hasPin ? ' is-listo' : ''}`}>{member.hasPin ? 'Con PIN' : 'Sin PIN'}</span>
+      <button type="button" className="pos-btn" aria-expanded={open} onClick={() => { setOpen(!open); setConfirming(false) }}>{open ? 'Cerrar' : 'Editar'}</button>
+      {open && (
+      <div className="pos-staff-card">
       <input
         aria-label={`PIN nuevo para ${member.name}`}
         placeholder="PIN nuevo"
@@ -249,6 +255,8 @@ function StaffRow({ member, busy, onSave, onRemove }: { member: StaffMember; bus
           <button type="button" className="pos-btn pos-btn-danger" disabled={busy} onClick={() => { setConfirming(false); onRemove() }}>Sí, eliminar a {member.name}</button>
           <button type="button" className="pos-btn" onClick={() => setConfirming(false)}>No</button>
         </span>
+      )}
+      </div>
       )}
     </li>
   )
@@ -811,7 +819,7 @@ export function ConfigPage({ section = 'config' }: { section?: 'menu' | 'cliente
       </header>
 
       {error && <p className="pos-alert pos-alert-error" role="alert">{error}</p>}
-      {notice && <p className="pos-alert" role="status">{notice}</p>}
+      <Toast text={notice} onDone={() => setNotice('')} />
       {unrouted.length > 0 && (
         <p className="pos-alert pos-alert-error" role="status">
           Sin estación asignada, no saldrán en ningún monitor: {unrouted.map((item) => item.name).join(', ')}
@@ -927,7 +935,7 @@ export function ConfigPage({ section = 'config' }: { section?: 'menu' | 'cliente
             {!team.length && <li className="pos-hint">Aún no hay personal registrado. Agrega al primero abajo.</li>}
             {team.map((member) => (
               <StaffRow
-                key={`${member.id}-${member.hasPin}-${member.posManager}-${member.position}-${member.houseAccount}-${member.canCharge}`}
+                key={member.id}
                 member={member}
                 busy={busy}
                 onSave={(payload, done) => save(() => posApi.staffPatch(token, businessId, member.id, payload), done)}
