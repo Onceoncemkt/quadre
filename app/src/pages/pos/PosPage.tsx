@@ -196,6 +196,10 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
   const [discountPercent, setDiscountPercent] = useState(false)
   const [picked, setPicked] = useState<Record<string, number> | null>(null)
   const [pickMethod, setPickMethod] = useState<PayMethod>('EFECTIVO')
+  // Marcar productos solo para imprimirlos como cuenta parcial, sin cobrar.
+  const [printPick, setPrintPick] = useState(false)
+  // Abono: un pago a cuenta que deja la mesa abierta.
+  const [deposit, setDeposit] = useState<{ amount: string; method: PayMethod; tip: string } | null>(null)
   const [pickTip, setPickTip] = useState('')
   const [search, setSearch] = useState('')
   const [discount, setDiscount] = useState('')
@@ -554,6 +558,8 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
     setPassing(false)
     setJoining(false)
     setEarly(null)
+    setPrintPick(false)
+    setDeposit(null)
     setCourse(1)
     setSearch('')
     setError('')
@@ -999,6 +1005,8 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
     setCourtesy(false)
     setSplitInto(2)
     setPicked(null)
+    setPrintPick(false)
+    setDeposit(null)
     setPayRows([{ method: 'EFECTIVO', amount: Number(order.due ?? order.total).toFixed(2), tip: '' }])
   }
 
@@ -1111,6 +1119,32 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
     run(async () => {
       const sent = await posApi.printBill(token, order.id, number)
       setNotice(`Cuenta del comensal ${number} enviada a la impresora ${sent.printer}`)
+    })
+  }
+
+  function printPicked() {
+    if (!token || !order || !picked || pickedCents <= 0) return
+    const items = unpaidItems.filter((item) => picked[item.id] > 0).map((item) => ({ itemId: item.id, quantity: picked[item.id] }))
+    run(async () => {
+      const sent = await posApi.printBill(token, order.id, undefined, items)
+      setNotice(`Cuenta parcial por ${fmt(pickedCents / 100)} enviada a la impresora ${sent.printer}`)
+      setPicked({})
+    })
+  }
+
+  const depositCents = Math.round(Number(deposit?.amount || 0) * 100)
+  const dueCents = Math.round(Number(order?.due ?? order?.total ?? 0) * 100)
+
+  function saveDeposit() {
+    if (!token || !order || !deposit || depositCents <= 0 || depositCents >= dueCents) return
+    run(async () => {
+      const data = await posApi.deposit(token, order.id, [
+        { method: deposit.method, amount: depositCents / 100, ...(Number(deposit.tip) > 0 ? { tip: Number(deposit.tip) } : {}) },
+      ])
+      setOrder(data.order)
+      setDeposit(null)
+      setNotice(`Abono de ${fmt(depositCents / 100)} registrado. Resta ${fmt(Number(data.order.due ?? 0))}`)
+      await loadFloor()
     })
   }
 
@@ -2206,10 +2240,10 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                   </div>
                 )}
 
-                {payRows && picked && (
+                {(payRows || printPick) && picked && (
                   <div className="pos-sheet">
-                    <h3>Cobrar por producto</h3>
-                    <p className="pos-hint">Marca lo que paga esta persona. La cuenta sigue abierta hasta que todo quede pagado.</p>
+                    <h3>{printPick ? 'Imprimir cuenta parcial' : 'Cobrar por producto'}</h3>
+                    <p className="pos-hint">{printPick ? 'Marca los productos de esta persona. Se imprime una cuenta solo con ellos; la mesa no cambia.' : 'Marca lo que paga esta persona. La cuenta sigue abierta hasta que todo quede pagado.'}</p>
                     <ul className="pos-paypick">
                       {unpaidItems.map((item) => {
                         const count = picked[item.id] || 0
@@ -2241,6 +2275,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                         )
                       })}
                     </ul>
+                    {!printPick && (
                     <div className="pos-pay-row">
                       <select aria-label="Forma de pago" value={pickMethod} onChange={(event) => setPickMethod(event.target.value as PayMethod)}>
                         {payMethodLabels.map((method) => (
@@ -2252,16 +2287,24 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                         <input type="number" min={0} step="0.01" inputMode="decimal" value={pickTip} onChange={(event) => setPickTip(event.target.value)} />
                       </label>
                     </div>
+                    )}
                     <div className="pos-total">
-                      <span>{Number(pickTip) > 0 ? 'Esta persona paga, con propina' : 'Esta persona paga'}</span>
-                      <strong className="q-mono">{fmt((pickedCents + Math.round(Number(pickTip || 0) * 100)) / 100)}</strong>
+                      <span>{printPick ? 'Total de esta cuenta' : Number(pickTip) > 0 ? 'Esta persona paga, con propina' : 'Esta persona paga'}</span>
+                      <strong className="q-mono">{fmt((pickedCents + (printPick ? 0 : Math.round(Number(pickTip || 0) * 100))) / 100)}</strong>
                     </div>
                     <div className="pos-actions">
-                      <button type="button" className="pos-btn" onClick={() => setPicked(null)}>Regresar</button>
+                      <button type="button" className="pos-btn" onClick={() => { setPicked(null); setPrintPick(false) }}>Regresar</button>
                       <button type="button" className="pos-btn" onClick={() => setPicked(Object.fromEntries(unpaidItems.map((item) => [item.id, item.quantity])))}>Marcar todo</button>
-                      <button type="button" className="pos-btn pos-btn-primary" disabled={busy || pickedCents <= 0} onClick={confirmPickedPay}>
-                        Cobrar {fmt((pickedCents + Math.round(Number(pickTip || 0) * 100)) / 100)}
-                      </button>
+                      {billPrinter && (
+                        <button type="button" className={`pos-btn${printPick ? ' pos-btn-primary' : ''}`} disabled={busy || pickedCents <= 0} onClick={printPicked}>
+                          Imprimir lo marcado
+                        </button>
+                      )}
+                      {!printPick && (
+                        <button type="button" className="pos-btn pos-btn-primary" disabled={busy || pickedCents <= 0} onClick={confirmPickedPay}>
+                          Cobrar {fmt((pickedCents + Math.round(Number(pickTip || 0) * 100)) / 100)}
+                        </button>
+                      )}
                     </div>
                   </div>
                 )}
@@ -2551,7 +2594,37 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                   </div>
                 )}
 
-                {!payRows && !moving && !passing && !joining && !early && (
+                {deposit && !payRows && (
+                  <div className="pos-sheet">
+                    <h3>Registrar abono</h3>
+                    <p className="pos-hint">Un pago a cuenta. La mesa sigue abierta y la cuenta se imprime con lo que resta. Faltan {fmt(dueCents / 100)}.</p>
+                    <div className="pos-pay-row">
+                      <label className="pos-field">
+                        Monto
+                        <input type="number" min={0} step="0.01" inputMode="decimal" placeholder="0.00" value={deposit.amount} onChange={(event) => setDeposit({ ...deposit, amount: event.target.value })} />
+                      </label>
+                      <select aria-label="Forma de pago" value={deposit.method} onChange={(event) => setDeposit({ ...deposit, method: event.target.value as PayMethod })}>
+                        {payMethodLabels.map((method) => (
+                          <option key={method.value} value={method.value}>{method.label}</option>
+                        ))}
+                      </select>
+                      <label className="pos-field">
+                        Propina
+                        <input type="number" min={0} step="0.01" inputMode="decimal" value={deposit.tip} onChange={(event) => setDeposit({ ...deposit, tip: event.target.value })} />
+                      </label>
+                    </div>
+                    {depositCents >= dueCents && depositCents > 0 && <p className="pos-hint">El abono debe ser menor a lo que falta. Para liquidar, usa Cobrar.</p>}
+                    {depositCents > 0 && depositCents < dueCents && <p className="pos-hint">Después del abono restan {fmt((dueCents - depositCents) / 100)}.</p>}
+                    <div className="pos-actions">
+                      <button type="button" className="pos-btn" onClick={() => setDeposit(null)}>Regresar</button>
+                      <button type="button" className="pos-btn pos-btn-primary" disabled={busy || depositCents <= 0 || depositCents >= dueCents} onClick={saveDeposit}>
+                        Registrar abono
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {!payRows && !printPick && !deposit && !moving && !passing && !joining && !early && (
                   <div className="pos-foot">
                     {storedDiscount > 0 && (
                       <div className="pos-discount-line">
@@ -2608,6 +2681,16 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                     {!isTakeout && Number(order.paid || 0) === 0 && busyTables.length > 0 && (
                       <button type="button" className="pos-link" onClick={() => { setJoining(true); setJoinTo('') }}>
                         Juntar con otra mesa
+                      </button>
+                    )}
+                    {billPrinter && unpaidItems.length > 0 && pendingToSend === 0 && (
+                      <button type="button" className="pos-link" onClick={() => { setPicked({}); setPrintPick(true) }}>
+                        Imprimir cuenta parcial
+                      </button>
+                    )}
+                    {canCharge && !order.employeeDeal && dueCents > 0 && visibleItems.length > 0 && pendingToSend === 0 && (
+                      <button type="button" className="pos-link" onClick={() => setDeposit({ amount: '', method: 'EFECTIVO', tip: '' })}>
+                        Registrar abono
                       </button>
                     )}
                     {!isTakeout && liveItems.some((item) => !item.paidAt) && (
