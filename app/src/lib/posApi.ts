@@ -645,8 +645,12 @@ export const posApi = {
   newWebKey: (token: string, locationId: string) => request<{ key: string }>(token, 'POST', `/locations/${locationId}/pos/web-key`),
   setSoldOut: (token: string, productId: string, soldOut: boolean) =>
     request<{ soldOut: boolean }>(token, 'POST', `/pos/products/${productId}/sold-out`, { soldOut }),
-  printBill: (token: string, orderId: string, seat?: number) =>
-    request<{ printer: string }>(token, 'POST', `/pos/orders/${orderId}/print-bill`, seat ? { seat } : {}),
+  // Sin más datos imprime la cuenta completa; con comensal o con productos elegidos, una cuenta parcial.
+  printBill: (token: string, orderId: string, seat?: number, items?: Array<{ itemId: string; quantity: number }>) =>
+    request<{ printer: string }>(token, 'POST', `/pos/orders/${orderId}/print-bill`, items ? { items } : seat ? { seat } : {}),
+  // Abono: un pago a cuenta que deja la mesa abierta.
+  deposit: (token: string, orderId: string, payments: Array<{ method: string; amount: number; tip?: number }>) =>
+    request<{ order: Order }>(token, 'POST', `/pos/orders/${orderId}/deposit`, { payments }),
   patchOrder: (token: string, orderId: string, payload: { guests?: number; separate?: boolean }) =>
     request<{ order: Order }>(token, 'PATCH', `/pos/orders/${orderId}`, payload),
   seatItem: (token: string, itemId: string, seat: number | null) =>

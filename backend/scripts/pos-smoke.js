@@ -1550,6 +1550,45 @@ async function main() {
       JSON.stringify({ start: cardStart.status, why: why(cardStart), sales: cardStart.json.sales, spend: cardSpend.status, spent: cardSpend.json.spent, turn: cardTurn?.expectedCash, gone: cardGone.status, old: cardOld.json.sales, boss: cardBoss.status }),
     );
 
+    console.log('\nAbonos y cuenta parcial');
+    const tokenForAbono = staffToken;
+    staffToken = '';
+    const depOrder = await call('POST', `/locations/${location.id}/pos/orders`, { type: 'PARA_LLEVAR', customerName: 'Abona' });
+    const depId = depOrder.json.order?.id;
+    await call('POST', `/pos/orders/${depId}/items`, { items: [{ productId: cerveza.json.product?.id, quantity: 3 }] });
+    await call('POST', `/pos/orders/${depId}/send`);
+    const depFull = (await call('GET', `/pos/orders/${depId}`)).json.order;
+    const depTotal = Number(depFull?.total);
+    const depItem = depFull?.items?.[0];
+    const drainBills = async () => {
+      const polled = await agent('/pos/agent/poll', {}, agentKey);
+      const jobs = polled.json.jobs || [];
+      await Promise.all(jobs.map((job) => agent(`/pos/agent/jobs/${job.id}`, { ok: true }, agentKey)));
+      return jobs.filter((job) => job.title.startsWith('Cuenta')).map((job) => `${job.title}\n${ticketText(job)}`).join('\n');
+    };
+    await drainBills();
+    const partPrint = await call('POST', `/pos/orders/${depId}/print-bill`, { items: [{ itemId: depItem?.id, quantity: 1 }] });
+    const partText = await drainBills();
+    const partTooMany = await call('POST', `/pos/orders/${depId}/print-bill`, { items: [{ itemId: depItem?.id, quantity: 4 }] });
+    const afterPart = (await call('GET', `/pos/orders/${depId}`)).json.order;
+    const depAll = await call('POST', `/pos/orders/${depId}/deposit`, { payments: [{ method: 'TRANSFERENCIA', amount: depTotal }] });
+    const dep = await call('POST', `/pos/orders/${depId}/deposit`, { payments: [{ method: 'TRANSFERENCIA', amount: 10 }] });
+    const fullPrint = await call('POST', `/pos/orders/${depId}/print-bill`);
+    const fullText = await drainBills();
+    const depByItem = await call('POST', `/pos/orders/${depId}/pay-items`, { items: [{ itemId: depItem?.id, quantity: 3 }], payments: [{ method: 'TRANSFERENCIA', amount: depTotal }] });
+    const depWrong = await call('POST', `/pos/orders/${depId}/pay`, { payments: [{ method: 'TRANSFERENCIA', amount: depTotal }] });
+    const depRest = await call('POST', `/pos/orders/${depId}/pay`, { payments: [{ method: 'TRANSFERENCIA', amount: depTotal - 10 }] });
+    staffToken = tokenForAbono;
+    const abonoCents = (value) => Math.round(Number(value) * 100);
+    check(
+      'abonos y cuenta parcial: se imprime una cuenta solo con los productos elegidos sin tocar la mesa; un abono deja la cuenta abierta y debiendo menos, la cuenta impresa dice lo pagado y lo que resta, y al final se cobra solo el resto',
+      partPrint.status === 201 && partText.includes('cuenta parcial') && partTooMany.status === 400 && afterPart?.billPrinted === false && afterPart?.status === 'ABIERTA' &&
+        depAll.status === 400 && dep.status === 201 && abonoCents(dep.json.order?.due) === abonoCents(depTotal) - 1000 && abonoCents(dep.json.order?.paid) === 1000 && dep.json.order?.status === 'ABIERTA' &&
+        fullPrint.status === 201 && fullText.includes('Pagado') && fullText.includes('Resta') && depByItem.status === 409 && depWrong.status === 400 &&
+        depRest.status === 200 && depRest.json.order?.status === 'PAGADA' && abonoCents(depRest.json.order?.total) === abonoCents(depTotal),
+      JSON.stringify({ part: partPrint.status, partText: partText.includes('cuenta parcial'), many: partTooMany.status, printed: afterPart?.billPrinted, all: depAll.status, dep: dep.status, why: why(dep).slice(0, 160), due: dep.json.order?.due, full: fullPrint.status, texts: [fullText.includes('Pagado'), fullText.includes('Resta')], byItem: depByItem.status, wrong: depWrong.status, rest: depRest.status, whyRest: why(depRest).slice(0, 160) }),
+    );
+
     console.log('\nQuién cobra');
     const tokenForCharge = staffToken;
     staffToken = '';

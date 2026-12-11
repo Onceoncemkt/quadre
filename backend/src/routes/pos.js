@@ -1503,16 +1503,34 @@ posRouter.post(
     if (!location.posBillPrinterId) throw new HttpError(409, 'No hay impresora configurada para las cuentas');
     const printer = await prisma.posPrinter.findUnique({ where: { id: location.posBillPrinterId } });
     if (!printer) throw new HttpError(409, 'No hay impresora configurada para las cuentas');
-    const { seat } = z.object({ seat: z.coerce.number().int().min(1).max(99).optional() }).parse(req.body || {});
+    const { seat, items: chosen } = z
+      .object({
+        seat: z.coerce.number().int().min(1).max(99).optional(),
+        // Cuenta parcial: solo estos productos, con la cantidad de cada uno.
+        items: z.array(z.object({ itemId: id, quantity: z.coerce.number().int().min(1).max(99) })).min(1).max(200).optional(),
+      })
+      .parse(req.body || {});
     const full = await prisma.posOrder.findUnique({ where: { id: order.id }, include: orderInclude });
     const everything = full.items.filter((item) => item.status !== 'CANCELADO');
     if (everything.some((item) => item.status === 'CAPTURADO')) throw new HttpError(409, 'Envía a cocina lo pendiente antes de imprimir la cuenta');
-    // Con comensal, sale solo lo suyo; sin él, la cuenta completa.
-    const items = seat ? everything.filter((item) => item.seat === seat) : everything;
+    // Con comensal, sale solo lo suyo; con productos elegidos, solo esos; sin nada, la cuenta completa.
+    const partial = Boolean(seat || chosen);
+    let items = seat ? everything.filter((item) => item.seat === seat) : everything;
+    if (chosen) {
+      if (new Set(chosen.map((entry) => entry.itemId)).size !== chosen.length) throw new HttpError(400, 'Hay un producto repetido en la selección');
+      items = chosen.map((entry) => {
+        const item = everything.find((candidate) => candidate.id === entry.itemId);
+        if (!item) throw new HttpError(400, 'Alguno de los productos no está en esta cuenta');
+        if (entry.quantity > item.quantity) throw new HttpError(400, `De ${item.name} solo hay ${item.quantity}`);
+        return { ...item, quantity: entry.quantity };
+      });
+    }
     if (!items.length) throw new HttpError(409, seat ? `El comensal ${seat} no tiene productos` : 'La cuenta no tiene productos');
-    const discount = seat ? 0 : toCents(full.discount);
-    const total = !seat && full.status === 'PAGADA' ? toCents(full.total) : Math.max(0, orderSubtotalCents(items) - discount);
-    const table = [placeName(full), seat ? `comensal ${seat}` : null].filter(Boolean).join(', ') || null;
+    const discount = partial ? 0 : toCents(full.discount);
+    const total = !partial && full.status === 'PAGADA' ? toCents(full.total) : Math.max(0, orderSubtotalCents(items) - discount);
+    // En la cuenta completa de una mesa abierta se descuenta lo que ya pagaron.
+    const paid = !partial && openOrderStatuses.includes(full.status) ? Math.min(total, paidCents(full.payments)) : 0;
+    const table = [placeName(full), seat ? `comensal ${seat}` : chosen ? 'cuenta parcial' : null].filter(Boolean).join(', ') || null;
     await queueJob(
       printer,
       `Cuenta ${table || full.folio}`,
@@ -1521,7 +1539,7 @@ posRouter.post(
         settings: printSettings(location),
         table,
         folio: full.folio,
-        guests: seat ? 1 : full.guests,
+        guests: partial ? 1 : full.guests,
         waiter: full.staff ? full.staff.name : full.openedBy ? full.openedBy.name : null,
         items: items.map((item) => ({
           quantity: item.quantity,
@@ -1531,12 +1549,13 @@ posRouter.post(
         })),
         discount: fromCents(discount),
         total: fromCents(total),
+        paid: fromCents(paid),
       }),
     );
     // La cuenta completa ya está en manos del cliente: desde aquí no se le mueve el descuento.
-    if (!seat && openOrderStatuses.includes(full.status)) await prisma.posOrder.update({ where: { id: full.id }, data: { billPrintedAt: new Date() } });
+    if (!partial && openOrderStatuses.includes(full.status)) await prisma.posOrder.update({ where: { id: full.id }, data: { billPrintedAt: new Date() } });
     const printedBefore = await prisma.posLog.count({ where: { orderId: full.id, action: { in: ['IMPRESION_CUENTA', 'REIMPRESION'] } } });
-    await audit(req, location, printedBefore ? 'REIMPRESION' : 'IMPRESION_CUENTA', `${table || `Cuenta ${full.folio}`}${printedBefore ? `, impresión número ${printedBefore + 1}` : ''}`, { amount: fromCents(total), orderId: full.id });
+    await audit(req, location, printedBefore ? 'REIMPRESION' : 'IMPRESION_CUENTA', `${table || `Cuenta ${full.folio}`}${printedBefore ? `, impresión número ${printedBefore + 1}` : ''}`, { amount: fromCents(total - paid), orderId: full.id });
     res.status(201).json({ ok: true, printer: printer.name });
   }),
 );
@@ -2416,6 +2435,9 @@ posRouter.post(
     });
     const paid = payments.reduce((sum, payment) => sum + toCents(payment.amount), 0);
     if (paid !== amount) throw new HttpError(400, `Los pagos suman $${fromCents(paid)} y lo seleccionado es $${fromCents(amount)}`);
+    // Con abonos, lo que falta puede ser menos que los productos sin pagar.
+    const remaining = orderSubtotalCents(items) - paidCents(await prisma.posPayment.findMany({ where: { orderId: order.id }, select: { amount: true } }));
+    if (amount > remaining) throw new HttpError(409, `Esta cuenta tiene abonos y solo faltan $${fromCents(remaining)}. Cobra el resto completo.`);
 
     const accountIds = [...new Set(payments.map((payment) => payment.moneyAccountId).filter(Boolean))];
     if (accountIds.length) {
@@ -2424,7 +2446,7 @@ posRouter.post(
     }
 
     const now = new Date();
-    const everythingPaid = active.every((item) => {
+    const everythingPaid = amount === remaining || active.every((item) => {
       if (item.paidAt) return true;
       const chosen = plan.find((entry) => entry.item.id === item.id);
       return Boolean(chosen && chosen.quantity === item.quantity);
@@ -2481,6 +2503,7 @@ posRouter.post(
         })),
       });
       if (everythingPaid) {
+        await tx.posOrderItem.updateMany({ where: { orderId: order.id, status: { not: 'CANCELADO' }, paidAt: null }, data: { paidAt: now } });
         await tx.posOrder.update({
           where: { id: order.id },
           data: { status: 'PAGADA', subtotal: fromCents(subtotal), discount: 0, total: fromCents(subtotal), closedAt: now },
@@ -2489,6 +2512,54 @@ posRouter.post(
     });
     const updated = await prisma.posOrder.findUnique({ where: { id: order.id }, include: orderInclude });
     res.json({ ok: true, order: presentOrder(updated), closed: everythingPaid });
+  }),
+);
+
+// Abono: alguien paga una cantidad a cuenta. La mesa sigue abierta y debe menos.
+posRouter.post(
+  '/pos/orders/:orderId/deposit',
+  posAuth,
+  handler(async (req, res) => {
+    const { order, location } = await requireOrderAccess(req.userId, req.params.orderId);
+    if (!openOrderStatuses.includes(order.status)) throw new HttpError(409, 'La orden ya está cerrada');
+    const { payments } = z.object({ payments: paySchema.shape.payments }).parse(req.body);
+    if (!payments.length) throw new HttpError(400, 'Escribe el monto del abono');
+    const cashier = await requireOwnOrder(req, order, location.businessId);
+    requireCanCharge(cashier);
+    if (isTab(order)) throw new HttpError(409, 'Esta cuenta se cobra completa, para aplicar bien su descuento de la semana');
+    await requireOpenTurn(location.id);
+
+    const items = await prisma.posOrderItem.findMany({ where: { orderId: order.id }, include: { modifiers: true } });
+    if (items.some((item) => item.status === 'CAPTURADO')) throw new HttpError(409, 'Hay productos sin enviar a producción; envíalos o cancélalos antes de cobrar');
+    const before = paidCents(await prisma.posPayment.findMany({ where: { orderId: order.id }, select: { amount: true } }));
+    const due = orderSubtotalCents(items) - (order.discountByName ? toCents(order.discount) : 0) - before;
+    const amount = payments.reduce((sum, payment) => sum + toCents(payment.amount), 0);
+    if (amount >= due) throw new HttpError(400, `Faltan $${fromCents(Math.max(0, due))} por cobrar: un abono es por menos. Para liquidar, cobra la cuenta.`);
+
+    const accountIds = [...new Set(payments.map((payment) => payment.moneyAccountId).filter(Boolean))];
+    if (accountIds.length) {
+      const found = await prisma.moneyAccount.count({ where: { id: { in: accountIds }, businessId: location.businessId, active: true } });
+      if (found !== accountIds.length) throw new HttpError(400, 'Alguna cuenta no pertenece a este negocio');
+    }
+    await prisma.$transaction(async (tx) => {
+      const fresh = await tx.posOrder.findUnique({ where: { id: order.id }, select: { status: true } });
+      if (!fresh || !openOrderStatuses.includes(fresh.status)) throw new HttpError(409, 'La orden ya está cerrada');
+      await tx.posPayment.createMany({
+        data: payments.map((payment) => ({
+          orderId: order.id,
+          method: payment.method,
+          amount: fromCents(toCents(payment.amount)),
+          tip: fromCents(toCents(payment.tip)),
+          moneyAccountId: payment.moneyAccountId,
+          reference: payment.reference,
+          createdById: accountId(req),
+          staffId: cashier ? cashier.id : null,
+        })),
+      });
+    });
+    await audit(req, location, 'ABONO', `Abono a la cuenta ${order.folio}; faltan $${fromCents(due - amount)}`, { amount: fromCents(amount), orderId: order.id });
+    const updated = await prisma.posOrder.findUnique({ where: { id: order.id }, include: orderInclude });
+    res.status(201).json({ ok: true, order: presentOrder(updated) });
   }),
 );
 

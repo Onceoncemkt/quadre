@@ -157,7 +157,7 @@ function kitchenTicket(printer, { station, table, folio, waiter, items, at = new
 }
 
 // Cuenta para el cliente, con la configuración de impresión de la sucursal.
-function billTicket(printer, { place, settings, table, folio, guests, waiter, items, discount, total, at = new Date() }) {
+function billTicket(printer, { place, settings, table, folio, guests, waiter, items, discount, total, paid = 0, at = new Date() }) {
   const ticket = new Ticket(printer);
   const big = settings.textSize === 'GRANDE';
   ticket.align('center').bold(true).size(2).line(settings.title || place).size(1).bold(false);
@@ -175,11 +175,19 @@ function billTicket(printer, { place, settings, table, folio, guests, waiter, it
   if (big) ticket.raw(GS, 0x21, 0x00);
   ticket.rule();
   if (Number(discount) > 0) ticket.row('Descuento', `-${money(discount)}`);
-  ticket.bold(true).size(2).row('Total', money(total)).size(1).bold(false);
+  // Con pagos parciales: el total, lo ya pagado y, en grande, lo que falta.
+  const due = Math.max(0, Math.round((Number(total) - Number(paid)) * 100) / 100);
+  if (Number(paid) > 0) {
+    ticket.row('Total', money(total));
+    ticket.row('Pagado', `-${money(paid)}`);
+    ticket.bold(true).size(2).row('Resta', money(due)).size(1).bold(false);
+  } else {
+    ticket.bold(true).size(2).row('Total', money(total)).size(1).bold(false);
+  }
   ticket.rule();
   if (settings.tips && settings.tips.length) {
     ticket.line('Propina sugerida');
-    settings.tips.forEach((percent) => ticket.row(`${percent}%`, money(Math.round(Number(total) * percent) / 100)));
+    settings.tips.forEach((percent) => ticket.row(`${percent}%`, money(Math.round(due * percent) / 100)));
     ticket.rule();
   }
   ticket.align('center');
