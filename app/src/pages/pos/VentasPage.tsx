@@ -11,6 +11,7 @@ import { EnvelopesView } from './Envelopes'
 import { CardBalanceView } from './CardBalance'
 import { LoanList } from './Loans'
 import { PosNav } from './PosNav'
+import { Toast } from './Toast'
 import './pos.css'
 
 const managerRoles = ['OWNER', 'ADMIN', 'MANAGER']
@@ -46,6 +47,15 @@ const alertLabels: Record<DayAlert['kind'], string> = {
   CORTESIA: 'Cortesía',
 }
 
+type SalesView = 'day' | 'cuts' | 'envelopes' | 'card' | 'report' | 'tips' | 'alerts' | 'log' | 'products'
+
+// Las vistas van en tres grupos: lo del día, el dinero apartado y los reportes.
+const viewGroups: Array<{ id: string; label: string; views: Array<{ id: SalesView; label: string }> }> = [
+  { id: 'hoy', label: 'Hoy', views: [{ id: 'day', label: 'Ventas del día' }, { id: 'alerts', label: 'Alertas' }, { id: 'cuts', label: 'Cortes' }] },
+  { id: 'dinero', label: 'Dinero', views: [{ id: 'envelopes', label: 'Sobres' }, { id: 'card', label: 'Tarjeta' }, { id: 'tips', label: 'Propinas' }] },
+  { id: 'reportes', label: 'Reportes', views: [{ id: 'report', label: 'Reporte del día' }, { id: 'products', label: 'Por producto' }, { id: 'log', label: 'Bitácora' }] },
+]
+
 export function VentasPage() {
   const { token, memberships } = useAuth()
   const locations = useMemo(
@@ -63,7 +73,8 @@ export function VentasPage() {
   const staff = getPosStaff()
   // Administrar (ventas, corte, configuración, mapa) es solo de la cuenta; quien entra con PIN no.
   const canManage = !staff && Boolean(location && managerRoles.includes(location.role))
-  const [view, setView] = useState<'day' | 'cuts' | 'envelopes' | 'card' | 'report' | 'tips' | 'alerts' | 'log' | 'products'>('day')
+  const [view, setView] = useState<SalesView>('day')
+  const currentGroup = viewGroups.find((group) => group.views.some((item) => item.id === view)) || viewGroups[0]
   // El corte de caja también se puede hacer desde aquí, sin ir a Sala.
   const [cutOpen, setCutOpen] = useState(false)
   const [cutNotice, setCutNotice] = useState('')
@@ -148,17 +159,11 @@ export function VentasPage() {
               </select>
             </label>
           )}
-          <button type="button" className={`pos-tab${view === 'day' ? ' is-active' : ''}`} aria-pressed={view === 'day'} onClick={() => setView('day')}>Ventas del día</button>
-          <button type="button" className={`pos-tab${view === 'alerts' ? ' is-active' : ''}`} aria-pressed={view === 'alerts'} onClick={() => { setView('alerts') }}>
-            Alertas{alerts.length > 0 && <span className="pos-alert-count">{alerts.length}</span>}
-          </button>
-          <button type="button" className={`pos-tab${view === 'cuts' ? ' is-active' : ''}`} aria-pressed={view === 'cuts'} onClick={() => setView('cuts')}>Cortes</button>
-          <button type="button" className={`pos-tab${view === 'envelopes' ? ' is-active' : ''}`} aria-pressed={view === 'envelopes'} onClick={() => setView('envelopes')}>Sobres</button>
-          <button type="button" className={`pos-tab${view === 'card' ? ' is-active' : ''}`} aria-pressed={view === 'card'} onClick={() => setView('card')}>Tarjeta</button>
-          <button type="button" className={`pos-tab${view === 'report' ? ' is-active' : ''}`} aria-pressed={view === 'report'} onClick={() => { setView('report') }}>Reporte</button>
-          <button type="button" className={`pos-tab${view === 'tips' ? ' is-active' : ''}`} aria-pressed={view === 'tips'} onClick={() => { setView('tips') }}>Propinas</button>
-          <button type="button" className={`pos-tab${view === 'log' ? ' is-active' : ''}`} aria-pressed={view === 'log'} onClick={() => { setView('log') }}>Bitácora</button>
-          <button type="button" className={`pos-tab${view === 'products' ? ' is-active' : ''}`} aria-pressed={view === 'products'} onClick={() => { setView('products') }}>Por producto</button>
+          {viewGroups.map((group) => (
+            <button key={group.id} type="button" className={`pos-tab${currentGroup.id === group.id ? ' is-active' : ''}`} aria-pressed={currentGroup.id === group.id} onClick={() => { if (currentGroup.id !== group.id) setView(group.views[0].id) }}>
+              {group.label}{group.id === 'hoy' && alerts.length > 0 && <span className="pos-alert-count">{alerts.length}</span>}
+            </button>
+          ))}
           <label className="pos-field" hidden={view === 'products'}>
             Día
             <input
@@ -171,8 +176,16 @@ export function VentasPage() {
         </div>
       </header>
 
+      <div className="pos-tabs pos-subtabs" role="group" aria-label={currentGroup.label}>
+        {currentGroup.views.map((item) => (
+          <button key={item.id} type="button" className={`pos-tab${view === item.id ? ' is-active' : ''}`} aria-pressed={view === item.id} onClick={() => setView(item.id)}>
+            {item.label}{item.id === 'alerts' && alerts.length > 0 && <span className="pos-alert-count">{alerts.length}</span>}
+          </button>
+        ))}
+      </div>
+
       {error && <p className="pos-alert pos-alert-error" role="alert">{error}</p>}
-      {notice && <p className="pos-alert" role="status">{notice}</p>}
+      <Toast text={notice} onDone={() => setNotice('')} />
       {view === 'day' && !day && !error && <p className="pos-hint">Cargando…</p>}
       {view === 'products' && token && <ProductStats token={token} locationId={location.id} />}
 

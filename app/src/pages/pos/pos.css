@@ -3716,3 +3716,160 @@ a.pos-link {
     color: inherit;
   }
 }
+
+/* ---------- Menos botones ---------- */
+/* Pasos de la cuenta: el que sigue resalta; los demás quedan a la mano. */
+.pos-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pos-steps .pos-btn {
+  min-height: 52px;
+}
+
+.pos-steps .pos-btn-primary,
+.pos-steps .pos-btn-send {
+  order: -1;
+  min-height: 60px;
+  font-size: 18px;
+}
+
+/* Lo que se usa poco va plegado. */
+.pos-more {
+  border-top: 1px solid var(--rule);
+}
+
+.pos-more > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 48px;
+  font-weight: 650;
+  cursor: pointer;
+  list-style: none;
+}
+
+.pos-more > summary::-webkit-details-marker {
+  display: none;
+}
+
+.pos-more > summary::after {
+  content: '+';
+  font-size: 22px;
+  font-weight: 500;
+}
+
+.pos-more[open] > summary::after {
+  content: '−';
+}
+
+.pos-more-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 8px;
+}
+
+.pos-more-body > .pos-link {
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  text-align: left;
+  text-decoration: none;
+  color: var(--ink);
+  font-weight: 600;
+  background: var(--sheet);
+}
+
+/* Menú que se despliega bajo un botón de la barra. */
+.pos-pop {
+  position: relative;
+}
+
+.pos-pop-list {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 30;
+  min-width: 220px;
+  display: flex;
+  flex-direction: column;
+  padding: 6px;
+  border-radius: 12px;
+  background: #ffffff;
+  box-shadow: 0 10px 30px rgba(34, 51, 61, 0.28);
+}
+
+.pos-pop-item {
+  min-height: 46px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: #22333d;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.pos-pop-item:hover {
+  background: #eef0e6;
+}
+
+/* Aviso breve: aparece abajo y se quita solo. */
+.pos-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  z-index: 60;
+  transform: translateX(-50%);
+  max-width: min(560px, calc(100vw - 28px));
+  padding: 14px 18px;
+  border: 0;
+  border-radius: 12px;
+  background: #22333d;
+  color: #f7f7f2;
+  font-weight: 600;
+  text-align: left;
+  box-shadow: 0 10px 30px rgba(34, 51, 61, 0.35);
+  cursor: pointer;
+}
+
+@media print {
+  .pos-toast {
+    display: none;
+  }
+}
+
+/* Equipo: la fila trae lo esencial y la ficha se abre al tocar Editar. */
+.pos-staff-row {
+  flex-wrap: wrap;
+}
+
+.pos-staff-row .pos-staff-name {
+  flex: 1 1 220px;
+}
+
+.pos-staff-card {
+  flex: 1 1 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 10px;
+  background: #f0f1e9;
+}
+
+/* Segunda fila de pestañas, bajo la barra. */
+.pos-subtabs {
+  margin-top: -4px;
+}
+
+.pos-staff-card input {
+  flex: 0 1 160px;
+  min-width: 0;
+}

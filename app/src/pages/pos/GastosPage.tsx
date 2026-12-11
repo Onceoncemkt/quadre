@@ -5,6 +5,7 @@ import { posApi } from '../../lib/posApi'
 import type { ExpenseHistory } from '../../lib/posApi'
 import { getPosStaff } from '../../lib/posStaff'
 import { PosNav } from './PosNav'
+import { Toast } from './Toast'
 import './pos.css'
 
 const money = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' })
@@ -163,7 +164,7 @@ export function GastosPage() {
       {!canManage && <p className="pos-alert pos-alert-error" role="alert">El histórico de gastos lo ve la administración, desde su cuenta y sin PIN.</p>}
       {error && <p className="pos-alert pos-alert-error" role="alert">{error}</p>}
 
-      {notice && <p className="pos-alert" role="status">{notice}</p>}
+      <Toast text={notice} onDone={() => setNotice('')} />
 
       {canManage && (
         <form className="pos-expense-bar" aria-label="Gasto nuevo" onSubmit={(event) => { event.preventDefault(); addExpense() }}>

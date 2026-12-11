@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { API_URL, posApi } from '../../lib/posApi'
 import type { AdminStation, Printing } from '../../lib/posApi'
+import { Toast } from './Toast'
 import template from './agent.bat.txt?raw'
 
 const clock = new Intl.DateTimeFormat('es-MX', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Mexico_City' })
@@ -104,7 +105,7 @@ export function PrintersPanel({ token, location, stations, onStationsChanged }: 
   return (
     <>
       {error && <p className="pos-alert pos-alert-error" role="alert">{error}</p>}
-      {notice && <p className="pos-alert" role="status">{notice}</p>}
+      <Toast text={notice} onDone={() => setNotice('')} />
 
       <div className="pos-cfg-card">
         <h3>Computadora del restaurante</h3>

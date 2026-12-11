@@ -31,6 +31,7 @@ import { getPosStaff, setPosStaff } from '../../lib/posStaff'
 import type { PosStaff } from '../../lib/posStaff'
 import { useAuth } from '../../state/auth'
 import { PinLock } from './PinLock'
+import { Toast } from './Toast'
 import './pos.css'
 
 // El mapa usa una cuadrícula lógica fija; en pantalla se escala a porcentajes.
@@ -159,6 +160,8 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
   const [order, setOrder] = useState<Order | null>(null)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  // Menú de caja: gasto, retiro e ingreso en un solo botón.
+  const [cajaMenu, setCajaMenu] = useState(false)
   const [busy, setBusy] = useState(false)
   const [loaded, setLoaded] = useState(false)
 
@@ -182,6 +185,8 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
   const [separateNew, setSeparateNew] = useState(false)
   const [seat, setSeat] = useState<number | null>(1)
   const [categoryId, setCategoryId] = useState('')
+  // Los productos más vendidos del mes, para la pestaña Frecuentes.
+  const [frequent, setFrequent] = useState<string[]>([])
   const [picking, setPicking] = useState<MenuProduct | null>(null)
   const [pickOptions, setPickOptions] = useState<string[]>([])
   const [pickNotes, setPickNotes] = useState('')
@@ -265,7 +270,12 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
   const staffTabs = takeoutTables.filter((table) => table.order?.type === 'EMPLEADO')
   const selectedTable = tables.find((table) => table.id === selectedTableId) || takeoutTables.find((table) => table.id === selectedTableId) || null
   const isTakeout = selectedTableId.startsWith('llevar:')
-  const activeCategory = categories.find((category) => category.id === categoryId) || categories[0]
+  // Frecuentes va primero cuando ya hay historial suficiente; el resto del menú queda igual.
+  const frequentProducts = frequent
+    .map((productId) => categories.flatMap((category) => category.products).find((product) => product.id === productId))
+    .filter((product): product is MenuCategory['products'][number] => Boolean(product))
+  const menuCategories: MenuCategory[] = frequentProducts.length >= 4 ? [{ ...categories[0], id: 'frecuentes', name: 'Frecuentes', products: frequentProducts }, ...categories] : categories
+  const activeCategory = menuCategories.find((category) => category.id === categoryId) || menuCategories[0]
   const selectedOrderId = selectedTable?.order?.id || ''
 
   const onSessionLock = session?.onLock
@@ -398,6 +408,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
         setTakeout(floor.ordersWithoutTable || [])
         setTurn(floor.turn ?? null)
         setCategories(config.categories)
+        setFrequent(config.frequent || [])
         setModifierGroups(config.modifierGroups)
         setPrint(config.print)
         setBillPrinter(config.billPrinter)
@@ -838,6 +849,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
     if (!token || !location) return
     const config = await posApi.config(token, location.id)
     setCategories(config.categories)
+    setFrequent(config.frequent || [])
     setModifierGroups(config.modifierGroups)
   }, [token, location])
 
@@ -1263,6 +1275,8 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
   }
 
   const pendingToSend = order ? order.items.filter((item) => item.status === 'CAPTURADO').length : 0
+  // Qué sigue en la cuenta: enviar lo pendiente, imprimirla o cobrarla. El botón de ese paso es el que resalta.
+  const stage: 'send' | 'print' | 'pay' = pendingToSend > 0 ? 'send' : order?.billPrinted && canCharge ? 'pay' : 'print'
   // Descuento que la cuenta ya trae puesto (no el de empleados, que lo pone el sistema).
   const storedDiscount = order && !order.employeeDeal && order.discountByName ? Number(order.discount || 0) : 0
   const orderSubtotalCents = Math.round(Number(order?.subtotal || 0) * 100)
@@ -1314,6 +1328,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
             [
               ['/pos/ventas', 'Ventas'],
               ['/pos/gastos', 'Gastos'],
+              ['/pos/nomina', 'Nómina'],
               ['/pos/menu', 'Menú'],
               ['/pos/clientes', 'Clientes'],
               ['/pos/config', 'Configuración'],
@@ -1324,9 +1339,16 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
         <div className="pos-top-actions">
           {canAuthorize && (
             <>
-              <button type="button" className="pos-btn" aria-expanded={cashOpen} onClick={() => { setCashOpen(!cashOpen); setMovesOpen(false) }}>Gasto de caja</button>
-              <button type="button" className="pos-btn" aria-expanded={movesOpen && movesKind === 'RETIRO'} onClick={() => { setMovesOpen(!(movesOpen && movesKind === 'RETIRO')); setMovesKind('RETIRO'); setCashOpen(false) }}>Retiro de caja</button>
-              <button type="button" className="pos-btn" aria-expanded={movesOpen && movesKind === 'INGRESO'} onClick={() => { setMovesOpen(!(movesOpen && movesKind === 'INGRESO')); setMovesKind('INGRESO'); setCashOpen(false) }}>Ingreso a caja</button>
+              <div className="pos-pop">
+                <button type="button" className="pos-btn" aria-expanded={cajaMenu} onClick={() => setCajaMenu(!cajaMenu)}>Caja</button>
+                {cajaMenu && (
+                  <div className="pos-pop-list">
+                  <button type="button" className="pos-pop-item" aria-expanded={cashOpen} onClick={() => { setCajaMenu(false); setCashOpen(!cashOpen); setMovesOpen(false) }}>Gasto de caja</button>
+                  <button type="button" className="pos-pop-item" aria-expanded={movesOpen && movesKind === 'RETIRO'} onClick={() => { setCajaMenu(false); setMovesOpen(!(movesOpen && movesKind === 'RETIRO')); setMovesKind('RETIRO'); setCashOpen(false) }}>Retiro de caja</button>
+                  <button type="button" className="pos-pop-item" aria-expanded={movesOpen && movesKind === 'INGRESO'} onClick={() => { setCajaMenu(false); setMovesOpen(!(movesOpen && movesKind === 'INGRESO')); setMovesKind('INGRESO'); setCashOpen(false) }}>Ingreso a caja</button>
+                  </div>
+                )}
+              </div>
             </>
           )}
           {staff && (
@@ -1378,7 +1400,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
       </header>
 
       {error && <p className="pos-alert pos-alert-error" role="alert">{error}</p>}
-      {notice && <p className="pos-alert" role="status">{notice}</p>}
+      <Toast text={notice} onDone={() => setNotice('')} />
 
       {leaveTo && pendingToSend > 0 && (
         <div className="pos-guard" role="alertdialog" aria-label="Productos sin enviar">
@@ -1952,7 +1974,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
             <div className="pos-menu-body">
               {!query && (
                 <nav className="pos-cats" aria-label="Categorías">
-                  {categories.map((category) => (
+                  {menuCategories.map((category) => (
                     <button
                       key={category.id}
                       type="button"
@@ -2639,16 +2661,26 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                       <strong className="q-mono">{fmt(Number(order.due ?? order.total))}</strong>
                     </div>
                     {Number(order.paid || 0) > 0 && <p className="pos-hint">Total {fmt(order.total)}, ya cobrado {fmt(Number(order.paid))}.</p>}
-                    <div className="pos-actions">
-                      <button type="button" className="pos-btn pos-btn-send" disabled={busy || pendingToSend === 0} onClick={() => sendToKitchen(pendingCourses.length > 1 ? pendingCourses[0] : undefined)}>
-                        {pendingCourses.length > 1
-                          ? `Enviar ${coursePlural[pendingCourses[0]]} (${order.items.filter((item) => item.status === 'CAPTURADO' && (item.course || 1) === pendingCourses[0]).length})`
-                          : `Enviar a cocina${pendingToSend ? ` (${pendingToSend})` : ''}`}
+                    <div className={`pos-steps is-${stage}`}>
+                      {pendingToSend > 0 && (
+                        <button type="button" className={`pos-btn pos-btn-block${stage === 'send' ? ' pos-btn-send' : ''}`} disabled={busy} onClick={() => sendToKitchen(pendingCourses.length > 1 ? pendingCourses[0] : undefined)}>
+                          {pendingCourses.length > 1
+                            ? `Enviar ${coursePlural[pendingCourses[0]]} (${order.items.filter((item) => item.status === 'CAPTURADO' && (item.course || 1) === pendingCourses[0]).length})`
+                            : `Enviar a cocina (${pendingToSend})`}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className={`pos-btn pos-btn-block pos-btn-print${stage === 'print' ? ' pos-btn-primary' : ''}`}
+                        disabled={busy || !visibleItems.length || pendingToSend > 0}
+                        onClick={printBill}
+                      >
+                        {order.billPrinted ? 'Reimprimir cuenta' : 'Imprimir cuenta'}
                       </button>
                       {canCharge && (
                         <button
                           type="button"
-                          className="pos-btn pos-btn-primary"
+                          className={`pos-btn pos-btn-block${stage === 'pay' ? ' pos-btn-primary' : ''}`}
                           disabled={busy || !visibleItems.length || pendingToSend > 0 || Boolean(order.employeeDeal?.house)}
                           onClick={startPay}
                         >
@@ -2665,71 +2697,68 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                     {canAuthorize && !order.employeeDeal && order.billPrinted && Number(order.paid || 0) === 0 && (
                       <p className="pos-hint">La cuenta ya se imprimió: ya no admite descuento ni cortesía.</p>
                     )}
-                    {canAuthorize && !order.employeeDeal && !order.billPrinted && storedDiscount === 0 && Number(order.paid || 0) === 0 && visibleItems.length > 0 && (
-                      <button type="button" className="pos-btn pos-btn-block" disabled={busy} onClick={() => setEarly({ value: '', percent: false, reason: '' })}>
-                        Poner descuento
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      className="pos-btn pos-btn-block pos-btn-print"
-                      disabled={busy || !visibleItems.length || pendingToSend > 0}
-                      onClick={printBill}
-                    >
-                      Imprimir cuenta
-                    </button>
-                    {!isTakeout && Number(order.paid || 0) === 0 && busyTables.length > 0 && (
-                      <button type="button" className="pos-link" onClick={() => { setJoining(true); setJoinTo('') }}>
-                        Juntar con otra mesa
-                      </button>
-                    )}
-                    {billPrinter && unpaidItems.length > 0 && pendingToSend === 0 && (
-                      <button type="button" className="pos-link" onClick={() => { setPicked({}); setPrintPick(true) }}>
-                        Imprimir cuenta parcial
-                      </button>
-                    )}
-                    {canCharge && !order.employeeDeal && dueCents > 0 && visibleItems.length > 0 && pendingToSend === 0 && (
-                      <button type="button" className="pos-link" onClick={() => setDeposit({ amount: '', method: 'EFECTIVO', tip: '' })}>
-                        Registrar abono
-                      </button>
-                    )}
-                    {!isTakeout && liveItems.some((item) => !item.paidAt) && (
-                      <button type="button" className="pos-link" onClick={() => { setPassing(true); setPassIds([]); setPassTo('') }}>
-                        Pasar productos a otra mesa
-                      </button>
-                    )}
-                    {!isTakeout && (
-                      <button type="button" className="pos-link" onClick={() => { setMoving(true); setMoveTo('') }}>
-                        Cambiar de mesa
-                      </button>
-                    )}
-                    {canAuthorize && !liveItems.length && Number(order.paid || 0) === 0 && (
-                      cancelledItems.some((item) => item.sentAt) ? (
-                        <>
-                          <button type="button" className="pos-btn pos-btn-danger pos-btn-block" disabled={busy} onClick={() => cancelWholeOrder('Se canceló todo lo que tenía la cuenta')}>
-                            Cerrar esta cuenta
+                    <details className="pos-more">
+                      <summary>Más opciones</summary>
+                      <div className="pos-more-body">
+                        {canAuthorize && !order.employeeDeal && !order.billPrinted && storedDiscount === 0 && Number(order.paid || 0) === 0 && visibleItems.length > 0 && (
+                          <button type="button" className="pos-btn pos-btn-block" disabled={busy} onClick={() => setEarly({ value: '', percent: false, reason: '' })}>
+                            Poner descuento
                           </button>
-                          <p className="pos-hint">Algo de esta cuenta ya había salido a cocina, así que no se borra: se cierra como cancelada y queda en el historial y en Alertas.</p>
-                        </>
-                      ) : (
-                        <button type="button" className="pos-btn pos-btn-danger pos-btn-block" disabled={busy} onClick={deleteEmptyOrder}>
-                          Eliminar esta cuenta sin consumo
-                        </button>
-                      )
-                    )}
-                    {canAuthorize && liveItems.length > 0 && Number(order.paid || 0) === 0 && (
-                      cancelAll === null ? (
-                        <button type="button" className="pos-link" onClick={() => setCancelAll('')}>Cancelar toda la cuenta</button>
-                      ) : (
-                        <form className="pos-form-stack" onSubmit={(event) => { event.preventDefault(); if (cancelAll.trim()) cancelWholeOrder(cancelAll.trim()) }}>
-                          <input aria-label="Motivo para cancelar la cuenta" placeholder="Motivo para cancelar toda la cuenta" maxLength={120} autoFocus value={cancelAll} onChange={(event) => setCancelAll(event.target.value)} />
-                          <div className="pos-inline-form">
-                            <button type="submit" className="pos-btn pos-btn-danger" disabled={busy || !cancelAll.trim()}>Sí, cancelar la cuenta</button>
-                            <button type="button" className="pos-btn" onClick={() => setCancelAll(null)}>No cancelar</button>
-                          </div>
-                        </form>
-                      )
-                    )}
+                        )}
+                        {!isTakeout && Number(order.paid || 0) === 0 && busyTables.length > 0 && (
+                          <button type="button" className="pos-link" onClick={() => { setJoining(true); setJoinTo('') }}>
+                            Juntar con otra mesa
+                          </button>
+                        )}
+                        {billPrinter && unpaidItems.length > 0 && pendingToSend === 0 && (
+                          <button type="button" className="pos-link" onClick={() => { setPicked({}); setPrintPick(true) }}>
+                            Imprimir cuenta parcial
+                          </button>
+                        )}
+                        {canCharge && !order.employeeDeal && dueCents > 0 && visibleItems.length > 0 && pendingToSend === 0 && (
+                          <button type="button" className="pos-link" onClick={() => setDeposit({ amount: '', method: 'EFECTIVO', tip: '' })}>
+                            Registrar abono
+                          </button>
+                        )}
+                        {!isTakeout && liveItems.some((item) => !item.paidAt) && (
+                          <button type="button" className="pos-link" onClick={() => { setPassing(true); setPassIds([]); setPassTo('') }}>
+                            Pasar productos a otra mesa
+                          </button>
+                        )}
+                        {!isTakeout && (
+                          <button type="button" className="pos-link" onClick={() => { setMoving(true); setMoveTo('') }}>
+                            Cambiar de mesa
+                          </button>
+                        )}
+                        {canAuthorize && !liveItems.length && Number(order.paid || 0) === 0 && (
+                          cancelledItems.some((item) => item.sentAt) ? (
+                            <>
+                              <button type="button" className="pos-btn pos-btn-danger pos-btn-block" disabled={busy} onClick={() => cancelWholeOrder('Se canceló todo lo que tenía la cuenta')}>
+                                Cerrar esta cuenta
+                              </button>
+                              <p className="pos-hint">Algo de esta cuenta ya había salido a cocina, así que no se borra: se cierra como cancelada y queda en el historial y en Alertas.</p>
+                            </>
+                          ) : (
+                            <button type="button" className="pos-btn pos-btn-danger pos-btn-block" disabled={busy} onClick={deleteEmptyOrder}>
+                              Eliminar esta cuenta sin consumo
+                            </button>
+                          )
+                        )}
+                        {canAuthorize && liveItems.length > 0 && Number(order.paid || 0) === 0 && (
+                          cancelAll === null ? (
+                            <button type="button" className="pos-link" onClick={() => setCancelAll('')}>Cancelar toda la cuenta</button>
+                          ) : (
+                            <form className="pos-form-stack" onSubmit={(event) => { event.preventDefault(); if (cancelAll.trim()) cancelWholeOrder(cancelAll.trim()) }}>
+                              <input aria-label="Motivo para cancelar la cuenta" placeholder="Motivo para cancelar toda la cuenta" maxLength={120} autoFocus value={cancelAll} onChange={(event) => setCancelAll(event.target.value)} />
+                              <div className="pos-inline-form">
+                                <button type="submit" className="pos-btn pos-btn-danger" disabled={busy || !cancelAll.trim()}>Sí, cancelar la cuenta</button>
+                                <button type="button" className="pos-btn" onClick={() => setCancelAll(null)}>No cancelar</button>
+                              </div>
+                            </form>
+                          )
+                        )}
+                      </div>
+                    </details>
                     {order.employeeDeal?.house && canAuthorize && liveItems.length > 0 && (
                       <button type="button" className="pos-btn pos-btn-primary pos-btn-block" disabled={busy || pendingToSend > 0} onClick={closeHouseOrder}>
                         Cerrar sin cobro

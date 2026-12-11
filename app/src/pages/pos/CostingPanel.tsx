@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { posApi } from '../../lib/posApi'
+import { Toast } from './Toast'
 import type { CostedProduct, Costing, RecipeLine, Supply, SupplyUnit } from '../../lib/posApi'
 
 const money = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' })
@@ -216,7 +217,7 @@ export function CostingPanel({ token, businessId }: { token: string; businessId:
   return (
     <section className="pos-cfg-print pos-costing">
       {error && <p className="pos-alert pos-alert-error" role="alert">{error}</p>}
-      {notice && <p className="pos-alert" role="status">{notice}</p>}
+      <Toast text={notice} onDone={() => setNotice('')} />
       <div className="pos-inline-form">
         <button type="button" className={`pos-tab${view === 'products' ? ' is-active' : ''}`} aria-pressed={view === 'products'} onClick={() => setView('products')}>Platillos</button>
         <button type="button" className={`pos-tab${view === 'supplies' ? ' is-active' : ''}`} aria-pressed={view === 'supplies'} onClick={() => setView('supplies')}>Insumos ({data.items.length})</button>
