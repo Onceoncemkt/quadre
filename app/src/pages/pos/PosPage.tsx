@@ -619,8 +619,9 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
     // La mesa completa se queda dentro del mapa, según su forma.
     const dragged = tables.find((table) => table.id === tableId)
     const size = tableSize(dragged ? dragged.shape : 'CUADRADA')
-    const x = clamp(snap(((event.clientX - rect.left) / rect.width) * MAP_W), size.w / 2 + 5, MAP_W - size.w / 2 - 5)
-    const y = clamp(snap(((event.clientY - rect.top) / rect.height) * MAP_H), size.h / 2 + 5, MAP_H - size.h / 2 - 5)
+    // Las posiciones se guardan en enteros: el tope del borde (media mesa más 5) puede dar medios puntos.
+    const x = Math.round(clamp(snap(((event.clientX - rect.left) / rect.width) * MAP_W), size.w / 2 + 5, MAP_W - size.w / 2 - 5))
+    const y = Math.round(clamp(snap(((event.clientY - rect.top) / rect.height) * MAP_H), size.h / 2 + 5, MAP_H - size.h / 2 - 5))
     setDrafts((previous) => ({ ...previous, [tableId]: { x, y } }))
   }
 
@@ -634,7 +635,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
       if (tables.length) {
         const payload = tables.map((table, index) => {
           const point = pointFor(table, index)
-          return { id: table.id, posX: point.x, posY: point.y }
+          return { id: table.id, posX: Math.round(point.x), posY: Math.round(point.y) }
         })
         await posApi.saveLayout(token, area.id, payload)
       }
@@ -694,11 +695,19 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
   }
 
   function addTable() {
-    if (!token || !area) return
+    if (!token || !location) return
     const name = newTable.name.trim() || `Mesa ${tables.length + 1}`
     run(async () => {
+      // Sin ninguna área todavía, la primera mesa crea el área "Salón" para ponerla ahí.
+      let targetId = area?.id
+      if (!targetId) {
+        const created = await posApi.createArea(token, location.id, newArea.trim() || 'Salón')
+        targetId = created.area.id
+        setNewArea('')
+        setAreaId(targetId)
+      }
       const spot = tablePoint({ posX: null, posY: null } as FloorTable, tables.length)
-      await posApi.createTable(token, area.id, {
+      await posApi.createTable(token, targetId, {
         name,
         seats: newTable.seats,
         shape: newTable.shape,
@@ -1756,12 +1765,24 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
               </div>
             )}
 
-            {loaded && !areas.length && !sideOpen && (
+            {loaded && !areas.length && !sideOpen && !editMode && (
               <p className="pos-empty">
                 {canManage
                   ? 'Aún no hay áreas. Entra a "Editar mapa" para crear la primera, por ejemplo Salón.'
                   : 'Aún no hay mesas configuradas. Pídele a un gerente que arme el mapa.'}
               </p>
+            )}
+            {loaded && !areas.length && !sideOpen && editMode && (
+              <div className="pos-sheet">
+                <h3>Crea la primera área</h3>
+                <p className="pos-hint">Las mesas van dentro de un área, por ejemplo Salón o Terraza. Escribe el nombre y se crea con su primera mesa; después agregas las demás.</p>
+                <div className="pos-inline-form">
+                  <input aria-label="Nombre de la primera área" placeholder="Salón" value={newArea} onChange={(event) => setNewArea(event.target.value)} />
+                  <button type="button" className="pos-btn pos-btn-primary" disabled={busy} onClick={addTable}>
+                    Crear área y primera mesa
+                  </button>
+                </div>
+              </div>
             )}
 
             {area && !sideOpen && (
