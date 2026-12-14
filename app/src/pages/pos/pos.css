@@ -3873,3 +3873,27 @@ a.pos-link {
   flex: 0 1 160px;
   min-width: 0;
 }
+
+/* Cerrar sesión, al final del menú. */
+.pos-nav-out {
+  margin-left: auto;
+  border: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+}
+
+.pos-nav-ask {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.pos-nav-ask .pos-nav-item {
+  border: 0;
+  font: inherit;
+  cursor: pointer;
+}

@@ -1,4 +1,7 @@
-import { Link } from 'react-router-dom'
+import { useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
+import { useAuth } from '../../state/auth'
+import { setPosStaff } from '../../lib/posStaff'
 
 export type PosSection = 'ventas' | 'gastos' | 'nomina' | 'menu' | 'clientes' | 'config'
 
@@ -25,6 +28,36 @@ export function PosNav({ current }: { current: PosSection }) {
           <Link key={section.id} to={section.to} className="pos-nav-item">{section.label}</Link>
         ),
       )}
+      <SignOut />
     </nav>
+  )
+}
+
+// Salir de la cuenta en este dispositivo, para entrar con otra. Pide confirmar: en una
+// tablet compartida, cerrar por error deja a todos fuera hasta que alguien vuelva a entrar.
+export function SignOut() {
+  const { logout } = useAuth()
+  const navigate = useNavigate()
+  const [asking, setAsking] = useState(false)
+
+  if (!asking) {
+    return <button type="button" className="pos-nav-item pos-nav-out" onClick={() => setAsking(true)}>Cerrar sesión</button>
+  }
+  return (
+    <span className="pos-nav-ask">
+      ¿Cerrar sesión?
+      <button
+        type="button"
+        className="pos-nav-item is-current"
+        onClick={() => {
+          setPosStaff(null)
+          logout()
+          navigate('/login', { replace: true })
+        }}
+      >
+        Sí, salir
+      </button>
+      <button type="button" className="pos-nav-item" onClick={() => setAsking(false)}>No</button>
+    </span>
   )
 }

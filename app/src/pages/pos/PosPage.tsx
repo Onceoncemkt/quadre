@@ -32,6 +32,7 @@ import type { PosStaff } from '../../lib/posStaff'
 import { useAuth } from '../../state/auth'
 import { PinLock } from './PinLock'
 import { Toast } from './Toast'
+import { SignOut } from './PosNav'
 import './pos.css'
 
 // El mapa usa una cuadrícula lógica fija; en pantalla se escala a porcentajes.
@@ -1335,6 +1336,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
             ].map(([to, label]) => (
               <Link key={to} to={to} className="pos-nav-item" onClick={(event) => { event.preventDefault(); tryLeave(to) }}>{label}</Link>
             ))}
+          {!session && !staff && <SignOut />}
         </nav>
         <div className="pos-top-actions">
           {canAuthorize && (
