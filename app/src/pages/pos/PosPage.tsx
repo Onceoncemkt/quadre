@@ -694,11 +694,19 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
   }
 
   function addTable() {
-    if (!token || !area) return
+    if (!token || !location) return
     const name = newTable.name.trim() || `Mesa ${tables.length + 1}`
     run(async () => {
+      // Sin ninguna área todavía, la primera mesa crea el área "Salón" para ponerla ahí.
+      let targetId = area?.id
+      if (!targetId) {
+        const created = await posApi.createArea(token, location.id, newArea.trim() || 'Salón')
+        targetId = created.area.id
+        setNewArea('')
+        setAreaId(targetId)
+      }
       const spot = tablePoint({ posX: null, posY: null } as FloorTable, tables.length)
-      await posApi.createTable(token, area.id, {
+      await posApi.createTable(token, targetId, {
         name,
         seats: newTable.seats,
         shape: newTable.shape,
@@ -1756,12 +1764,24 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
               </div>
             )}
 
-            {loaded && !areas.length && !sideOpen && (
+            {loaded && !areas.length && !sideOpen && !editMode && (
               <p className="pos-empty">
                 {canManage
                   ? 'Aún no hay áreas. Entra a "Editar mapa" para crear la primera, por ejemplo Salón.'
                   : 'Aún no hay mesas configuradas. Pídele a un gerente que arme el mapa.'}
               </p>
+            )}
+            {loaded && !areas.length && !sideOpen && editMode && (
+              <div className="pos-sheet">
+                <h3>Crea la primera área</h3>
+                <p className="pos-hint">Las mesas van dentro de un área, por ejemplo Salón o Terraza. Escribe el nombre y se crea con su primera mesa; después agregas las demás.</p>
+                <div className="pos-inline-form">
+                  <input aria-label="Nombre de la primera área" placeholder="Salón" value={newArea} onChange={(event) => setNewArea(event.target.value)} />
+                  <button type="button" className="pos-btn pos-btn-primary" disabled={busy} onClick={addTable}>
+                    Crear área y primera mesa
+                  </button>
+                </div>
+              </div>
             )}
 
             {area && !sideOpen && (
