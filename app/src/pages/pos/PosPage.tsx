@@ -619,8 +619,9 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
     // La mesa completa se queda dentro del mapa, según su forma.
     const dragged = tables.find((table) => table.id === tableId)
     const size = tableSize(dragged ? dragged.shape : 'CUADRADA')
-    const x = clamp(snap(((event.clientX - rect.left) / rect.width) * MAP_W), size.w / 2 + 5, MAP_W - size.w / 2 - 5)
-    const y = clamp(snap(((event.clientY - rect.top) / rect.height) * MAP_H), size.h / 2 + 5, MAP_H - size.h / 2 - 5)
+    // Las posiciones se guardan en enteros: el tope del borde (media mesa más 5) puede dar medios puntos.
+    const x = Math.round(clamp(snap(((event.clientX - rect.left) / rect.width) * MAP_W), size.w / 2 + 5, MAP_W - size.w / 2 - 5))
+    const y = Math.round(clamp(snap(((event.clientY - rect.top) / rect.height) * MAP_H), size.h / 2 + 5, MAP_H - size.h / 2 - 5))
     setDrafts((previous) => ({ ...previous, [tableId]: { x, y } }))
   }
 
@@ -634,7 +635,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
       if (tables.length) {
         const payload = tables.map((table, index) => {
           const point = pointFor(table, index)
-          return { id: table.id, posX: point.x, posY: point.y }
+          return { id: table.id, posX: Math.round(point.x), posY: Math.round(point.y) }
         })
         await posApi.saveLayout(token, area.id, payload)
       }
