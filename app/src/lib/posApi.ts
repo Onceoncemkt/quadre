@@ -59,6 +59,9 @@ export type OrderSummary = {
   // Fuerte o postre capturados que esperan a que el mesero los mande.
   held?: number
   employeeId?: string | null
+  // Pedido programado: para cuándo es, y si todavía no llega su día.
+  scheduledAt?: string | null
+  scheduledAhead?: boolean
   accountId?: string | null
 }
 
@@ -176,6 +179,7 @@ export type Order = {
   folio: number
   tableId: string | null
   type?: string
+  scheduledAt?: string | null
   // Cuenta de empleado: descuento de la semana que pone el sistema.
   employeeDeal?: { discount: string; thisWeek: string; fullPrice: string; promo?: string; house?: boolean; percent?: number; until: string }
   status: OrderStatus
@@ -712,7 +716,7 @@ export const posApi = {
     locationId: string,
     payload:
       | { tableId: string; guests: number; separate?: boolean }
-      | { type: 'PARA_LLEVAR' | 'ENTREGA'; customerName: string; customerPhone?: string; customerAddress?: string }
+      | { type: 'PARA_LLEVAR' | 'ENTREGA'; customerName: string; customerPhone?: string; customerAddress?: string; scheduledAt?: string }
       | { type: 'EMPLEADO'; employeeId: string }
       | { type: 'CUENTA'; accountId: string },
   ) =>
@@ -733,6 +737,7 @@ export const posApi = {
   // Descuento al personal si paga su cuenta en la semana.
   setStaffDiscount: (token: string, locationId: string, percent: number) => request<{ staffDiscountPct: number }>(token, 'PUT', `/locations/${locationId}/pos/staff-discount`, { percent }),
   // Vuelve a capturar lo último que se envió de la cuenta; queda pendiente de enviar.
+  scheduleOrder: (token: string, orderId: string, scheduledAt: string | null) => request<{ order: Order }>(token, 'PATCH', `/pos/orders/${orderId}/schedule`, { scheduledAt }),
   reprintTicket: (token: string, orderId: string, what: { sentAt?: string; itemId?: string } = {}) => request<{ printed: number; items: number }>(token, 'POST', `/pos/orders/${orderId}/reprint`, what),
   repeatRound: (token: string, orderId: string) => request<{ order: Order; repeated: number }>(token, 'POST', `/pos/orders/${orderId}/repeat-round`),
   send: (token: string, orderId: string, course?: number) =>

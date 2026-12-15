@@ -793,6 +793,32 @@ async function main() {
       why(takeoutPoll),
     );
 
+    console.log('\nPedidos programados');
+    {
+      const inThreeDays = new Date(Date.now() + 3 * 86400000).toISOString();
+      const turnBefore = (await call('GET', `/locations/${location.id}/pos/turn`)).json.summary;
+      const onTable = await call('POST', `/locations/${location.id}/pos/orders`, { tableId, guests: 2, scheduledAt: inThreeDays });
+      const past = await call('POST', `/locations/${location.id}/pos/orders`, { type: 'PARA_LLEVAR', customerName: 'Pedido viejo', scheduledAt: '2020-01-01T12:00:00.000Z' });
+      const booked = await call('POST', `/locations/${location.id}/pos/orders`, { type: 'PARA_LLEVAR', customerName: 'Pedido del viernes', scheduledAt: inThreeDays });
+      const bookedId = booked.json.order?.id;
+      const bookedItems = await call('POST', `/pos/orders/${bookedId}/items`, { items: [{ productId: alitas.json.product?.id, quantity: 2 }] });
+      const turnAfter = (await call('GET', `/locations/${location.id}/pos/turn`)).json.summary;
+      const floorBooked = ((await call('GET', `/locations/${location.id}/pos/floor`)).json.ordersWithoutTable || []).find((item) => item.id === bookedId);
+      const sendEarly = await call('POST', `/pos/orders/${bookedId}/send`);
+      const advance = await call('POST', `/pos/orders/${bookedId}/deposit`, { payments: [{ method: 'EFECTIVO', amount: 100 }] });
+      const toToday = await call('PATCH', `/pos/orders/${bookedId}/schedule`, { scheduledAt: null });
+      const sendNow = await call('POST', `/pos/orders/${bookedId}/send`);
+      const rebook = await call('PATCH', `/pos/orders/${bookedId}/schedule`, { scheduledAt: inThreeDays });
+      const bookedDue = (await call('GET', `/pos/orders/${bookedId}`)).json.order;
+      await call('POST', `/pos/orders/${bookedId}/pay`, { payments: [{ method: 'EFECTIVO', amount: Number(bookedDue?.due ?? 0) }] });
+      check(
+        'pedidos programados: un pedido para llevar se guarda con su fecha, no cuenta como cuenta abierta del turno ni sale a cocina antes de su día, recibe anticipo, y al pasarlo a hoy se envía; una mesa no se programa, una fecha pasada no se acepta y lo que ya está en cocina no se reprograma',
+        onTable.status === 400 && past.status === 400 && booked.status === 201 && Boolean(booked.json.order?.scheduledAt) && bookedItems.status === 201 && turnAfter?.openOrders === turnBefore?.openOrders &&
+          floorBooked?.scheduledAhead === true && sendEarly.status === 409 && advance.status === 201 && toToday.status === 200 && toToday.json.order?.scheduledAt === null && sendNow.status === 200 && rebook.status === 409,
+        JSON.stringify({ mesa: onTable.status, pasada: past.status, alta: booked.status, why: why(booked), turno: [turnBefore?.openOrders, turnAfter?.openOrders], sala: floorBooked?.scheduledAhead, enviar: sendEarly.status, anticipo: [advance.status, why(advance)], hoy: toToday.status, enviado: sendNow.status, reprogramar: rebook.status }),
+      );
+    }
+
     console.log('\nCuentas de empleados');
     const tokenForTabs = staffToken;
     const tabUrl = `/locations/${location.id}/pos/orders`;

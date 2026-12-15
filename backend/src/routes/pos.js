@@ -135,6 +135,7 @@ const orderSchema = z.object({
   customerAddress: z.string().trim().max(300).optional(),
   externalRef: z.string().trim().min(1).optional(),
   notes: z.string().trim().min(1).optional(),
+  scheduledAt: z.string().datetime().optional(),
 });
 const addItemsSchema = z.object({
   items: z
@@ -425,6 +426,11 @@ function discountBreakdown(orders) {
 
 // Lo cobrado desde que abrió el turno y el efectivo que debe haber en caja.
 // Las propinas se cuentan aparte: no forman parte del efectivo esperado.
+// Pedidos programados: mientras su día no llega, no cuentan como cuenta abierta del turno ni salen a cocina.
+const scheduledAhead = (order) => Boolean(order.scheduledAt && new Date(order.scheduledAt).getTime() >= mexicoDayRange(mexicoToday()).end.getTime());
+const notScheduledAhead = () => ({ OR: [{ scheduledAt: null }, { scheduledAt: { lt: mexicoDayRange(mexicoToday()).end } }] });
+const scheduleLabel = (value) => new Intl.DateTimeFormat('es-MX', { weekday: 'long', day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit', timeZone: 'America/Mexico_City' }).format(new Date(value));
+
 async function turnSummary(turn, until = new Date()) {
   const during = { gte: turn.openedAt, lt: until };
   const [payments, paidOrders, cancelled, expenses, openOrders, withdrawals, deposits] = await Promise.all([
@@ -433,7 +439,7 @@ async function turnSummary(turn, until = new Date()) {
     prisma.posOrder.count({ where: { locationId: turn.locationId, status: 'CANCELADA', cancelledAt: during } }),
     prisma.expense.aggregate({ where: { locationId: turn.locationId, paidFromCash: true, createdAt: during }, _sum: { amount: true } }),
     // Las cuentas de empleado duran toda la semana: no impiden cerrar el turno.
-    prisma.posOrder.count({ where: { locationId: turn.locationId, status: { in: openOrderStatuses }, type: { notIn: tabTypes } } }),
+    prisma.posOrder.count({ where: { locationId: turn.locationId, status: { in: openOrderStatuses }, type: { notIn: tabTypes }, ...notScheduledAhead() } }),
     prisma.posCashMove.aggregate({ where: { locationId: turn.locationId, createdAt: during, kind: 'RETIRO' }, _sum: { amount: true } }),
     prisma.posCashMove.aggregate({ where: { locationId: turn.locationId, createdAt: during, kind: 'INGRESO' }, _sum: { amount: true } }),
   ]);
@@ -1681,6 +1687,9 @@ posRouter.get(
       status: order.status,
       guests: order.guests,
       customerName: order.customerName,
+      scheduledAt: order.scheduledAt,
+      // Programado para otro día: todavía no es un pedido de hoy.
+      scheduledAhead: scheduledAhead(order),
       waiter: order.staff ? order.staff.name : order.openedBy ? order.openedBy.name : null,
       // La mesa es de otro mesero: se ve ocupada pero no se puede abrir.
       locked: Boolean(viewer && !viewer.posManager && order.staffId && order.staffId !== viewer.id),
@@ -1727,6 +1736,11 @@ posRouter.post(
     const { customerPhone, customerAddress, ...data } = orderSchema.parse(req.body);
     const staff = await staffFrom(req, location.businessId);
     const type = data.type || (data.tableId ? 'MESA' : 'MOSTRADOR');
+    if (data.scheduledAt) {
+      if (type !== 'PARA_LLEVAR' && type !== 'ENTREGA') throw new HttpError(400, 'Solo un pedido para llevar o a domicilio se puede programar');
+      if (new Date(data.scheduledAt).getTime() < Date.now()) throw new HttpError(400, 'La fecha del pedido ya pasó');
+      data.scheduledAt = new Date(data.scheduledAt);
+    }
     if (type === 'ENTREGA' && !customerAddress) throw new HttpError(400, 'Un pedido a domicilio necesita la dirección');
     if (type === 'EMPLEADO') {
       if (!data.employeeId) throw new HttpError(400, 'Elige de quién es la cuenta');
@@ -1900,6 +1914,27 @@ posRouter.post(
   }),
 );
 
+// Programar un pedido para llevar o a domicilio para otro día, cambiarle la fecha o pasarlo a hoy.
+posRouter.patch(
+  '/pos/orders/:orderId/schedule',
+  posAuth,
+  handler(async (req, res) => {
+    const { order, location } = await requireOrderAccess(req.userId, req.params.orderId);
+    await requireOwnOrder(req, order, location.businessId);
+    if (!openOrderStatuses.includes(order.status)) throw new HttpError(409, 'La orden ya está cerrada');
+    if (order.type !== 'PARA_LLEVAR' && order.type !== 'ENTREGA') throw new HttpError(400, 'Solo un pedido para llevar o a domicilio se puede programar');
+    const { scheduledAt } = z.object({ scheduledAt: z.string().datetime().nullable() }).parse(req.body);
+    if (scheduledAt) {
+      if (new Date(scheduledAt).getTime() < Date.now()) throw new HttpError(400, 'La fecha del pedido ya pasó');
+      const sent = await prisma.posOrderItem.count({ where: { orderId: order.id, sentAt: { not: null }, status: { not: 'CANCELADO' } } });
+      if (sent && scheduledAhead({ scheduledAt })) throw new HttpError(409, 'Este pedido ya tiene productos en cocina; no se puede programar para otro día');
+    }
+    const updated = await prisma.posOrder.update({ where: { id: order.id }, data: { scheduledAt: scheduledAt ? new Date(scheduledAt) : null }, include: orderInclude });
+    await audit(req, location, 'PEDIDO_PROGRAMADO', `${placeName(updated) || `Cuenta ${updated.folio}`}: ${scheduledAt ? `para el ${scheduleLabel(scheduledAt)}` : 'se pasó a hoy'}`);
+    res.json({ ok: true, order: presentOrder(updated) });
+  }),
+);
+
 // Reimprimir una comanda ya enviada: sale otra vez en la impresora de su estación, marcada como
 // reimpresión. No vuelve a mandar nada al monitor ni cambia la cuenta.
 posRouter.post(
@@ -1966,6 +2001,7 @@ posRouter.post(
     const { order, location } = await requireOrderAccess(req.userId, req.params.orderId);
     await requireOwnOrder(req, order, location.businessId);
     if (!openOrderStatuses.includes(order.status)) throw new HttpError(409, 'La orden ya está cerrada');
+    if (scheduledAhead(order)) throw new HttpError(409, `Este pedido está programado para el ${scheduleLabel(order.scheduledAt)}. Ese día se envía a cocina; si lo quieren antes, pásalo a hoy.`);
     const { course } = sendSchema.parse(req.body || {});
 
     const [pending, stations] = await Promise.all([
@@ -2634,7 +2670,8 @@ posRouter.post(
     await requireOpenTurn(location.id);
 
     const items = await prisma.posOrderItem.findMany({ where: { orderId: order.id }, include: { modifiers: true } });
-    if (items.some((item) => item.status === 'CAPTURADO')) throw new HttpError(409, 'Hay productos sin enviar a producción; envíalos o cancélalos antes de cobrar');
+    // Un pedido programado recibe su anticipo antes de mandarse a cocina.
+    if (!scheduledAhead(order) && items.some((item) => item.status === 'CAPTURADO')) throw new HttpError(409, 'Hay productos sin enviar a producción; envíalos o cancélalos antes de cobrar');
     const before = paidCents(await prisma.posPayment.findMany({ where: { orderId: order.id }, select: { amount: true } }));
     const due = orderSubtotalCents(items) - (order.discountByName ? toCents(order.discount) : 0) - before;
     const amount = payments.reduce((sum, payment) => sum + toCents(payment.amount), 0);
