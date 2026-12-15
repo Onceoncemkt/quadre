@@ -1215,7 +1215,7 @@ export async function createBusinessMember({
     locationId?: string | null
   }
 }) {
-  return request<{ member: BusinessMember }>(`/businesses/${businessId}/members`, {
+  return request<{ member: BusinessMember; existing?: boolean }>(`/businesses/${businessId}/members`, {
     method: 'POST',
     token,
     body: payload,
@@ -1224,6 +1224,10 @@ export async function createBusinessMember({
 
 export async function updateBusinessMember({ token, businessId, memberId, role }: { token: string; businessId: string; memberId: string; role: BusinessMember['role'] }) {
   return request<{ member: BusinessMember }>(`/businesses/${businessId}/members/${memberId}`, { method: 'PATCH', token, body: { role } })
+}
+
+export async function resetBusinessMemberPassword({ token, businessId, memberId, password }: { token: string; businessId: string; memberId: string; password: string }) {
+  return request<Record<string, never>>(`/businesses/${businessId}/members/${memberId}/password`, { method: 'POST', token, body: { password } })
 }
 
 export async function removeBusinessMember({ token, businessId, memberId }: { token: string; businessId: string; memberId: string }) {

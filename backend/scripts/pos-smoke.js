@@ -1842,6 +1842,19 @@ async function main() {
     const roleLogin = await call('POST', '/auth/login', { email: roleEmail, password: 'clave-rol-12' }, null);
     const roleByManager = await call('PATCH', `/businesses/${business.id}/members/${mainMembership.id}`, { role: 'STAFF' }, roleLogin.json.token);
     const roleSelfRemove = await call('DELETE', `/businesses/${business.id}/members/${mainMembership.id}`);
+    // Contraseña nueva para quien no puede entrar: la pone un dueño, no un gerente, y nadie se la pone a sí mismo aquí.
+    const resetByManager = await call('POST', `/businesses/${business.id}/members/${mainMembership.id}/password`, { password: 'clave-nueva-99' }, roleLogin.json.token);
+    const resetSelf = await call('POST', `/businesses/${business.id}/members/${mainMembership.id}/password`, { password: 'clave-nueva-99' });
+    const resetShort = await call('POST', `/businesses/${business.id}/members/${roleMemberId}/password`, { password: 'corta' });
+    const resetDone = await call('POST', `/businesses/${business.id}/members/${roleMemberId}/password`, { password: 'clave-nueva-99' });
+    const resetOldLogin = await call('POST', '/auth/login', { email: roleEmail, password: 'clave-rol-12' }, null);
+    const resetNewLogin = await call('POST', '/auth/login', { email: roleEmail, password: 'clave-nueva-99' }, null);
+    const againAdded = await call('POST', `/businesses/${business.id}/members`, { name: 'Repetido', email: roleEmail, password: 'otra-clave-1', role: 'STAFF' });
+    check(
+      'contraseña de alguien del equipo: un dueño le pone una nueva y entra con esa, la anterior deja de servir; un gerente no puede, nadie se la cambia a sí mismo por aquí y lleva 8 caracteres',
+      resetByManager.status === 403 && resetSelf.status === 400 && resetShort.status === 400 && resetDone.status === 200 && resetOldLogin.status === 401 && resetNewLogin.status === 200 && againAdded.status === 409,
+      JSON.stringify({ gerente: resetByManager.status, propio: resetSelf.status, corta: resetShort.status, cambio: resetDone.status, anterior: resetOldLogin.status, nueva: resetNewLogin.status, repetido: againAdded.status }),
+    );
     const roleRemoved = await call('DELETE', `/businesses/${business.id}/members/${roleMemberId}`);
     const roleAfter = await call('GET', `/businesses/${business.id}/members`, null, roleLogin.json.token);
     const roleUser = await prisma.user.findUnique({ where: { email: roleEmail } });
