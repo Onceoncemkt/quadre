@@ -1786,6 +1786,47 @@ async function main() {
       JSON.stringify({ added: roleAdded.status, down: roleDown.status, role: roleDown.json.member?.role, last: roleLastOwner.status, byManager: roleByManager.status, self: roleSelfRemove.status, removed: roleRemoved.status, after: roleAfter.status }),
     );
 
+    console.log('\nGerencia con cuenta');
+    const tokenForMgr = staffToken;
+    staffToken = '';
+    const mgrEmail = `prueba-gerente-${stamp}@quadre.test`;
+    await call('POST', `/businesses/${business.id}/members`, { name: 'Gerente con cuenta', email: mgrEmail, password: 'clave-gerente-1', role: 'MANAGER' });
+    const mgr = (await call('POST', '/auth/login', { email: mgrEmail, password: 'clave-gerente-1' }, null)).json.token;
+    const mgrSales = await call('GET', `/locations/${location.id}/pos/sales`, null, mgr);
+    const mgrEnvelopes = await call('GET', `/locations/${location.id}/pos/envelopes`, null, mgr);
+    const mgrCard = await call('GET', `/locations/${location.id}/pos/card-balance`, null, mgr);
+    const mgrArea = await call('POST', `/locations/${location.id}/pos/areas`, { name: 'Área de la gerente' }, mgr);
+    if (mgrArea.json.area?.id) await call('DELETE', `/pos/areas/${mgrArea.json.area.id}`, null, mgr);
+    const mgrPrice = await call('PATCH', `/businesses/${business.id}/menu/products/${cerveza.json.product?.id}`, { price: 1 }, mgr);
+    const mgrCategory = await call('POST', `/businesses/${business.id}/menu/categories`, { name: 'No debe crearse' }, mgr);
+    const mgrFee = await call('PUT', `/locations/${location.id}/pos/card-fee`, { percent: 1 }, mgr);
+    const mgrPrint = await call('PUT', `/locations/${location.id}/pos/print`, {}, mgr);
+    const mgrWaiter = await call('POST', `/businesses/${business.id}/pos/staff`, { name: 'Mesero de la gerente', pin: '6543' }, mgr);
+    const mgrBoss = await call('POST', `/businesses/${business.id}/pos/staff`, { name: 'Otro gerente', pin: '6544', position: 'Gerente' }, mgr);
+    const mgrGrant = await call('PATCH', `/businesses/${business.id}/pos/staff/${mgrWaiter.json.staff?.id}`, { canCharge: true }, mgr);
+    const mgrTakeover = await call('PATCH', `/businesses/${business.id}/pos/staff/${boss.json.staff?.id}`, { pin: '6545' }, mgr);
+    const mgrPin = await call('PATCH', `/businesses/${business.id}/pos/staff/${mgrWaiter.json.staff?.id}`, { pin: '6546' }, mgr);
+    const mgrRate = await call('PATCH', `/businesses/${business.id}/employees/${mgrWaiter.json.staff?.id}`, { hourlyRate: 999 }, mgr);
+    const mgrSchedule = await call('PUT', `/employees/${mgrWaiter.json.staff?.id}/schedule`, { schedule: [] }, mgr);
+    const mgrDiscount = await call('PUT', `/locations/${location.id}/pos/staff-discount`, { percent: 90 }, mgr);
+    const ownerDiscount = await call('PUT', `/locations/${location.id}/pos/staff-discount`, { percent: 25 });
+    const discountConfig = await call('GET', `/locations/${location.id}/pos/config`);
+    await call('PUT', `/locations/${location.id}/pos/staff-discount`, { percent: 50 });
+    await call('DELETE', `/businesses/${business.id}/pos/staff/${mgrWaiter.json.staff?.id}`);
+    const mgrUser = await prisma.user.findUnique({ where: { email: mgrEmail } });
+    if (mgrUser) {
+      await prisma.membership.deleteMany({ where: { userId: mgrUser.id } });
+      await prisma.user.delete({ where: { id: mgrUser.id } });
+    }
+    staffToken = tokenForMgr;
+    check(
+      'gerencia con cuenta: ve ventas, sobres y tarjeta, arma el mapa y da de alta meseros con PIN; no cambia menú ni precios, comisión, impresión, sueldos ni horarios, ni reparte permisos de autorizar o cobrar; el descuento al personal lo fija la administración por sucursal',
+      mgrSales.status === 200 && mgrEnvelopes.status === 200 && mgrCard.status === 200 && mgrArea.status === 201 && mgrWaiter.status === 201 && mgrPin.status === 200 &&
+        mgrPrice.status === 403 && mgrCategory.status === 403 && mgrFee.status === 403 && mgrPrint.status === 403 && mgrBoss.status === 403 && mgrGrant.status === 403 && mgrTakeover.status === 403 &&
+        mgrRate.status === 403 && mgrSchedule.status === 403 && mgrDiscount.status === 403 && ownerDiscount.status === 200 && discountConfig.json.staffDiscountPct === 25,
+      JSON.stringify({ sales: mgrSales.status, env: mgrEnvelopes.status, card: mgrCard.status, area: mgrArea.status, waiter: mgrWaiter.status, pin: mgrPin.status, price: mgrPrice.status, cat: mgrCategory.status, fee: mgrFee.status, print: mgrPrint.status, boss: mgrBoss.status, grant: mgrGrant.status, takeover: mgrTakeover.status, rate: mgrRate.status, schedule: mgrSchedule.status, discount: mgrDiscount.status, owner: ownerDiscount.status, pct: discountConfig.json.staffDiscountPct }),
+    );
+
     console.log('\nProductos frecuentes');
     const frequentConfig = await call('GET', `/locations/${location.id}/pos/config`);
     const frequentAll = await call('GET', `/locations/${location.id}/pos/config?all=true`);

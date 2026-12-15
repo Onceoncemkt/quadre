@@ -6,6 +6,7 @@ import type { AttendanceBucket, AttendancePunch, EnvelopeList, ImportPreview, Im
 import { getPosStaff } from '../../lib/posStaff'
 import { PosNav } from './PosNav'
 import { usePosLocationId } from '../../lib/posLocation'
+import { canSetupRole } from '../../lib/posLocation'
 import './pos.css'
 
 const money = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' })
@@ -996,7 +997,7 @@ export function NominaPage() {
     { id: 'month', label: 'Resumen del mes' },
     { id: 'file', label: 'Archivo del checador' },
     { id: 'periods', label: 'Periodos y pagos' },
-    { id: 'rates', label: 'Sueldos' },
+    ...(canSetupRole(location?.role) ? [{ id: 'rates' as Tab, label: 'Sueldos' }] : []),
   ]
   return (
     <div className="pos-shell">

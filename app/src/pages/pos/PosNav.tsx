@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../state/auth'
 import { setPosStaff } from '../../lib/posStaff'
+import { usePosCanSetup } from '../../lib/posLocation'
 
 export type PosSection = 'ventas' | 'gastos' | 'nomina' | 'menu' | 'clientes' | 'config'
 
@@ -17,11 +18,14 @@ const sections: Array<{ id: PosSection; label: string; to: string }> = [
 // Menú principal de las pantallas de administración. Va ordenado por uso:
 // primero lo de todos los días, al final lo que se arma una sola vez.
 export function PosNav({ current }: { current: PosSection }) {
+  // El menú y sus precios solo los ve quien puede configurarlos.
+  const canSetup = usePosCanSetup()
+  const visible = sections.filter((section) => canSetup || section.id !== 'menu')
   return (
     <nav className="pos-nav" aria-label="Secciones del punto de venta">
       <Link to="/pos" className="pos-nav-item">Sala</Link>
       <Link to="/pos/monitor" className="pos-nav-item">Cocina</Link>
-      {sections.map((section) =>
+      {visible.map((section) =>
         section.id === current ? (
           <span key={section.id} className="pos-nav-item is-current" aria-current="page">{section.label}</span>
         ) : (

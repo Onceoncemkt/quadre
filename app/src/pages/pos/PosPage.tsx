@@ -34,6 +34,7 @@ import { PinLock } from './PinLock'
 import { Toast } from './Toast'
 import { SignOut } from './PosNav'
 import { usePosLocationId } from '../../lib/posLocation'
+import { canSetupRole } from '../../lib/posLocation'
 import './pos.css'
 
 // El mapa usa una cuadrícula lógica fija; en pantalla se escala a porcentajes.
@@ -205,6 +206,8 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
   const [categoryId, setCategoryId] = useState('')
   // Los productos más vendidos del mes, para la pestaña Frecuentes.
   const [frequent, setFrequent] = useState<string[]>([])
+  // Descuento al personal de esta sucursal si paga en la semana.
+  const [staffPct, setStaffPct] = useState(50)
   const [picking, setPicking] = useState<MenuProduct | null>(null)
   const [pickOptions, setPickOptions] = useState<string[]>([])
   const [pickNotes, setPickNotes] = useState('')
@@ -433,6 +436,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
         setTurn(floor.turn ?? null)
         setCategories(config.categories)
         setFrequent(config.frequent || [])
+        setStaffPct(config.staffDiscountPct ?? 50)
         setModifierGroups(config.modifierGroups)
         setPrint(config.print)
         setBillPrinter(config.billPrinter)
@@ -883,6 +887,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
     const config = await posApi.config(token, location.id)
     setCategories(config.categories)
     setFrequent(config.frequent || [])
+    setStaffPct(config.staffDiscountPct ?? 50)
     setModifierGroups(config.modifierGroups)
   }, [token, location])
 
@@ -1380,7 +1385,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
               ['/pos/ventas', 'Ventas'],
               ['/pos/gastos', 'Gastos'],
               ['/pos/nomina', 'Nómina'],
-              ['/pos/menu', 'Menú'],
+              ...(canSetupRole(location?.role) ? [['/pos/menu', 'Menú']] : []),
               ['/pos/clientes', 'Clientes'],
               ['/pos/config', 'Configuración'],
             ].map(([to, label]) => (
@@ -1772,7 +1777,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
             )}
             {showStaff && (
               <div className="pos-takeout">
-                <p className="pos-hint">Consumo del personal. Pagado dentro de la semana (lunes a domingo) se cobra a mitad de precio; lo que se pase de la semana y las promociones se cobran completos. El descuento lo pone el sistema y no se puede cambiar.</p>
+                <p className="pos-hint">Consumo del personal. Pagado dentro de la semana (lunes a domingo) lleva {staffPct}% de descuento; lo que se pase de la semana y las promociones se cobran completos. El descuento lo pone el sistema y no se puede cambiar.</p>
                 {staffTabs.length > 0 && (
                   <div className="pos-takeout-list">
                     {staffTabs.map((table) => (

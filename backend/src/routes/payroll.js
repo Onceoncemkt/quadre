@@ -435,7 +435,7 @@ function serializePeriod(period, extra = {}) {
 payrollRouter.post(
   '/businesses/:businessId/payroll-periods',
   authMiddleware,
-  requireRole((req) => req.params.businessId, ownerAdminRoles),
+  requireRole((req) => req.params.businessId, managerRoles),
   async (req, res, next) => {
     try {
       const { businessId } = req.params;
@@ -575,8 +575,8 @@ payrollRouter.post('/payroll-periods/:periodId/close', authMiddleware, async (re
       res.status(404).json({ ok: false, error: 'Periodo no encontrado' });
       return;
     }
-    if (!membership || !ownerAdminRoles.includes(membership.role)) {
-      res.status(403).json({ ok: false, error: 'Solo OWNER/ADMIN pueden cerrar la nómina' });
+    if (!membership || !managerRoles.includes(membership.role)) {
+      res.status(403).json({ ok: false, error: 'No autorizado para cerrar la nómina' });
       return;
     }
     if (period.status === 'CLOSED') {

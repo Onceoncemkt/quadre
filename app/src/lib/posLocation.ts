@@ -1,4 +1,5 @@
 import { useCallback, useState } from 'react'
+import { useAuth } from '../state/auth'
 
 const KEY = 'quadre_pos_sucursal'
 
@@ -23,4 +24,15 @@ export function usePosLocationId(): [string, (id: string) => void] {
     }
   }, [])
   return [locationId, setLocationId]
+}
+
+// Armar el negocio (menú, precios, estaciones, impresoras) es de dueños y administradores.
+export const canSetupRole = (role?: string | null) => role === 'OWNER' || role === 'ADMIN'
+
+// Si la cuenta puede configurar la sucursal elegida. La gerencia opera, pero no configura.
+export function usePosCanSetup(): boolean {
+  const { memberships } = useAuth()
+  const [locationId] = usePosLocationId()
+  const membership = memberships.find((item) => item.business.locations.some((location) => location.id === locationId)) || memberships[0]
+  return canSetupRole(membership?.role)
 }

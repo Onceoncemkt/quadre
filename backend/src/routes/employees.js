@@ -54,6 +54,9 @@ const updateEmployeeSchema = z
     message: 'Debes enviar al menos un campo para actualizar',
   });
 
+// Campos que definen cuánto gana alguien.
+const payFields = ['payType', 'dailyRate', 'hourlyRate', 'hourlyRate2', 'halfDayHours', 'halfDayPay', 'rateLabel', 'rateLabel2'];
+
 const createAttendanceSchema = z.object({
   clockIn: z.string().trim().min(1),
   clockOut: z.string().trim().min(1).optional(),
@@ -591,6 +594,10 @@ employeesRouter.post(
         res.status(400).json({ ok: false, error: 'Payload inválido', details: parsed.error.flatten() });
         return;
       }
+      if (!['OWNER', 'ADMIN'].includes(req.membership.role) && (Number(parsed.data.dailyRate) > 0 || Number(parsed.data.hourlyRate) > 0)) {
+        res.status(403).json({ ok: false, error: 'Los sueldos los pone un dueño o administrador' });
+        return;
+      }
       if (parsed.data.locationId) {
         const location = await prisma.location.findUnique({
           where: { id: parsed.data.locationId },
@@ -656,6 +663,11 @@ employeesRouter.patch(
       const parsed = updateEmployeeSchema.safeParse(req.body);
       if (!parsed.success) {
         res.status(400).json({ ok: false, error: 'Payload inválido', details: parsed.error.flatten() });
+        return;
+      }
+      // Sueldos y tarifas los cambia un dueño o administrador; la gerencia captura horas y paga.
+      if (!['OWNER', 'ADMIN'].includes(req.membership.role) && payFields.some((field) => parsed.data[field] !== undefined)) {
+        res.status(403).json({ ok: false, error: 'Los sueldos los cambia un dueño o administrador' });
         return;
       }
       const existing = await prisma.employee.findUnique({
@@ -1142,8 +1154,9 @@ employeesRouter.put('/employees/:employeeId/schedule', authMiddleware, async (re
       res.status(404).json({ ok: false, error: 'Empleado no encontrado' });
       return;
     }
-    if (!membership || !managerRoles.includes(membership.role)) {
-      res.status(403).json({ ok: false, error: 'No autorizado para editar el horario' });
+    // El horario define retardos y descuentos por falta: lo fija un dueño o administrador.
+    if (!membership || !['OWNER', 'ADMIN'].includes(membership.role)) {
+      res.status(403).json({ ok: false, error: 'El horario lo cambia un dueño o administrador' });
       return;
     }
     const parsed = scheduleSchema.safeParse(req.body);
