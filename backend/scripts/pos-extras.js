@@ -53,11 +53,21 @@ async function main() {
       for (const option of group.options) {
         const price = Number(option.priceDelta);
         if (!(price > 0)) continue;
-        const name = /^extra\b/i.test(option.name.trim()) ? option.name.trim() : `Extra ${option.name.trim()}`;
+        // "Aderezo extra" y "Fruta extra" son el mismo extra que "Aderezo" y "Fruta".
+        const plain = option.name.trim().replace(/\s+extra$/i, '').replace(/^extra\s+/i, '');
+        const name = `Extra ${plain}`;
         const entry = extras.get(key(name)) || { name, prices: new Set(), groups: new Set() };
         entry.prices.add(price);
         entry.groups.add(group.name);
         extras.set(key(name), entry);
+      }
+    }
+    // "Queso" y "Queso 15 g" al mismo precio son lo mismo: se queda el que dice la porción.
+    for (const [id, entry] of [...extras]) {
+      const base = extras.get(id.replace(/ \d+ ?g$/, ''));
+      if (base && base !== entry && Math.max(...base.prices) === Math.max(...entry.prices)) {
+        for (const price of base.prices) entry.prices.add(price);
+        extras.delete(key(base.name));
       }
     }
     if (!extras.size) throw new Error('Con esos grupos no hay extras que armar. Elige los grupos con --grupos="Nombre 1,Nombre 2".');
