@@ -161,6 +161,22 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
   const [order, setOrder] = useState<Order | null>(null)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  // En el celular: ver las mesas en su plano o en lista. Se recuerda en el dispositivo.
+  const [mapView, setMapView] = useState<'plan' | 'grid'>(() => {
+    try {
+      return localStorage.getItem('quadre_pos_mesas') === 'grid' ? 'grid' : 'plan'
+    } catch {
+      return 'plan'
+    }
+  })
+  function chooseMapView(view: 'plan' | 'grid') {
+    setMapView(view)
+    try {
+      localStorage.setItem('quadre_pos_mesas', view)
+    } catch {
+      // Sin almacenamiento, la elección dura mientras la pantalla esté abierta.
+    }
+  }
   // Menú de caja: gasto, retiro e ingreso en un solo botón.
   const [cajaMenu, setCajaMenu] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -1793,7 +1809,13 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
 
             {area && !sideOpen && (
               <div className="pos-map-scroll">
-              <div className={`pos-map${editMode ? ' is-editing' : ''}`} ref={mapRef}>
+              {!editMode && tables.length > 0 && (
+                <div className="pos-map-views" role="group" aria-label="Cómo ver las mesas">
+                  <button type="button" className={`pos-tab${mapView === 'plan' ? ' is-active' : ''}`} aria-pressed={mapView === 'plan'} onClick={() => chooseMapView('plan')}>Plano</button>
+                  <button type="button" className={`pos-tab${mapView === 'grid' ? ' is-active' : ''}`} aria-pressed={mapView === 'grid'} onClick={() => chooseMapView('grid')}>Lista</button>
+                </div>
+              )}
+              <div className={`pos-map${editMode ? ' is-editing' : ''}${mapView === 'grid' ? ' is-grid' : ''}`} ref={mapRef}>
                 {!tables.length && <p className="pos-map-hint">Esta área no tiene mesas todavía.</p>}
                 {tablesByName.map(({ table, index }) => {
                   const point = pointFor(table, index)

@@ -1311,31 +1311,6 @@ a.pos-link {
     padding: 14px 14px 28px;
   }
 
-  .pos-map {
-    aspect-ratio: auto;
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 10px;
-    padding: 12px;
-    background-image: none;
-  }
-
-  .pos-map .pos-table,
-  .pos-map .pos-table.is-rectangular,
-  .pos-map .pos-table.is-rectangular-vertical {
-    position: static;
-    transform: none;
-    width: auto;
-    min-width: 0;
-    aspect-ratio: 1;
-  }
-
-  .pos-map-hint {
-    position: static;
-    grid-column: 1 / -1;
-    padding: 24px 0;
-  }
-
   .pos-paper {
     max-width: none;
     position: static;
@@ -3899,11 +3874,44 @@ a.pos-link {
 }
 
 /* ---------- Mapa de mesas en celular ----------
-   En pantallas angostas el plano no cabe: las mesas pasan a una cuadrícula
-   compacta, ordenada por nombre, con el estado a color. Para acomodar el
-   plano (Editar mapa) se conserva el dibujo completo. */
+   En pantallas angostas el plano se dibuja a un tamaño legible y se desliza
+   de lado para ver el salón completo. Quien prefiera ver todas las mesas de
+   un vistazo cambia a Lista: una cuadrícula compacta ordenada por nombre. */
+.pos-map-views {
+  display: none;
+}
+
 @media (max-width: 760px) {
-  .pos-map:not(.is-editing) {
+  .pos-map-views {
+    display: flex;
+    gap: 6px;
+    margin-bottom: 8px;
+    position: sticky;
+    left: 0;
+    width: max-content;
+  }
+
+  .pos-map-views .pos-tab {
+    min-height: 40px;
+    padding: 0 14px;
+  }
+
+  .pos-map {
+    width: 760px;
+    max-width: none;
+  }
+
+  .pos-map .pos-table-name {
+    font-size: 20px;
+  }
+
+  .pos-map .pos-table-meta {
+    font-size: 10.5px;
+    line-height: 1.1;
+  }
+
+  .pos-map.is-grid:not(.is-editing) {
+    width: 100%;
     aspect-ratio: auto;
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
@@ -3912,10 +3920,10 @@ a.pos-link {
     background-image: none;
   }
 
-  .pos-map:not(.is-editing) .pos-table,
-  .pos-map:not(.is-editing) .pos-table.is-redonda,
-  .pos-map:not(.is-editing) .pos-table.is-rectangular,
-  .pos-map:not(.is-editing) .pos-table.is-rectangular-vertical {
+  .pos-map.is-grid:not(.is-editing) .pos-table,
+  .pos-map.is-grid:not(.is-editing) .pos-table.is-redonda,
+  .pos-map.is-grid:not(.is-editing) .pos-table.is-rectangular,
+  .pos-map.is-grid:not(.is-editing) .pos-table.is-rectangular-vertical {
     position: static;
     transform: none;
     width: auto;
@@ -3926,43 +3934,19 @@ a.pos-link {
     border-radius: 10px;
   }
 
-  .pos-map:not(.is-editing) .pos-table-name {
+  .pos-map.is-grid:not(.is-editing) .pos-table-name {
     font-size: 22px;
   }
 
-  .pos-map:not(.is-editing) .pos-table-meta {
+  .pos-map.is-grid:not(.is-editing) .pos-table-meta {
     font-size: 11px;
     line-height: 1.15;
   }
 
-  .pos-map:not(.is-editing) .pos-map-hint {
+  .pos-map.is-grid:not(.is-editing) .pos-map-hint {
     position: static;
     grid-column: 1 / -1;
     padding: 24px 0;
-  }
-
-  /* Acomodar el plano en el celular: se desliza de lado para ver el salón completo. */
-  .pos-map.is-editing {
-    display: block;
-    width: 900px;
-    max-width: none;
-    aspect-ratio: 5 / 3;
-    padding: 0;
-  }
-
-  .pos-map.is-editing .pos-table {
-    position: absolute;
-    transform: translate(-50%, -50%);
-    width: var(--w, 10.5%);
-    aspect-ratio: 1;
-  }
-
-  .pos-map.is-editing .pos-table.is-rectangular {
-    aspect-ratio: 5 / 3;
-  }
-
-  .pos-map.is-editing .pos-table.is-rectangular-vertical {
-    aspect-ratio: 3 / 5;
   }
 }
 

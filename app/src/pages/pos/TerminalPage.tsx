@@ -41,6 +41,38 @@ export function TerminalPage() {
     }
   }, [code])
 
+  // Al instalar la app desde este enlace, que abra aquí (pide PIN) y no en la entrada con correo
+  // y contraseña. En iPhone la app instalada no comparte datos con Safari, así que no basta
+  // con recordar el enlace: la dirección de inicio tiene que ser esta misma.
+  useEffect(() => {
+    const link = document.querySelector<HTMLLinkElement>('link[rel="manifest"]')
+    if (!link || !code) return
+    const original = link.href
+    const origin = window.location.origin
+    const start = `${origin}/m/${encodeURIComponent(code)}`
+    const manifest = {
+      name: place ? `Quadre, ${place}` : 'Quadre',
+      short_name: 'Quadre',
+      lang: 'es-MX',
+      id: start,
+      start_url: start,
+      scope: `${origin}/`,
+      display: 'standalone',
+      background_color: '#F7F7F2',
+      theme_color: '#22333D',
+      icons: [
+        { src: `${origin}/quadre-icon-192.png`, sizes: '192x192', type: 'image/png', purpose: 'any' },
+        { src: `${origin}/quadre-icon-512.png`, sizes: '512x512', type: 'image/png', purpose: 'any' },
+      ],
+    }
+    const url = URL.createObjectURL(new Blob([JSON.stringify(manifest)], { type: 'application/manifest+json' }))
+    link.href = url
+    return () => {
+      link.href = original
+      URL.revokeObjectURL(url)
+    }
+  }, [code, place])
+
   function lock() {
     setPosTerminal(null)
     setSession(null)
