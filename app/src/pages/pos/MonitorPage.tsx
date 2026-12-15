@@ -4,6 +4,7 @@ import { posApi } from '../../lib/posApi'
 import type { Station, Ticket } from '../../lib/posApi'
 import { useAuth } from '../../state/auth'
 import { usePosLocationId } from '../../lib/posLocation'
+import type { ReadyTicket } from '../../lib/posApi'
 import './pos.css'
 
 const typeLabels = { MESA: '', MOSTRADOR: 'Mostrador', PARA_LLEVAR: 'Para llevar', ENTREGA: 'Entrega' }
@@ -83,6 +84,40 @@ export function MonitorPage({ session }: { session?: MonitorSession }) {
   const [error, setError] = useState('')
   const [loaded, setLoaded] = useState(false)
   const [busyId, setBusyId] = useState('')
+  // Entregas: lo que ya salió de cocina y barra y falta llevar a la mesa.
+  const [showReady, setShowReady] = useState(false)
+  const [ready, setReady] = useState<ReadyTicket[]>([])
+  const locationKey = location?.id || ''
+
+  const loadReady = useCallback(async () => {
+    if (!token || !locationKey) return
+    const data = await posApi.ready(token, locationKey)
+    setReady(data.tickets)
+  }, [token, locationKey])
+
+  useEffect(() => {
+    if (!locationKey) return
+    const refresh = () => {
+      loadReady().catch(() => undefined)
+    }
+    refresh()
+    const timer = window.setInterval(refresh, 3000)
+    return () => window.clearInterval(timer)
+  }, [locationKey, loadReady])
+
+  async function deliver(ticket: ReadyTicket, itemIds?: string[]) {
+    if (!token) return
+    setBusyId(ticket.orderId)
+    try {
+      await posApi.markDelivered(token, ticket.orderId, itemIds)
+      await loadReady()
+      setError('')
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'No se pudo marcar como entregado')
+    } finally {
+      setBusyId('')
+    }
+  }
 
   useEffect(() => {
     if (!token || !location) return
@@ -192,23 +227,64 @@ export function MonitorPage({ session }: { session?: MonitorSession }) {
             <button
               key={item.id}
               type="button"
-              className={`pos-tab${item.id === station?.id ? ' is-active' : ''}`}
-              onClick={() => setStationId(item.id)}
+              className={`pos-tab${!showReady && item.id === station?.id ? ' is-active' : ''}`}
+              onClick={() => { setStationId(item.id); setShowReady(false) }}
             >
               {item.name}
             </button>
           ))}
+          {stations.length > 0 && (
+            <button type="button" className={`pos-tab${showReady ? ' is-active' : ''}`} onClick={() => setShowReady(true)}>
+              Entregas
+              {ready.length > 0 && <span className="pos-count" aria-label={`${ready.length} mesas con algo listo`}>{ready.length}</span>}
+            </button>
+          )}
         </div>
         <span className="pos-hint">
-          {tickets.length} en espera{lateCount ? `, ${lateCount} atrasada${lateCount > 1 ? 's' : ''}` : ''}
+          {showReady ? `${ready.length} por entregar` : `${tickets.length} en espera${lateCount ? `, ${lateCount} atrasada${lateCount > 1 ? 's' : ''}` : ''}`}
         </span>
       </div>
 
       {error && <p className="pos-alert pos-alert-error" role="alert">{error}</p>}
       {!stations.length && !error && <p className="pos-empty">Esta sucursal aún no tiene estaciones de producción.</p>}
-      {station && loaded && !tickets.length && <p className="pos-kds-empty">Sin comandas pendientes en {station.name}.</p>}
+      {!showReady && station && loaded && !tickets.length && <p className="pos-kds-empty">Sin comandas pendientes en {station.name}.</p>}
 
-      <div className="pos-kds">
+      {showReady && (
+        <section className="pos-ready" aria-label="Entregas pendientes">
+          <p className="pos-hint">Lo que cocina y barra ya terminaron. Marca "Entregado" al llevarlo a la mesa.</p>
+          {!ready.length && <p className="pos-ready-empty">No hay nada esperando. Aquí aparece cada platillo en cuanto lo marcan listo.</p>}
+          <div className="pos-ready-list">
+            {[...ready].sort((a, b) => b.minutes - a.minutes).map((ticket) => (
+              <article key={ticket.orderId} className={`pos-ready-card${ticket.minutes >= 5 ? ' is-late' : ''}`}>
+                <header>
+                  <h3>{ticket.place}</h3>
+                  <span className="q-mono">{ticket.minutes < 1 ? 'recién salió' : `${ticket.minutes} min esperando`}</span>
+                </header>
+                <p className="pos-hint">{[ticket.area, ticket.waiter ? `Atiende ${ticket.waiter}` : ''].filter(Boolean).join(', ')}</p>
+                <ul>
+                  {ticket.items.map((item) => (
+                    <li key={item.id}>
+                      <div>
+                        <strong>{item.quantity} {item.name}</strong>
+                        {(item.details.length > 0 || item.notes) && <small>{[...item.details, item.notes].filter(Boolean).join(', ')}</small>}
+                        {item.station && <small>Sale de {item.station}</small>}
+                      </div>
+                      {ticket.items.length > 1 && (
+                        <button type="button" className="pos-link" disabled={Boolean(busyId)} onClick={() => deliver(ticket, [item.id])}>Solo este</button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+                <button type="button" className="pos-btn pos-btn-primary pos-btn-block" disabled={Boolean(busyId)} onClick={() => deliver(ticket)}>
+                  {ticket.items.length > 1 ? `Entregados (${ticket.items.length})` : 'Entregado'}
+                </button>
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
+
+      <div className="pos-kds" style={showReady ? { display: 'none' } : undefined}>
         {tickets.map((ticket) => {
           const level = levelOf(ticket)
           return (

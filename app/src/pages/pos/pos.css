@@ -3993,3 +3993,18 @@ a.pos-link {
   flex: 0 1 190px;
   min-width: 0;
 }
+
+/* Entregas dentro del monitor: la tarjeta es clara sobre el fondo oscuro, así que su texto vuelve a ser oscuro. */
+.pos-shell.is-dark .pos-ready-card {
+  color: #22333d;
+}
+.pos-shell.is-dark .pos-ready-card h3,
+.pos-shell.is-dark .pos-ready-card strong {
+  color: #22333d;
+}
+.pos-shell.is-dark .pos-ready-card small,
+.pos-shell.is-dark .pos-ready-card .pos-hint,
+.pos-shell.is-dark .pos-ready-card .pos-link,
+.pos-shell.is-dark .pos-ready-card header span {
+  color: #55656d;
+}
