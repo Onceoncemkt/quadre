@@ -233,6 +233,8 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
   const [discount, setDiscount] = useState('')
   const [splitInto, setSplitInto] = useState(2)
   const [moving, setMoving] = useState(false)
+  // Cambio de mesero: la lista del equipo y a quién pasa la cuenta.
+  const [waiterPick, setWaiterPick] = useState<{ current: string | null; waiters: Array<{ id: string; name: string }>; to: string } | null>(null)
   const [moveTo, setMoveTo] = useState('')
   // Pedidos para llevar: cuentas abiertas sin mesa.
   const [takeout, setTakeout] = useState<OrderSummary[]>([])
@@ -1226,6 +1228,26 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
       setOrder(data.order)
       setScheduleEdit(null)
       setNotice(scheduledAt ? `Pedido programado para el ${scheduleText.format(new Date(scheduledAt))}` : 'El pedido ya es de hoy: se puede enviar a cocina')
+      await loadFloor()
+    })
+  }
+
+  function openWaiterPick() {
+    if (!token || !order) return
+    run(async () => {
+      const data = await posApi.orderWaiters(token, order.id)
+      setWaiterPick({ ...data, to: '' })
+    })
+  }
+
+  function saveWaiter() {
+    if (!token || !order || !waiterPick?.to) return
+    const name = waiterPick.waiters.find((item) => item.id === waiterPick.to)?.name || ''
+    run(async () => {
+      const data = await posApi.changeWaiter(token, order.id, waiterPick.to)
+      setOrder(data.order)
+      setWaiterPick(null)
+      setNotice(`La cuenta ahora es de ${name}`)
       await loadFloor()
     })
   }
@@ -2681,6 +2703,23 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                   </div>
                 )}
 
+                {!payRows && waiterPick && (
+                  <div className="pos-sheet">
+                    <h3>Cambiar mesero</h3>
+                    <p className="pos-hint">La cuenta, su venta y su propina pasan a contar para quien elijas. Queda anotado en la bitácora.</p>
+                    <select aria-label="Mesero que se queda con la cuenta" value={waiterPick.to} onChange={(event) => setWaiterPick({ ...waiterPick, to: event.target.value })}>
+                      <option value="">Elige al mesero</option>
+                      {waiterPick.waiters.filter((item) => item.id !== waiterPick.current).map((item) => (
+                        <option key={item.id} value={item.id}>{item.name}</option>
+                      ))}
+                    </select>
+                    <div className="pos-actions">
+                      <button type="button" className="pos-btn" onClick={() => setWaiterPick(null)}>Regresar</button>
+                      <button type="button" className="pos-btn pos-btn-primary" disabled={busy || !waiterPick.to} onClick={saveWaiter}>Cambiar</button>
+                    </div>
+                  </div>
+                )}
+
                 {!payRows && passing && (
                   <div className="pos-sheet">
                     <h3>Pasar productos a otra mesa</h3>
@@ -2893,6 +2932,11 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                         {!isTakeout && (
                           <button type="button" className="pos-link" onClick={() => { setMoving(true); setMoveTo('') }}>
                             Cambiar de mesa
+                          </button>
+                        )}
+                        {canAuthorize && order.type !== 'EMPLEADO' && order.type !== 'CUENTA' && (
+                          <button type="button" className="pos-link" disabled={busy} onClick={openWaiterPick}>
+                            Cambiar mesero
                           </button>
                         )}
                         {canAuthorize && !liveItems.length && Number(order.paid || 0) === 0 && (

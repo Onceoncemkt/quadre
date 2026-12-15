@@ -1914,6 +1914,42 @@ posRouter.post(
   }),
 );
 
+// Cambiar al mesero de una cuenta abierta: lo hace un gerente o la administración. La venta y la
+// propina de esa cuenta pasan a contar para el mesero nuevo.
+posRouter.get(
+  '/pos/orders/:orderId/waiters',
+  posAuth,
+  handler(async (req, res) => {
+    const { order, location, membership } = await requireOrderAccess(req.userId, req.params.orderId);
+    await requireAuthorizer(req, location, membership);
+    const staff = await prisma.employee.findMany({
+      where: { businessId: location.businessId, active: true, status: 'ACTIVO', posPinHash: { not: null } },
+      select: { id: true, name: true },
+      orderBy: { name: 'asc' },
+    });
+    res.json({ ok: true, current: order.staffId, waiters: staff });
+  }),
+);
+
+posRouter.patch(
+  '/pos/orders/:orderId/waiter',
+  posAuth,
+  handler(async (req, res) => {
+    const { order, location, membership } = await requireOrderAccess(req.userId, req.params.orderId);
+    await requireAuthorizer(req, location, membership);
+    if (!openOrderStatuses.includes(order.status)) throw new HttpError(409, 'La orden ya está cerrada');
+    if (tabTypes.includes(order.type)) throw new HttpError(400, 'Esta cuenta no lleva mesero');
+    const { staffId } = z.object({ staffId: z.string().trim().min(1).max(60) }).parse(req.body);
+    if (staffId === order.staffId) throw new HttpError(400, 'La cuenta ya es de ese mesero');
+    const next = await activeStaff(staffId, location.businessId);
+    if (!next) throw new HttpError(400, 'Ese mesero no está activo en el equipo');
+    const before = order.staffId ? await prisma.employee.findUnique({ where: { id: order.staffId }, select: { name: true } }) : null;
+    const updated = await prisma.posOrder.update({ where: { id: order.id }, data: { staffId: next.id }, include: orderInclude });
+    await audit(req, location, 'CAMBIO_MESERO', `${placeName(updated) || `Cuenta ${updated.folio}`}: de ${before ? before.name : 'sin mesero'} a ${next.name}`);
+    res.json({ ok: true, order: presentOrder(updated) });
+  }),
+);
+
 // Programar un pedido para llevar o a domicilio para otro día, cambiarle la fecha o pasarlo a hoy.
 posRouter.patch(
   '/pos/orders/:orderId/schedule',

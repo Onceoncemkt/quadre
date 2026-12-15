@@ -424,6 +424,25 @@ async function main() {
     const after = await call('GET', `/pos/stations/${stationId}/tickets`);
     check('el ticket sale del monitor', after.status === 200 && after.json.tickets?.length === 0, why(after));
 
+    console.log('\nCambio de mesero');
+    {
+      const waiterTokenNow = staffToken;
+      const waiterList = await call('GET', `/pos/orders/${orderId}/waiters`);
+      const waiterDenied = await call('PATCH', `/pos/orders/${orderId}/waiter`, { staffId: 'x' });
+      staffToken = '';
+      const team = await call('GET', `/pos/orders/${orderId}/waiters`);
+      const other = (team.json.waiters || []).find((item) => item.id !== team.json.current);
+      const changed = await call('PATCH', `/pos/orders/${orderId}/waiter`, { staffId: other?.id });
+      const same = await call('PATCH', `/pos/orders/${orderId}/waiter`, { staffId: other?.id });
+      const back = await call('PATCH', `/pos/orders/${orderId}/waiter`, { staffId: team.json.current });
+      staffToken = waiterTokenNow;
+      check(
+        'cambiar mesero: un gerente o la administración pasa la cuenta abierta a otro mesero del equipo y queda a su nombre; el mesero no puede, y no se cambia al mismo',
+        waiterList.status === 403 && waiterDenied.status === 403 && team.status === 200 && Boolean(other) && changed.status === 200 && changed.json.order?.staff?.id === other?.id && same.status === 400 && back.status === 200,
+        JSON.stringify({ mesero: [waiterList.status, waiterDenied.status], equipo: (team.json.waiters || []).length, cambio: [changed.status, why(changed)], mismo: same.status, regreso: back.status }),
+      );
+    }
+
     console.log('\nCambio de mesa');
     const table2 = await call('POST', `/pos/areas/${area.json.area?.id}/tables`, { name: 'Mesa 2', seats: 2 });
     const moved = await call('POST', `/pos/orders/${orderId}/move`, { tableId: table2.json.table?.id });
