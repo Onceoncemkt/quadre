@@ -1,7 +1,14 @@
 import { useCallback, useEffect, useState } from 'react'
-import type { FormEvent } from 'react'
+import type { FormEvent, ReactNode } from 'react'
 import { posApi } from '../../lib/posApi'
 import type { Reservation, ReservationStatus } from '../../lib/posApi'
+import { TakeoutForm } from './TakeoutForm'
+import type { TakeoutRequest } from './TakeoutForm'
+
+const money = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' })
+const dayOf = (value: string) => new Date(value).toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' })
+const hourOf = (value: string) => new Intl.DateTimeFormat('es-MX', { hour: 'numeric', minute: '2-digit', timeZone: 'America/Mexico_City' }).format(new Date(value))
+const shortDay = new Intl.DateTimeFormat('es-MX', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'America/Mexico_City' })
 import { clockLabel } from '../../lib/clock'
 
 const todayInMexico = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' })
@@ -33,10 +40,17 @@ type Props = {
   canManage: boolean
   tables: Array<{ id: string; label: string }>
   onChanged: () => void
+  // Pedidos para llevar o a domicilio programados para otro día.
+  scheduled?: Array<{ id: string; name: string; total: string; at: string; locked: boolean }>
+  busyOrder?: boolean
+  onNewOrder?: (request: TakeoutRequest) => void
+  onOpenOrder?: (id: string) => void
 }
 
 // Reservaciones: las que llegan del sitio por confirmar y las del día.
-export function ReservationsPanel({ token, locationId, place, canManage, tables, onChanged }: Props) {
+export function ReservationsPanel({ token, locationId, place, canManage, tables, onChanged, scheduled = [], busyOrder = false, onNewOrder, onOpenOrder }: Props) {
+  // Qué se anota: una reservación de mesa o un pedido para otro día.
+  const [ordering, setOrdering] = useState(false)
   const [date, setDate] = useState(todayInMexico)
   const [day, setDay] = useState<Reservation[] | null>(null)
   const [pending, setPending] = useState<Reservation[]>([])
@@ -147,8 +161,18 @@ export function ReservationsPanel({ token, locationId, place, canManage, tables,
           <input type="date" value={date} onChange={(event) => { if (event.target.value) setDate(event.target.value) }} />
         </label>
         <p className="pos-hint">{active.length ? `${active.length} ${active.length === 1 ? 'reservación' : 'reservaciones'}, ${seats} personas` : 'Sin reservaciones este día'}</p>
-        {canManage && !adding && <button type="button" className="pos-btn pos-btn-primary" onClick={() => setAdding(true)}>Anotar reservación</button>}
+        {canManage && !adding && !ordering && <button type="button" className="pos-btn pos-btn-primary" onClick={() => setAdding(true)}>Anotar reservación</button>}
+        {onNewOrder && !adding && !ordering && <button type="button" className="pos-btn" onClick={() => setOrdering(true)}>Anotar pedido para llevar</button>}
       </div>
+
+      {onNewOrder && ordering && (
+        <div className="pos-book-order">
+          <h4>Pedido para otro día</h4>
+          <p className="pos-hint">Para llevar o a domicilio. Al guardarlo se abre para capturar los productos y, si quieren, registrar el anticipo.</p>
+          <TakeoutForm token={token} locationId={locationId} busy={busyOrder} scheduledOnly defaultDate={date} onOpen={(request) => { setOrdering(false); onNewOrder(request) }} />
+          <button type="button" className="pos-link" onClick={() => setOrdering(false)}>Cancelar</button>
+        </div>
+      )}
 
       {canManage && adding && (
         <form className="pos-book-form" onSubmit={add}>
@@ -163,6 +187,32 @@ export function ReservationsPanel({ token, locationId, place, canManage, tables,
             <button type="submit" className="pos-btn pos-btn-primary" disabled={busy || form.name.trim().length < 2 || !form.time}>Guardar para el {dayLabel.format(new Date(`${date}T12:00:00-06:00`))}</button>
           </div>
         </form>
+      )}
+
+      {scheduled.filter((row) => dayOf(row.at) === date).length > 0 && (
+        <>
+          <h4>Pedidos para llevar de este día</h4>
+          <ul className="pos-book-list">
+            {scheduled.filter((row) => dayOf(row.at) === date).map((row) => (
+              <li key={row.id} className="pos-book-card">
+                <span className="q-mono pos-book-time">{hourOf(row.at)}</span>
+                <div>
+                  <h4>{row.name} <small>{money.format(Number(row.total))}</small></h4>
+                  <p className="pos-hint">Pedido programado. No sale a cocina hasta ese día.</p>
+                </div>
+                {onOpenOrder && <div className="pos-actions"><button type="button" className="pos-btn" disabled={row.locked} onClick={() => onOpenOrder(row.id)}>Abrir pedido</button></div>}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {scheduled.filter((row) => dayOf(row.at) !== date).length > 0 && (
+        <p className="pos-hint">
+          Pedidos programados en otros días:{' '}
+          {scheduled.filter((row) => dayOf(row.at) !== date).map((row) => (
+            <button key={row.id} type="button" className="pos-link" onClick={() => setDate(dayOf(row.at))}>{row.name}, {shortDay.format(new Date(row.at))}</button>
+          )).reduce<ReactNode[]>((list, node, index) => (index ? [...list, '; ', node] : [node]), [])}
+        </p>
       )}
 
       <ul className="pos-book-list">

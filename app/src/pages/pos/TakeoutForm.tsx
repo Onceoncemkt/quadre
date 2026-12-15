@@ -1,16 +1,21 @@
 import { useEffect, useState } from 'react'
 import { posApi } from '../../lib/posApi'
 import type { PosCustomer } from '../../lib/posApi'
+import { scheduleIso, tomorrowIso } from '../../lib/schedule'
 
-export type TakeoutRequest = { type: 'PARA_LLEVAR' | 'ENTREGA'; customerName: string; customerPhone?: string; customerAddress?: string }
+export type TakeoutRequest = { type: 'PARA_LLEVAR' | 'ENTREGA'; customerName: string; customerPhone?: string; customerAddress?: string; scheduledAt?: string }
 
 // Pedido para llevar o a domicilio. Al escribir el teléfono o el nombre busca
 // en el directorio, para no volver a pedirle sus datos a quien ya es cliente.
-export function TakeoutForm({ token, locationId, busy, onOpen }: { token: string; locationId: string; busy: boolean; onOpen: (request: TakeoutRequest) => void }) {
+export function TakeoutForm({ token, locationId, busy, onOpen, scheduledOnly = false, defaultDate }: { token: string; locationId: string; busy: boolean; onOpen: (request: TakeoutRequest) => void; scheduledOnly?: boolean; defaultDate?: string }) {
   const [phone, setPhone] = useState('')
   const [name, setName] = useState('')
   const [address, setAddress] = useState('')
   const [delivery, setDelivery] = useState(false)
+  // Pedido para otro día: se guarda con su fecha y no sale a cocina hasta entonces.
+  const [later, setLater] = useState(scheduledOnly)
+  const [date, setDate] = useState(defaultDate && defaultDate >= tomorrowIso() ? defaultDate : tomorrowIso())
+  const [time, setTime] = useState('14:00')
   const [query, setQuery] = useState('')
   const [matches, setMatches] = useState<PosCustomer[]>([])
 
@@ -35,7 +40,7 @@ export function TakeoutForm({ token, locationId, busy, onOpen }: { token: string
   const shown = query.trim().length >= 3 ? matches : []
   const digits = phone.replace(/\D/g, '')
   const phoneOk = digits.length === 0 || digits.length >= 10
-  const ready = name.trim().length > 0 && phoneOk && (!delivery || address.trim().length > 3)
+  const ready = name.trim().length > 0 && phoneOk && (!delivery || address.trim().length > 3) && (!later || (Boolean(date) && Boolean(time)))
 
   function pick(customer: PosCustomer) {
     setName(customer.name)
@@ -56,7 +61,9 @@ export function TakeoutForm({ token, locationId, busy, onOpen }: { token: string
           customerName: name.trim(),
           ...(digits ? { customerPhone: digits } : {}),
           ...(address.trim() ? { customerAddress: address.trim() } : {}),
+          ...(later ? { scheduledAt: scheduleIso(date, time) } : {}),
         })
+        setLater(scheduledOnly)
         setPhone('')
         setName('')
         setAddress('')
@@ -90,7 +97,20 @@ export function TakeoutForm({ token, locationId, busy, onOpen }: { token: string
         <input aria-label="Dirección de entrega" placeholder="Dirección de entrega y referencias" maxLength={300} value={address} onChange={(event) => setAddress(event.target.value)} />
       )}
       {!phoneOk && <p className="pos-hint is-warn">El teléfono lleva 10 dígitos.</p>}
-      <button type="submit" className="pos-btn pos-btn-primary" disabled={busy || !ready}>{delivery ? 'Nuevo pedido a domicilio' : 'Nuevo pedido para llevar'}</button>
+      {!scheduledOnly && (
+        <label className="pos-check">
+          <input type="checkbox" checked={later} onChange={(event) => setLater(event.target.checked)} />
+          Es para otro día
+        </label>
+      )}
+      {later && (
+        <div className="pos-inline-form">
+          <input type="date" aria-label="Día del pedido" min={tomorrowIso()} value={date} onChange={(event) => setDate(event.target.value)} />
+          <input type="time" aria-label="Hora del pedido" value={time} onChange={(event) => setTime(event.target.value)} />
+        </div>
+      )}
+      {later && <p className="pos-hint">Se guarda con su fecha: no ocupa mesa, no sale a cocina y no impide cerrar el turno hasta ese día.</p>}
+      <button type="submit" className="pos-btn pos-btn-primary" disabled={busy || !ready}>{later ? 'Guardar pedido programado' : delivery ? 'Nuevo pedido a domicilio' : 'Nuevo pedido para llevar'}</button>
     </form>
   )
 }

@@ -11,6 +11,7 @@ import { turnSince } from '../../lib/turnAge'
 import { clockLabel } from '../../lib/clock'
 import { CashMoves } from './CashMoves'
 import { TakeoutForm } from './TakeoutForm'
+import { scheduleIso, tomorrowIso } from '../../lib/schedule'
 import type { TakeoutRequest } from './TakeoutForm'
 import type {
   FloorArea,
@@ -62,6 +63,7 @@ const fmt = (value: string | number) => money.format(Number(value || 0))
 // En la mesa cabe poco: sin centavos cuando el total es cerrado.
 const moneyShort = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN', minimumFractionDigits: 0, maximumFractionDigits: 2 })
 const dayMonth = new Intl.DateTimeFormat('es-MX', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'America/Mexico_City' })
+const scheduleText = new Intl.DateTimeFormat('es-MX', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'America/Mexico_City' })
 const clockTime = new Intl.DateTimeFormat('es-MX', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Mexico_City' })
 const fmtShort = (value: string | number) => moneyShort.format(Number(value || 0))
 const printDate = new Intl.DateTimeFormat('es-MX', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Mexico_City' })
@@ -292,7 +294,10 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
         })),
     [takeout],
   )
-  const takeoutList = takeoutTables.filter((table) => table.order?.type !== 'EMPLEADO' && table.order?.type !== 'CUENTA')
+  const takeoutAll = takeoutTables.filter((table) => table.order?.type !== 'EMPLEADO' && table.order?.type !== 'CUENTA')
+  // Los pedidos programados para otro día van aparte: todavía no son de hoy.
+  const takeoutList = takeoutAll.filter((table) => !table.order?.scheduledAhead)
+  const scheduledList = takeoutAll.filter((table) => table.order?.scheduledAhead).sort((a, b) => ((a.order?.scheduledAt || '') < (b.order?.scheduledAt || '') ? -1 : 1))
   const accountTab = (accountId: string) => takeoutTables.find((table) => table.order?.type === 'CUENTA' && table.order.accountId === accountId)
   const staffTabs = takeoutTables.filter((table) => table.order?.type === 'EMPLEADO')
   const selectedTable = tables.find((table) => table.id === selectedTableId) || takeoutTables.find((table) => table.id === selectedTableId) || null
@@ -1210,6 +1215,21 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
     })
   }
 
+  // Pedido programado: si su día todavía no llega, no se envía a cocina.
+  const orderAhead = Boolean(order?.scheduledAt && new Date(order.scheduledAt).toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' }) > new Date().toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' }))
+  const [scheduleEdit, setScheduleEdit] = useState<{ date: string; time: string } | null>(null)
+
+  function saveSchedule(scheduledAt: string | null) {
+    if (!token || !order) return
+    run(async () => {
+      const data = await posApi.scheduleOrder(token, order.id, scheduledAt)
+      setOrder(data.order)
+      setScheduleEdit(null)
+      setNotice(scheduledAt ? `Pedido programado para el ${scheduleText.format(new Date(scheduledAt))}` : 'El pedido ya es de hoy: se puede enviar a cocina')
+      await loadFloor()
+    })
+  }
+
   function reprintItem(item: { id: string; quantity: number; name: string }) {
     if (!token || !order) return
     run(async () => {
@@ -1698,6 +1718,10 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                 place={location.name}
                 canManage={canAuthorize}
                 tables={areas.flatMap((item) => item.tables.map((table) => ({ id: table.id, label: `${item.name}: ${table.name} (${table.seats} lugares)` })))}
+                scheduled={scheduledList.map((table) => ({ id: table.id, name: table.order?.customerName || `Cuenta ${table.order?.folio}`, total: table.order?.total || '0', at: table.order?.scheduledAt || '', locked: Boolean(table.order?.locked) })).filter((row) => row.at)}
+                busyOrder={busy}
+                onNewOrder={(request) => { setSideView('takeout'); openTakeout(request) }}
+                onOpenOrder={(id) => { setSideView('takeout'); selectTable(id) }}
                 onChanged={() => {
                   loadFloor().catch(() => undefined)
                   posApi.reservations(token, location.id).then((data) => setBookings(data.pending)).catch(() => undefined)
@@ -1723,6 +1747,26 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                       </button>
                     ))}
                   </div>
+                )}
+                {scheduledList.length > 0 && (
+                  <>
+                    <h3 className="pos-takeout-title">Programados para otro día</h3>
+                    <div className="pos-takeout-list">
+                      {scheduledList.map((table) => (
+                        <button
+                          key={table.id}
+                          type="button"
+                          className={`pos-takeout-card is-scheduled${table.id === selectedTableId ? ' is-selected' : ''}`}
+                          disabled={Boolean(table.order?.locked)}
+                          onClick={() => selectTable(table.id)}
+                        >
+                          <strong>{table.order?.customerName || `Cuenta ${table.order?.folio}`}</strong>
+                          <span className="q-mono">{fmtShort(table.order?.total || 0)}</span>
+                          <span>{table.order?.scheduledAt ? scheduleText.format(new Date(table.order.scheduledAt)) : ''}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </>
                 )}
                 {token && location && <TakeoutForm token={token} locationId={location.id} busy={busy} onOpen={openTakeout} />}
               </div>
@@ -2160,6 +2204,45 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                     {isTakeout && order.notes && <div><dt>Contacto</dt><dd>{order.notes}</dd></div>}
                     {order.openedBy && <div><dt>Atiende</dt><dd>{order.openedBy.name}</dd></div>}
                   </dl>
+                  {isTakeout && (order.type === 'PARA_LLEVAR' || order.type === 'ENTREGA') && (
+                    <div className="pos-schedule">
+                      {order.scheduledAt ? (
+                        <p>
+                          <strong>{orderAhead ? 'Programado para el' : 'Pedido programado para hoy,'} {scheduleText.format(new Date(order.scheduledAt))}</strong>
+                          {orderAhead && <small>Captura los productos y déjalo guardado. No sale a cocina ni cuenta en el turno hasta ese día.</small>}
+                        </p>
+                      ) : null}
+                      {!scheduleEdit && (
+                        <span className="pos-item-links">
+                          {orderAhead && canCharge && dueCents > 0 && visibleItems.length > 0 && <button type="button" className="pos-link" onClick={() => setDeposit({ amount: '', method: 'EFECTIVO', tip: '' })}>Registrar anticipo</button>}
+                          {orderAhead && <button type="button" className="pos-link" disabled={busy} onClick={() => saveSchedule(null)}>Pasar a hoy</button>}
+                          {!liveItems.some((item) => item.sentAt) && (
+                            <button
+                              type="button"
+                              className="pos-link"
+                              onClick={() => {
+                                const base = order.scheduledAt ? new Date(order.scheduledAt) : null
+                                setScheduleEdit({
+                                  date: base ? base.toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' }) : tomorrowIso(),
+                                  time: base ? base.toLocaleTimeString('en-GB', { timeZone: 'America/Mexico_City', hour: '2-digit', minute: '2-digit' }) : '14:00',
+                                })
+                              }}
+                            >
+                              {order.scheduledAt ? 'Cambiar fecha' : 'Programar para otro día'}
+                            </button>
+                          )}
+                        </span>
+                      )}
+                      {scheduleEdit && (
+                        <div className="pos-inline-form">
+                          <input type="date" aria-label="Día del pedido" min={new Date().toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' })} value={scheduleEdit.date} onChange={(event) => setScheduleEdit({ ...scheduleEdit, date: event.target.value })} />
+                          <input type="time" aria-label="Hora del pedido" value={scheduleEdit.time} onChange={(event) => setScheduleEdit({ ...scheduleEdit, time: event.target.value })} />
+                          <button type="button" className="pos-btn pos-btn-primary" disabled={busy || !scheduleEdit.date || !scheduleEdit.time} onClick={() => saveSchedule(scheduleIso(scheduleEdit.date, scheduleEdit.time))}>Guardar fecha</button>
+                          <button type="button" className="pos-btn" onClick={() => setScheduleEdit(null)}>Cancelar</button>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {order.separate ? (
@@ -2725,7 +2808,8 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                       </button>
                     )}
                     <div className={`pos-steps is-${stage}`}>
-                      {pendingToSend > 0 && (
+                      {pendingToSend > 0 && orderAhead && <p className="pos-hint">Guardado. Se envía a cocina el día del pedido.</p>}
+                      {pendingToSend > 0 && !orderAhead && (
                         <button type="button" className={`pos-btn pos-btn-block${stage === 'send' ? ' pos-btn-send' : ''}`} disabled={busy} onClick={() => sendToKitchen(pendingCourses.length > 1 ? pendingCourses[0] : undefined)}>
                           {pendingCourses.length > 1
                             ? `Enviar ${coursePlural[pendingCourses[0]]} (${order.items.filter((item) => item.status === 'CAPTURADO' && (item.course || 1) === pendingCourses[0]).length})`
@@ -2778,9 +2862,9 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                             Imprimir cuenta parcial
                           </button>
                         )}
-                        {canCharge && !order.employeeDeal && dueCents > 0 && visibleItems.length > 0 && pendingToSend === 0 && (
+                        {canCharge && !order.employeeDeal && dueCents > 0 && visibleItems.length > 0 && (pendingToSend === 0 || orderAhead) && (
                           <button type="button" className="pos-link" onClick={() => setDeposit({ amount: '', method: 'EFECTIVO', tip: '' })}>
-                            Registrar abono
+                            {orderAhead ? 'Registrar anticipo' : 'Registrar abono'}
                           </button>
                         )}
                         {sentRounds.length > 0 && (

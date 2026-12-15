@@ -4049,3 +4049,31 @@ a.pos-link {
 .pos-reprint small {
   color: var(--muted);
 }
+
+/* Pedidos programados para otro día. */
+.pos-takeout-title {
+  margin: 0.75rem 0 0.4rem;
+  font-size: 0.95rem;
+}
+.pos-takeout-card.is-scheduled {
+  border-style: dashed;
+}
+.pos-schedule {
+  margin: 0.5rem 0;
+  padding: 0.6rem 0.75rem;
+  border: 1px dashed var(--rule);
+  border-radius: 10px;
+  display: grid;
+  gap: 0.4rem;
+}
+.pos-schedule p {
+  margin: 0;
+  display: grid;
+  gap: 0.15rem;
+}
+.pos-schedule small {
+  color: var(--muted);
+}
+.pos-schedule:empty {
+  display: none;
+}

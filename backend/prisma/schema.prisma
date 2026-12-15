@@ -1202,6 +1202,8 @@ model PosOrder {
   guests      Int      @default(1)
   // Cuentas separadas: cada producto se anota a un comensal y cada quien paga lo suyo.
   separate    Boolean  @default(false)
+  // Pedido programado: el día y la hora para los que se pidió. Hasta ese día no ocupa el turno ni sale a cocina.
+  scheduledAt DateTime?
   customerName String?
   customerId  String?  // cliente del directorio, en pedidos para llevar y a domicilio
   externalRef String?  // folio de Rappi, Uber Eats, etc.
