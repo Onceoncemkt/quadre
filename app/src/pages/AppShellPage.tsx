@@ -31,6 +31,7 @@ import {
   getBusinessMembers,
   updateBusinessMember,
   removeBusinessMember,
+  resetBusinessMemberPassword,
   getBusinessPayables,
   getLocationExpenses,
   getLocationPnl,
@@ -908,6 +909,8 @@ export function AppShellPage() {
   const [memberBusy, setMemberBusy] = useState('')
   const [memberNote, setMemberNote] = useState('')
   const [memberToRemove, setMemberToRemove] = useState('')
+  // Contraseña nueva para alguien del equipo que no puede entrar.
+  const [memberPass, setMemberPass] = useState<{ id: string; value: string } | null>(null)
   const [showAddMemberForm, setShowAddMemberForm] = useState(false)
   const [savingMember, setSavingMember] = useState(false)
   const [addMemberError, setAddMemberError] = useState('')
@@ -7875,8 +7878,17 @@ export function AppShellPage() {
                           <button type="button" className="q-link-btn q-link-danger" disabled={memberBusy === member.id} onClick={() => handleMemberRemove(member)}>Sí, quitar</button>{' '}
                           <button type="button" className="q-link-btn" onClick={() => setMemberToRemove('')}>No</button>
                         </>
+                      ) : memberPass?.id === member.id ? (
+                        <>
+                          <input type="text" aria-label={`Contraseña nueva de ${member.name}`} placeholder="Contraseña nueva, 8 o más" value={memberPass.value} onChange={(event) => setMemberPass({ id: member.id, value: event.target.value })} />{' '}
+                          <button type="button" className="q-link-btn" disabled={memberBusy === member.id || memberPass.value.length < 8} onClick={() => handleMemberPassword(member)}>Guardar</button>{' '}
+                          <button type="button" className="q-link-btn" onClick={() => setMemberPass(null)}>Cancelar</button>
+                        </>
                       ) : (
-                        <button type="button" className="q-link-btn q-link-danger" onClick={() => setMemberToRemove(member.id)}>Quitar acceso</button>
+                        <>
+                          <button type="button" className="q-link-btn" onClick={() => setMemberPass({ id: member.id, value: '' })}>Cambiar contraseña</button>{' '}
+                          <button type="button" className="q-link-btn q-link-danger" onClick={() => setMemberToRemove(member.id)}>Quitar acceso</button>
+                        </>
                       )}
                     </td>
                   ) : null}
@@ -7906,6 +7918,21 @@ export function AppShellPage() {
     }
   }
 
+  async function handleMemberPassword(member: BusinessMember) {
+    if (!token || !selectedBusinessId || !memberPass) return
+    setMemberBusy(member.id)
+    setMemberNote('')
+    try {
+      await resetBusinessMemberPassword({ token, businessId: selectedBusinessId, memberId: member.id, password: memberPass.value })
+      setMemberNote(`Listo. ${member.name} ya entra con la contraseña nueva; sus sesiones anteriores se cerraron.`)
+      setMemberPass(null)
+    } catch (error) {
+      setMemberNote(error instanceof Error ? error.message : 'No se pudo cambiar la contraseña')
+    } finally {
+      setMemberBusy('')
+    }
+  }
+
   async function handleMemberRemove(member: BusinessMember) {
     if (!token || !selectedBusinessId) return
     setMemberBusy(member.id)
@@ -7928,7 +7955,7 @@ export function AppShellPage() {
     setSavingMember(true)
     setAddMemberError('')
     try {
-      await createBusinessMember({
+      const added = await createBusinessMember({
         token,
         businessId: selectedBusinessId,
         payload: {
@@ -7942,6 +7969,7 @@ export function AppShellPage() {
       await refreshTeamMembers()
       resetMemberForm()
       setShowAddMemberForm(false)
+      setMemberNote(added.existing ? 'Esa persona ya tenía cuenta en Quadre: entra con la contraseña que ya usaba, no con la que escribiste. Si no la recuerda, usa "Cambiar contraseña" en su renglón.' : '')
     } catch (error) {
       setAddMemberError(error instanceof Error ? error.message : 'No se pudo crear el miembro')
     } finally {

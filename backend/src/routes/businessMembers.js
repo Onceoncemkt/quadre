@@ -82,6 +82,8 @@ businessMembersRouter.post(
 
         res.status(201).json({
           ok: true,
+          // Ya tenía cuenta en Quadre: conserva su contraseña, la que se escribió aquí no se aplica.
+          existing: true,
           member: {
             id: membership.id,
             name: membership.user.name,
@@ -167,6 +169,46 @@ businessMembersRouter.get(
           locationName: membership.location?.name || null,
         })),
       });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+// Ponerle una contraseña nueva a alguien del equipo que no puede entrar. Solo un dueño, y solo si
+// esa persona no tiene acceso a negocios de otros dueños: su cuenta es la misma en todos.
+businessMembersRouter.post(
+  '/businesses/:businessId/members/:memberId/password',
+  authMiddleware,
+  requireRole((req) => req.params.businessId, ['OWNER']),
+  async (req, res, next) => {
+    try {
+      const parsed = z.object({ password: z.string().min(8).max(200) }).safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ ok: false, error: 'La contraseña lleva al menos 8 caracteres' });
+        return;
+      }
+      const { businessId, memberId } = req.params;
+      const membership = await prisma.membership.findFirst({ where: { id: memberId, businessId }, include: { user: { select: { id: true, name: true } } } });
+      if (!membership) {
+        res.status(404).json({ ok: false, error: 'Esa persona no pertenece a este negocio' });
+        return;
+      }
+      if (membership.userId === req.userId) {
+        res.status(400).json({ ok: false, error: 'Tu propia contraseña se cambia en "Tu contraseña"' });
+        return;
+      }
+      const [theirs, mine] = await Promise.all([
+        prisma.membership.findMany({ where: { userId: membership.userId }, select: { businessId: true } }),
+        prisma.membership.findMany({ where: { userId: req.userId, role: 'OWNER' }, select: { businessId: true } }),
+      ]);
+      const owned = new Set(mine.map((row) => row.businessId));
+      if (theirs.some((row) => !owned.has(row.businessId))) {
+        res.status(409).json({ ok: false, error: 'Esa persona también tiene acceso a otro negocio que no es tuyo. Su contraseña la cambia desde su propia cuenta.' });
+        return;
+      }
+      await prisma.user.update({ where: { id: membership.userId }, data: { passwordHash: await hashPassword(parsed.data.password), passwordChangedAt: new Date() } });
+      res.status(200).json({ ok: true });
     } catch (error) {
       next(error);
     }

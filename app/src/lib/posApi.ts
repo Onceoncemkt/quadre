@@ -737,6 +737,8 @@ export const posApi = {
   // Descuento al personal si paga su cuenta en la semana.
   setStaffDiscount: (token: string, locationId: string, percent: number) => request<{ staffDiscountPct: number }>(token, 'PUT', `/locations/${locationId}/pos/staff-discount`, { percent }),
   // Vuelve a capturar lo último que se envió de la cuenta; queda pendiente de enviar.
+  orderWaiters: (token: string, orderId: string) => request<{ current: string | null; waiters: Array<{ id: string; name: string }> }>(token, 'GET', `/pos/orders/${orderId}/waiters`),
+  changeWaiter: (token: string, orderId: string, staffId: string) => request<{ order: Order }>(token, 'PATCH', `/pos/orders/${orderId}/waiter`, { staffId }),
   scheduleOrder: (token: string, orderId: string, scheduledAt: string | null) => request<{ order: Order }>(token, 'PATCH', `/pos/orders/${orderId}/schedule`, { scheduledAt }),
   reprintTicket: (token: string, orderId: string, what: { sentAt?: string; itemId?: string } = {}) => request<{ printed: number; items: number }>(token, 'POST', `/pos/orders/${orderId}/reprint`, what),
   repeatRound: (token: string, orderId: string) => request<{ order: Order; repeated: number }>(token, 'POST', `/pos/orders/${orderId}/repeat-round`),

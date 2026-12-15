@@ -424,6 +424,25 @@ async function main() {
     const after = await call('GET', `/pos/stations/${stationId}/tickets`);
     check('el ticket sale del monitor', after.status === 200 && after.json.tickets?.length === 0, why(after));
 
+    console.log('\nCambio de mesero');
+    {
+      const waiterTokenNow = staffToken;
+      const waiterList = await call('GET', `/pos/orders/${orderId}/waiters`);
+      const waiterDenied = await call('PATCH', `/pos/orders/${orderId}/waiter`, { staffId: 'x' });
+      staffToken = '';
+      const team = await call('GET', `/pos/orders/${orderId}/waiters`);
+      const other = (team.json.waiters || []).find((item) => item.id !== team.json.current);
+      const changed = await call('PATCH', `/pos/orders/${orderId}/waiter`, { staffId: other?.id });
+      const same = await call('PATCH', `/pos/orders/${orderId}/waiter`, { staffId: other?.id });
+      const back = await call('PATCH', `/pos/orders/${orderId}/waiter`, { staffId: team.json.current });
+      staffToken = waiterTokenNow;
+      check(
+        'cambiar mesero: un gerente o la administración pasa la cuenta abierta a otro mesero del equipo y queda a su nombre; el mesero no puede, y no se cambia al mismo',
+        waiterList.status === 403 && waiterDenied.status === 403 && team.status === 200 && Boolean(other) && changed.status === 200 && changed.json.order?.staff?.id === other?.id && same.status === 400 && back.status === 200,
+        JSON.stringify({ mesero: [waiterList.status, waiterDenied.status], equipo: (team.json.waiters || []).length, cambio: [changed.status, why(changed)], mismo: same.status, regreso: back.status }),
+      );
+    }
+
     console.log('\nCambio de mesa');
     const table2 = await call('POST', `/pos/areas/${area.json.area?.id}/tables`, { name: 'Mesa 2', seats: 2 });
     const moved = await call('POST', `/pos/orders/${orderId}/move`, { tableId: table2.json.table?.id });
@@ -1823,8 +1842,21 @@ async function main() {
     const roleLogin = await call('POST', '/auth/login', { email: roleEmail, password: 'clave-rol-12' }, null);
     const roleByManager = await call('PATCH', `/businesses/${business.id}/members/${mainMembership.id}`, { role: 'STAFF' }, roleLogin.json.token);
     const roleSelfRemove = await call('DELETE', `/businesses/${business.id}/members/${mainMembership.id}`);
+    // Contraseña nueva para quien no puede entrar: la pone un dueño, no un gerente, y nadie se la pone a sí mismo aquí.
+    const resetByManager = await call('POST', `/businesses/${business.id}/members/${mainMembership.id}/password`, { password: 'clave-nueva-99' }, roleLogin.json.token);
+    const resetSelf = await call('POST', `/businesses/${business.id}/members/${mainMembership.id}/password`, { password: 'clave-nueva-99' });
+    const resetShort = await call('POST', `/businesses/${business.id}/members/${roleMemberId}/password`, { password: 'corta' });
+    const resetDone = await call('POST', `/businesses/${business.id}/members/${roleMemberId}/password`, { password: 'clave-nueva-99' });
+    const resetOldLogin = await call('POST', '/auth/login', { email: roleEmail, password: 'clave-rol-12' }, null);
+    const resetNewLogin = await call('POST', '/auth/login', { email: roleEmail, password: 'clave-nueva-99' }, null);
+    const againAdded = await call('POST', `/businesses/${business.id}/members`, { name: 'Repetido', email: roleEmail, password: 'otra-clave-1', role: 'STAFF' });
+    check(
+      'contraseña de alguien del equipo: un dueño le pone una nueva y entra con esa, la anterior deja de servir; un gerente no puede, nadie se la cambia a sí mismo por aquí y lleva 8 caracteres',
+      resetByManager.status === 403 && resetSelf.status === 400 && resetShort.status === 400 && resetDone.status === 200 && resetOldLogin.status === 401 && resetNewLogin.status === 200 && againAdded.status === 409,
+      JSON.stringify({ gerente: resetByManager.status, propio: resetSelf.status, corta: resetShort.status, cambio: resetDone.status, anterior: resetOldLogin.status, nueva: resetNewLogin.status, repetido: againAdded.status }),
+    );
     const roleRemoved = await call('DELETE', `/businesses/${business.id}/members/${roleMemberId}`);
-    const roleAfter = await call('GET', `/businesses/${business.id}/members`, null, roleLogin.json.token);
+    const roleAfter = await call('GET', `/businesses/${business.id}/members`, null, resetNewLogin.json.token);
     const roleUser = await prisma.user.findUnique({ where: { email: roleEmail } });
     if (roleUser) {
       await prisma.membership.deleteMany({ where: { userId: roleUser.id } });
