@@ -368,6 +368,8 @@ model Counterparty {
   email      String?
   rfc        String?
   paymentTerms String? // "contado", "crédito 8 días", etc.
+  // Categoría de gasto en la que suele caer lo que se le compra (punto de venta).
+  defaultCategoryId String?
   notes      String?
   active     Boolean  @default(true)
 

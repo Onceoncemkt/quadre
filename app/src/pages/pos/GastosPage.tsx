@@ -7,6 +7,8 @@ import { getPosStaff } from '../../lib/posStaff'
 import { PosNav } from './PosNav'
 import { Toast } from './Toast'
 import { usePosLocationId } from '../../lib/posLocation'
+import { SuppliersPanel } from './Suppliers'
+import type { Supplier } from '../../lib/posApi'
 import './pos.css'
 
 const money = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' })
@@ -60,6 +62,9 @@ export function GastosPage() {
   const [concept, setConcept] = useState('')
   const [amount, setAmount] = useState('')
   const [categoryId, setCategoryId] = useState('')
+  const [suppliers, setSuppliers] = useState<Supplier[]>([])
+  const [supplierId, setSupplierId] = useState('')
+  const [suppliersOpen, setSuppliersOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
   const [movingId, setMovingId] = useState('')
@@ -93,7 +98,9 @@ export function GastosPage() {
     posApi
       .cashExpenses(token, currentLocationId)
       .then((today) => {
-        if (!cancelled) setCategories(today.categories)
+        if (cancelled) return
+        setCategories(today.categories)
+        setSuppliers(today.suppliers || [])
       })
       .catch(() => undefined)
     return () => {
@@ -101,7 +108,7 @@ export function GastosPage() {
     }
   }, [token, currentLocationId, canManage])
 
-  const ready = concept.trim().length >= 2 && Number(amount) > 0 && (categories.length === 0 || categoryId !== '')
+  const ready = (concept.trim().length >= 2 || supplierId !== '') && Number(amount) > 0 && (categories.length === 0 || categoryId !== '')
 
   async function act(action: () => Promise<string>) {
     setBusy(true)
@@ -120,10 +127,12 @@ export function GastosPage() {
   function addExpense() {
     if (!token || !ready) return
     act(async () => {
-      await posApi.addCashExpense(token, currentLocationId, { concept: concept.trim(), amount: Number(amount), ...(categoryId ? { categoryId } : {}), ...(comment.trim() ? { notes: comment.trim() } : {}) })
+      const supplierName = suppliers.find((supplier) => supplier.id === supplierId)?.name || ''
+      await posApi.addCashExpense(token, currentLocationId, { ...(concept.trim() ? { concept: concept.trim() } : {}), amount: Number(amount), ...(categoryId ? { categoryId } : {}), ...(supplierId ? { supplierId } : {}), ...(comment.trim() ? { notes: comment.trim() } : {}) })
       setComment('')
-      const saved = `Gasto registrado: ${concept.trim()}, ${fmt(amount)}`
+      const saved = `Gasto registrado: ${concept.trim() || supplierName}, ${fmt(amount)}`
       setConcept('')
+      setSupplierId('')
       setAmount('')
       return saved
     })
@@ -169,7 +178,24 @@ export function GastosPage() {
 
       {canManage && (
         <form className="pos-expense-bar" aria-label="Gasto nuevo" onSubmit={(event) => { event.preventDefault(); addExpense() }}>
-          <input aria-label="En qué se gastó" placeholder="Gasto nuevo: en qué se gastó" maxLength={120} value={concept} onChange={(event) => setConcept(event.target.value)} />
+          {suppliers.length > 0 && (
+            <select
+              aria-label="Proveedor"
+              value={supplierId}
+              onChange={(event) => {
+                const next = suppliers.find((supplier) => supplier.id === event.target.value)
+                setSupplierId(event.target.value)
+                // El proveedor trae su categoría habitual; se puede cambiar en este gasto.
+                if (next?.categoryId) setCategoryId(next.categoryId)
+              }}
+            >
+              <option value="">Sin proveedor</option>
+              {suppliers.map((supplier) => (
+                <option key={supplier.id} value={supplier.id}>{supplier.name}</option>
+              ))}
+            </select>
+          )}
+          <input aria-label="En qué se gastó" placeholder={supplierId ? 'Detalle (opcional)' : 'Gasto nuevo: en qué se gastó'} maxLength={120} value={concept} onChange={(event) => setConcept(event.target.value)} />
           <label className="pos-field">
             $
             <input aria-label="Cuánto" type="number" min={0} step="0.01" inputMode="decimal" placeholder="0.00" value={amount} onChange={(event) => setAmount(event.target.value)} />
@@ -184,6 +210,15 @@ export function GastosPage() {
           <button type="submit" className="pos-btn pos-btn-primary" disabled={busy || !ready}>Registrar gasto</button>
         </form>
       )}
+
+      {canManage && token && (
+        <p className="pos-supplier-toggle">
+          <button type="button" className="pos-link" aria-expanded={suppliersOpen} onClick={() => setSuppliersOpen(!suppliersOpen)}>
+            {suppliersOpen ? 'Ocultar proveedores' : `Proveedores (${suppliers.length})`}
+          </button>
+        </p>
+      )}
+      {canManage && token && suppliersOpen && <SuppliersPanel token={token} locationId={currentLocationId} suppliers={suppliers} categories={categories} onChange={setSuppliers} />}
 
       {canManage && (
         <>
@@ -207,8 +242,8 @@ export function GastosPage() {
                 className="pos-btn"
                 onClick={() =>
                   download(`gastos-de-caja-${data.from}-a-${data.to}.csv`, [
-                    ['Día', 'Hora', 'Concepto', 'Comentario', 'Categoría', 'Quién lo registró', 'Monto', 'En un corte'],
-                    ...data.expenses.map((expense) => [expense.day, clock.format(new Date(expense.at)), expense.concept, expense.notes || '', expense.category, expense.by || '', expense.amount, expense.closed ? 'Sí' : 'No']),
+                    ['Día', 'Hora', 'Concepto', 'Proveedor', 'Comentario', 'Categoría', 'Quién lo registró', 'Monto', 'En un corte'],
+                    ...data.expenses.map((expense) => [expense.day, clock.format(new Date(expense.at)), expense.concept, expense.supplier || '', expense.notes || '', expense.category, expense.by || '', expense.amount, expense.closed ? 'Sí' : 'No']),
                   ])
                 }
               >
@@ -274,7 +309,7 @@ export function GastosPage() {
                                 <button type="button" className="pos-btn" onClick={() => setNoting(null)}>No cambiar</button>
                               </form>
                             )}
-                            <small>{[expense.category, expense.by ? `lo registró ${expense.by}` : '', clock.format(new Date(expense.at)), expense.closed ? 'ya en un corte' : 'aún sin corte'].filter(Boolean).join(', ')}</small>
+                            <small>{[expense.supplier && expense.supplier !== expense.concept ? expense.supplier : '', expense.category, expense.by ? `lo registró ${expense.by}` : '', clock.format(new Date(expense.at)), expense.closed ? 'ya en un corte' : 'aún sin corte'].filter(Boolean).join(', ')}</small>
                           </span>
                           <span className="pos-expense-row-end">
                             {movingId === expense.id ? (

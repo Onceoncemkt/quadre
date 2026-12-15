@@ -3961,3 +3961,35 @@ a.pos-link {
   margin-bottom: 8px;
   border-style: dashed;
 }
+
+/* Proveedores en Gastos. */
+.pos-supplier-toggle {
+  margin: 0 0 12px;
+}
+
+.pos-supplier-list {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 6px 20px;
+}
+
+.pos-supplier-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  border-bottom: 1px dotted var(--rule);
+}
+
+.pos-supplier-list strong {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.pos-supplier-list select {
+  flex: 0 1 190px;
+  min-width: 0;
+}

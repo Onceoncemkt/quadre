@@ -4446,12 +4446,19 @@ posRouter.patch(
 // Lo que se paga con efectivo de la caja durante el turno (hielo, gas, una
 // compra de emergencia). Se guarda como gasto normal de Quadre, marcado como
 // pagado de la caja, y el corte lo resta del efectivo esperado.
+// Con proveedor elegido, el concepto y la categoría pueden quedar vacíos: se toman los suyos.
 const cashExpenseSchema = z.object({
-  concept: z.string().trim().min(2).max(120),
+  concept: z.string().trim().max(120).optional(),
   amount: z.coerce.number().positive().max(1000000),
   categoryId: id.optional(),
+  supplierId: id.optional(),
   notes: z.string().trim().max(300).optional(),
 });
+const supplierSchema = z.object({ name: z.string().trim().min(2).max(60), categoryId: id.nullable().optional() });
+// Proveedores del negocio con la categoría en la que suele caer lo que se les compra.
+const suppliersOf = (businessId) =>
+  prisma.counterparty.findMany({ where: { businessId, type: 'SUPPLIER', active: true }, orderBy: { name: 'asc' }, select: { id: true, name: true, defaultCategoryId: true } })
+    .then((rows) => rows.map((row) => ({ id: row.id, name: row.name, categoryId: row.defaultCategoryId })));
 const mexicoToday = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' });
 
 async function cashExpensesOf(location, date) {
@@ -4459,10 +4466,11 @@ async function cashExpensesOf(location, date) {
     prisma.expense.findMany({
       where: { locationId: location.id, paidFromCash: true, date: new Date(`${date}T00:00:00.000Z`) },
       orderBy: { createdAt: 'desc' },
-      include: { category: { select: { name: true } } },
+      include: { category: { select: { name: true } }, counterparty: { select: { name: true } } },
     }),
     prisma.expenseCategory.findMany({ where: { businessId: location.businessId }, orderBy: { name: 'asc' }, select: { id: true, name: true } }),
   ]);
+  const suppliers = await suppliersOf(location.businessId);
   const staffIds = [...new Set(expenses.map((expense) => expense.posStaffId).filter(Boolean))];
   const userIds = [...new Set(expenses.map((expense) => expense.createdById).filter(Boolean))];
   const [staff, users] = await Promise.all([
@@ -4476,12 +4484,14 @@ async function cashExpensesOf(location, date) {
     total: fromCents(expenses.reduce((sum, expense) => sum + toCents(expense.amount), 0)),
     pending: fromCents(expenses.filter((expense) => !expense.shiftId).reduce((sum, expense) => sum + toCents(expense.amount), 0)),
     categories,
+    suppliers,
     expenses: expenses.map((expense) => ({
       id: expense.id,
       concept: expense.concept,
       notes: expense.notes,
       amount: fromCents(toCents(expense.amount)),
       category: expense.category.name,
+      supplier: expense.counterparty ? expense.counterparty.name : null,
       by: nameOf(expense),
       at: expense.createdAt,
       closed: Boolean(expense.shiftId),
@@ -4524,7 +4534,7 @@ posRouter.get(
     const expenses = await prisma.expense.findMany({
       where: { locationId: location.id, paidFromCash: true, date: { gte: start, lte: end } },
       orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
-      include: { category: { select: { name: true } } },
+      include: { category: { select: { name: true } }, counterparty: { select: { name: true } } },
     });
     const staffIds = [...new Set(expenses.map((expense) => expense.posStaffId).filter(Boolean))];
     const userIds = [...new Set(expenses.map((expense) => expense.createdById).filter(Boolean))];
@@ -4559,6 +4569,7 @@ posRouter.get(
         notes: expense.notes,
         amount: fromCents(toCents(expense.amount)),
         category: expense.category.name,
+        supplier: expense.counterparty ? expense.counterparty.name : null,
         by: nameOf(expense),
         at: expense.createdAt,
         closed: Boolean(expense.shiftId),
@@ -4573,9 +4584,14 @@ posRouter.post(
   handler(async (req, res) => {
     const location = await requireCashAccess(req);
     const data = cashExpenseSchema.parse(req.body);
-    // Sin categoría elegida va a una general, que se crea sola la primera vez.
-    const category = data.categoryId
-      ? await prisma.expenseCategory.findFirst({ where: { id: data.categoryId, businessId: location.businessId } })
+    const supplier = data.supplierId ? await prisma.counterparty.findFirst({ where: { id: data.supplierId, businessId: location.businessId, active: true } }) : null;
+    if (data.supplierId && !supplier) throw new HttpError(400, 'Ese proveedor no es de este negocio');
+    const concept = data.concept || (supplier ? supplier.name : '');
+    if (concept.length < 2) throw new HttpError(400, 'Escribe en qué se gastó o elige el proveedor');
+    // La categoría elegida manda; si no, la del proveedor; si tampoco, una general que se crea sola.
+    const categoryId = data.categoryId || (supplier ? supplier.defaultCategoryId : null);
+    const category = categoryId
+      ? await prisma.expenseCategory.findFirst({ where: { id: categoryId, businessId: location.businessId } })
       : await prisma.expenseCategory.upsert({
           where: { businessId_name: { businessId: location.businessId, name: 'Gastos de caja' } },
           update: {},
@@ -4588,8 +4604,9 @@ posRouter.post(
       data: {
         locationId: location.id,
         categoryId: category.id,
+        counterpartyId: supplier ? supplier.id : null,
         date: new Date(`${date}T00:00:00.000Z`),
-        concept: data.concept,
+        concept,
         notes: data.notes || null,
         amount: fromCents(toCents(data.amount)),
         method: 'EFECTIVO',
@@ -4600,6 +4617,57 @@ posRouter.post(
       },
     });
     res.status(201).json({ ok: true, ...(await cashExpensesOf(location, date)) });
+  }),
+);
+
+// Proveedores: nombre y categoría habitual, para capturar un gasto con dos toques.
+posRouter.get(
+  '/locations/:locationId/pos/suppliers',
+  posAuth,
+  handler(async (req, res) => {
+    const location = await requireCashAccess(req);
+    res.json({ ok: true, suppliers: await suppliersOf(location.businessId) });
+  }),
+);
+
+posRouter.post(
+  '/locations/:locationId/pos/suppliers',
+  posAuth,
+  handler(async (req, res) => {
+    const location = await requireCashAccess(req);
+    const { name, categoryId } = supplierSchema.parse(req.body);
+    if (categoryId && !(await prisma.expenseCategory.findFirst({ where: { id: categoryId, businessId: location.businessId } }))) throw new HttpError(400, 'Esa categoría no es de este negocio');
+    const same = await prisma.counterparty.findFirst({ where: { businessId: location.businessId, name: { equals: name, mode: 'insensitive' } } });
+    if (same && same.active) throw new HttpError(409, `Ya existe el proveedor ${same.name}`);
+    // Uno que se había quitado se reactiva, para no perder sus gastos anteriores.
+    if (same) await prisma.counterparty.update({ where: { id: same.id }, data: { active: true, name, defaultCategoryId: categoryId || null } });
+    else await prisma.counterparty.create({ data: { businessId: location.businessId, name, type: 'SUPPLIER', defaultCategoryId: categoryId || null } });
+    res.status(201).json({ ok: true, suppliers: await suppliersOf(location.businessId) });
+  }),
+);
+
+posRouter.patch(
+  '/locations/:locationId/pos/suppliers/:supplierId',
+  posAuth,
+  handler(async (req, res) => {
+    const location = await requireCashAccess(req);
+    const data = supplierSchema.partial().extend({ active: z.boolean().optional() }).parse(req.body);
+    const supplier = await prisma.counterparty.findFirst({ where: { id: req.params.supplierId, businessId: location.businessId } });
+    if (!supplier) throw new HttpError(404, 'Proveedor no encontrado');
+    if (data.categoryId && !(await prisma.expenseCategory.findFirst({ where: { id: data.categoryId, businessId: location.businessId } }))) throw new HttpError(400, 'Esa categoría no es de este negocio');
+    if (data.name && data.name.toLowerCase() !== supplier.name.toLowerCase()) {
+      const taken = await prisma.counterparty.findFirst({ where: { businessId: location.businessId, name: { equals: data.name, mode: 'insensitive' }, id: { not: supplier.id } } });
+      if (taken) throw new HttpError(409, `Ya existe el proveedor ${taken.name}`);
+    }
+    await prisma.counterparty.update({
+      where: { id: supplier.id },
+      data: {
+        ...(data.name ? { name: data.name } : {}),
+        ...(data.categoryId !== undefined ? { defaultCategoryId: data.categoryId } : {}),
+        ...(data.active !== undefined ? { active: data.active } : {}),
+      },
+    });
+    res.json({ ok: true, suppliers: await suppliersOf(location.businessId) });
   }),
 );
 
