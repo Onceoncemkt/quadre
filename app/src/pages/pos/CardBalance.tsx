@@ -87,6 +87,7 @@ export function CardBalanceView({ token, locationId }: { token: string; location
             <div><dt>Vendido con tarjeta</dt><dd className="q-mono">{fmt(data.sales)}</dd><small>{data.payments === 1 ? '1 cobro' : `${data.payments} cobros`} en {monthName.format(atNoon(`${data.month}-01`))}</small></div>
             <div><dt>Comisión del banco</dt><dd className="q-mono">{fmt(-Number(data.fee))}</dd><small>{data.feePct > 0 ? `${data.feePct}% de cada cobro, IVA incluido` : 'sin configurar'}</small></div>
             <div><dt>Depósitos a la cuenta</dt><dd className="q-mono">{fmt(data.deposited)}</dd><small>{data.deposits.length === 1 ? '1 depósito' : `${data.deposits.length} depósitos`}</small></div>
+            {Number(data.partners || 0) !== 0 && <div><dt>Movimientos con socios</dt><dd className="q-mono">{fmt(Number(data.partners))}</dd><small>entregado y recibido por la cuenta; se anota en Socios</small></div>}
             <div><dt>Pagado con tarjeta</dt><dd className="q-mono">{fmt(-Number(data.spent))}</dd><small>{data.expenses.length === 1 ? '1 gasto' : `${data.expenses.length} gastos`}</small></div>
             <div className="is-main"><dt>{balance < 0 ? 'Se ha pagado de más' : 'Disponible en tarjeta'}</dt><dd className={`q-mono${balance < 0 ? ' is-short' : ''}`}>{fmt(Math.abs(balance))}</dd><small>ventas y depósitos, menos comisión y gastos</small></div>
           </dl>

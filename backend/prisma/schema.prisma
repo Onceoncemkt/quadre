@@ -71,6 +71,7 @@ model Business {
   items            Item[]
   expenseCategories ExpenseCategory[]
   envelopes        Envelope[]
+  posPartners      PosPartner[]
   employees        Employee[]
   moneyAccounts    MoneyAccount[]
   channelAccountMaps ChannelAccountMap[]
@@ -984,6 +985,42 @@ model PosLog {
 // el efectivo. Sin turno abierto no se abren cuentas ni se cobra.
 // Ventas de un día traídas de otro sistema (por ejemplo, el punto de venta anterior).
 // Solo totales: sirven para comparar contra años pasados, no son cuentas.
+// Socios del negocio y el dinero que va y viene con cada uno.
+model PosPartner {
+  id         String   @id @default(cuid())
+  businessId String
+  name       String
+  active     Boolean  @default(true)
+  createdAt  DateTime @default(now())
+
+  business   Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  moves      PosPartnerMove[]
+
+  @@unique([businessId, name])
+}
+
+model PosPartnerMove {
+  id         String   @id @default(cuid())
+  partnerId  String
+  locationId String
+  // SALE: el negocio le entrega dinero al socio (préstamo al socio o pago de lo que se le debe).
+  // ENTRA: el socio le entrega dinero al negocio (abono, o préstamo del socio al negocio).
+  direction  String
+  // Por dónde se movió el dinero: CAJA, SOBRE, TARJETA o FUERA.
+  via        String   @default("FUERA")
+  envelopeId String?
+  amount     Decimal  @db.Decimal(12, 2)
+  note       String?
+  byName     String
+  date       DateTime @db.Date
+  createdAt  DateTime @default(now())
+
+  partner    PosPartner @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+
+  @@index([partnerId, date])
+  @@index([locationId, via, date])
+}
+
 model PosSalesHistory {
   id         String   @id @default(cuid())
   locationId String

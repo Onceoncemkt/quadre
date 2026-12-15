@@ -56,6 +56,10 @@ export function EnvelopesView({ token, locationId }: { token: string; locationId
   const [amount, setAmount] = useState('')
   const [note, setNote] = useState('')
   const [fromCash, setFromCash] = useState(true)
+  // Fondeo por fuera: abonar a varios sobres de una vez con dinero que no sale de la caja del día.
+  const [fundOpen, setFundOpen] = useState(false)
+  const [fundAmounts, setFundAmounts] = useState<Record<string, string>>({})
+  const [fundNote, setFundNote] = useState('Fondeo para poner al día')
   const [name, setName] = useState('')
   const [target, setTarget] = useState('')
   const [when, setWhen] = useState<'mes' | 'fecha'>('mes')
@@ -133,6 +137,51 @@ export function EnvelopesView({ token, locationId }: { token: string; locationId
         <div><dt>Toca guardar al día</dt><dd className="q-mono">{fmt(list.dailyTotal)}</dd><small>entre todos los sobres con fecha de pago</small></div>
         <div className="is-main"><dt>{pendingToday > 0 ? 'Falta guardar hoy' : 'Lo de hoy ya está guardado'}</dt><dd className="q-mono">{fmt(pendingToday)}</dd></div>
       </dl>
+      {list.envelopes.length > 0 && (
+        <p>
+          <button
+            type="button"
+            className="pos-btn"
+            aria-expanded={fundOpen}
+            onClick={() => {
+              // Se propone lo que le falta a cada sobre mensual para ir al día; se puede cambiar.
+              setFundAmounts(Object.fromEntries(list.envelopes.map((envelope) => [envelope.id, Number(envelope.behind || 0) > 0 ? String(Number(envelope.behind)) : ''])))
+              setFundOpen(!fundOpen)
+              setError('')
+            }}
+          >
+            Fondear sobres por fuera de la caja
+          </button>
+        </p>
+      )}
+      {fundOpen && (() => {
+        const rows = list.envelopes.map((envelope) => ({ envelope, value: Number(fundAmounts[envelope.id] || 0) })).filter((row) => row.value > 0)
+        const total = rows.reduce((sum, row) => sum + row.value, 0)
+        return (
+          <form
+            className="pos-loan-pay"
+            onSubmit={(event) => {
+              event.preventDefault()
+              if (!rows.length || fundNote.trim().length < 2) return
+              run(() => posApi.fundEnvelopes(token, locationId, rows.map((row) => ({ envelopeId: row.envelope.id, amount: row.value })), fundNote.trim()), () => setFundOpen(false))
+            }}
+          >
+            <p className="pos-hint">Abonos con dinero que no sale de la caja de hoy: no cuentan como retiro ni cambian el arqueo. En los sobres de cada mes se propone lo que falta para ir al día; cambia o borra la cantidad que quieras.</p>
+            {list.envelopes.map((envelope) => (
+              <label key={envelope.id}>
+                <span>{envelope.name}, tiene {fmt(envelope.saved)}</span>
+                <input className="q-mono" type="number" min={0} step="0.5" inputMode="decimal" value={fundAmounts[envelope.id] || ''} onChange={(event) => setFundAmounts({ ...fundAmounts, [envelope.id]: event.target.value })} />
+              </label>
+            ))}
+            <label className="is-wide">
+              <span>Concepto</span>
+              <input type="text" maxLength={200} value={fundNote} onChange={(event) => setFundNote(event.target.value)} />
+            </label>
+            <button type="submit" className="pos-btn pos-btn-primary" disabled={busy || !rows.length || fundNote.trim().length < 2}>{rows.length ? `Abonar ${fmt(total)} a ${rows.length === 1 ? '1 sobre' : `${rows.length} sobres`}` : 'Abonar'}</button>
+            <button type="button" className="pos-btn" onClick={() => setFundOpen(false)}>Cancelar</button>
+          </form>
+        )
+      })()}
       {error && <p className="pos-alert pos-alert-error" role="alert">{error}</p>}
       {!list.envelopes.length && <p className="pos-hint">Todavía no hay sobres. Crea el primero aquí abajo.</p>}
       {list.envelopes.length > 0 && (
@@ -239,7 +288,7 @@ export function EnvelopesView({ token, locationId }: { token: string; locationId
       )}
       <label className="pos-check">
         <input type="checkbox" checked={fromCash} onChange={(event) => setFromCash(event.target.checked)} />
-        Los abonos salen de la caja de hoy (cuentan como retiro de caja del turno)
+        Los abonos de cada sobre salen de la caja de hoy (cuentan como retiro de caja del turno). Desmárcalo para abonar con dinero de fuera, sin tocar el arqueo.
       </label>
 
       <h4>Sobre nuevo</h4>
