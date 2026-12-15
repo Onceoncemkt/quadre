@@ -1827,6 +1827,29 @@ async function main() {
       JSON.stringify({ sales: mgrSales.status, env: mgrEnvelopes.status, card: mgrCard.status, area: mgrArea.status, waiter: mgrWaiter.status, pin: mgrPin.status, price: mgrPrice.status, cat: mgrCategory.status, fee: mgrFee.status, print: mgrPrint.status, boss: mgrBoss.status, grant: mgrGrant.status, takeover: mgrTakeover.status, rate: mgrRate.status, schedule: mgrSchedule.status, discount: mgrDiscount.status, owner: ownerDiscount.status, pct: discountConfig.json.staffDiscountPct }),
     );
 
+    console.log('\nProveedores');
+    const tokenForSup = staffToken;
+    staffToken = '';
+    const supToday = await call('GET', `/locations/${location.id}/pos/cash-expenses`);
+    const supCategory = (supToday.json.categories || [])[0];
+    const supAdded = await call('POST', `/locations/${location.id}/pos/suppliers`, { name: 'Pollería de prueba', categoryId: supCategory?.id });
+    const supAgain = await call('POST', `/locations/${location.id}/pos/suppliers`, { name: 'pollería de prueba' });
+    const supRow = (supAdded.json.suppliers || []).find((row) => row.name === 'Pollería de prueba');
+    const supExpense = await call('POST', `/locations/${location.id}/pos/cash-expenses`, { amount: 5, supplierId: supRow?.id });
+    const supSaved = (supExpense.json.expenses || []).find((row) => row.supplier === 'Pollería de prueba');
+    const supNothing = await call('POST', `/locations/${location.id}/pos/cash-expenses`, { amount: 5 });
+    const supOff = await call('PATCH', `/locations/${location.id}/pos/suppliers/${supRow?.id}`, { active: false });
+    if (supSaved) await call('DELETE', `/locations/${location.id}/pos/cash-expenses/${supSaved.id}`);
+    if (supRow?.id) await prisma.expense.updateMany({ where: { counterpartyId: supRow.id }, data: { counterpartyId: null } });
+    await prisma.counterparty.deleteMany({ where: { businessId: business.id, name: 'Pollería de prueba' } });
+    staffToken = tokenForSup;
+    check(
+      'proveedores: se dan de alta con su categoría sin repetir nombre; un gasto con proveedor toma su nombre y su categoría, sin proveedor ni concepto no se registra, y uno que se quita deja de ofrecerse',
+      supAdded.status === 201 && supRow?.categoryId === supCategory?.id && supAgain.status === 409 && supExpense.status === 201 && supSaved?.concept === 'Pollería de prueba' && supSaved?.category === supCategory?.name &&
+        supNothing.status === 400 && supOff.status === 200 && !(supOff.json.suppliers || []).some((row) => row.id === supRow?.id),
+      JSON.stringify({ added: supAdded.status, why: why(supAdded).slice(0, 120), again: supAgain.status, expense: supExpense.status, saved: supSaved, nothing: supNothing.status, off: supOff.status }),
+    );
+
     console.log('\nProductos frecuentes');
     const frequentConfig = await call('GET', `/locations/${location.id}/pos/config`);
     const frequentAll = await call('GET', `/locations/${location.id}/pos/config?all=true`);

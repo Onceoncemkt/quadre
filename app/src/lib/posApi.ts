@@ -450,15 +450,18 @@ export type ExpenseHistory = {
   total: string
   byCategory: Array<{ name: string; total: string }>
   byDay: Array<{ day: string; total: string }>
-  expenses: Array<{ id: string; day: string; concept: string; notes?: string | null; amount: string; category: string; by: string | null; at: string; closed: boolean }>
+  expenses: Array<{ id: string; day: string; concept: string; notes?: string | null; amount: string; category: string; supplier?: string | null; by: string | null; at: string; closed: boolean }>
 }
 
+// Proveedor con la categoría de gasto en la que suele caer lo que se le compra.
+export type Supplier = { id: string; name: string; categoryId: string | null }
 export type CashExpenses = {
   date: string
   total: string
   pending: string
   categories: Array<{ id: string; name: string }>
-  expenses: Array<{ id: string; concept: string; amount: string; category: string; by: string | null; at: string; closed: boolean }>
+  suppliers?: Supplier[]
+  expenses: Array<{ id: string; concept: string; amount: string; category: string; supplier?: string | null; by: string | null; at: string; closed: boolean }>
 }
 export type WebOrder = {
   id: string
@@ -559,7 +562,11 @@ export const posApi = {
   expenseHistory: (token: string, locationId: string, from: string, to: string) =>
     request<ExpenseHistory>(token, 'GET', `/locations/${locationId}/pos/cash-expenses/history?from=${from}&to=${to}`),
   cashExpenses: (token: string, locationId: string) => request<CashExpenses>(token, 'GET', `/locations/${locationId}/pos/cash-expenses`),
-  addCashExpense: (token: string, locationId: string, payload: { concept: string; amount: number; categoryId?: string; notes?: string }) =>
+  addSupplier: (token: string, locationId: string, payload: { name: string; categoryId?: string | null }) =>
+    request<{ suppliers: Supplier[] }>(token, 'POST', `/locations/${locationId}/pos/suppliers`, payload),
+  patchSupplier: (token: string, locationId: string, supplierId: string, payload: { name?: string; categoryId?: string | null; active?: boolean }) =>
+    request<{ suppliers: Supplier[] }>(token, 'PATCH', `/locations/${locationId}/pos/suppliers/${supplierId}`, payload),
+  addCashExpense: (token: string, locationId: string, payload: { concept?: string; amount: number; categoryId?: string; supplierId?: string; notes?: string }) =>
     request<CashExpenses>(token, 'POST', `/locations/${locationId}/pos/cash-expenses`, payload),
   moveCashExpense: (token: string, locationId: string, expenseId: string, categoryId: string) =>
     request<{ category: string }>(token, 'PATCH', `/locations/${locationId}/pos/cash-expenses/${expenseId}`, { categoryId }),

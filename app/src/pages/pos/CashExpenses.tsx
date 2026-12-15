@@ -11,6 +11,7 @@ export function CashExpenses({ token, locationId, onClose }: { token: string; lo
   const [concept, setConcept] = useState('')
   const [amount, setAmount] = useState('')
   const [categoryId, setCategoryId] = useState('')
+  const [supplierId, setSupplierId] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -43,7 +44,9 @@ export function CashExpenses({ token, locationId, onClose }: { token: string; lo
 
   // Con catálogo cargado, todo gasto lleva categoría elegida.
   const categories = data?.categories || []
-  const valid = concept.trim().length >= 2 && Number(amount) > 0 && (categories.length === 0 || categoryId !== '')
+  const suppliers = data?.suppliers || []
+  // Con proveedor elegido no hace falta escribir en qué se gastó.
+  const valid = (concept.trim().length >= 2 || supplierId !== '') && Number(amount) > 0 && (categories.length === 0 || categoryId !== '')
 
   return (
     <section className="pos-mine" aria-label="Gastos de caja de hoy">
@@ -59,14 +62,32 @@ export function CashExpenses({ token, locationId, onClose }: { token: string; lo
           event.preventDefault()
           if (!valid) return
           act(async () => {
-            const next = await posApi.addCashExpense(token, locationId, { concept: concept.trim(), amount: Number(amount), ...(categoryId ? { categoryId } : {}) })
+            const next = await posApi.addCashExpense(token, locationId, { ...(concept.trim() ? { concept: concept.trim() } : {}), amount: Number(amount), ...(categoryId ? { categoryId } : {}), ...(supplierId ? { supplierId } : {}) })
             setConcept('')
+            setSupplierId('')
             setAmount('')
             return next
           })
         }}
       >
-        <input aria-label="En qué se gastó" placeholder="En qué se gastó" maxLength={120} value={concept} onChange={(event) => setConcept(event.target.value)} />
+        {suppliers.length > 0 && (
+          <select
+            aria-label="Proveedor"
+            value={supplierId}
+            onChange={(event) => {
+              const next = suppliers.find((supplier) => supplier.id === event.target.value)
+              setSupplierId(event.target.value)
+              // El proveedor trae su categoría habitual; se puede cambiar en este gasto.
+              if (next?.categoryId) setCategoryId(next.categoryId)
+            }}
+          >
+            <option value="">Sin proveedor</option>
+            {suppliers.map((supplier) => (
+              <option key={supplier.id} value={supplier.id}>{supplier.name}</option>
+            ))}
+          </select>
+        )}
+        <input aria-label="En qué se gastó" placeholder={supplierId ? 'Detalle (opcional)' : 'En qué se gastó'} maxLength={120} value={concept} onChange={(event) => setConcept(event.target.value)} />
         <label className="pos-field">
           $
           <input aria-label="Cuánto" type="number" min={0} step="0.01" inputMode="decimal" placeholder="0.00" value={amount} onChange={(event) => setAmount(event.target.value)} />
@@ -90,7 +111,7 @@ export function CashExpenses({ token, locationId, onClose }: { token: string; lo
             <ul className="pos-mine-list">
               {data.expenses.map((expense) => (
                 <li key={expense.id}>
-                  <span>{expense.concept}, {expense.category}{expense.by ? `, ${expense.by}` : ''}, {clock.format(new Date(expense.at))}</span>
+                  <span>{expense.concept}{expense.supplier && expense.supplier !== expense.concept ? `, ${expense.supplier}` : ''}, {expense.category}{expense.by ? `, ${expense.by}` : ''}, {clock.format(new Date(expense.at))}</span>
                   <span>
                     {expense.closed ? 'ya en un corte' : (
                       <button type="button" className="pos-link" disabled={busy} onClick={() => act(() => posApi.removeCashExpense(token, locationId, expense.id))}>Quitar</button>
