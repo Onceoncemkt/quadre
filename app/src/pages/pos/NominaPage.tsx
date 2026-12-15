@@ -288,12 +288,18 @@ function MonthTab({ token, locationId }: { token: string; locationId: string }) 
         ? days.reduce((sum, date) => sum + (bucket.days[date] || []).reduce((inner, punch) => inner + punch.hours * (punch.hourlyRate ?? employee.hourlyRate ?? 0), 0), 0)
         : employee.payType === 'DAILY'
           ? days.length * (employee.dailyRate || 0)
-          : null
+          : // Sueldo fijo por semana: cuenta cada semana en la que trabajó. Si la semana se parte
+            // entre dos meses, a cada mes le toca la parte de sus días.
+            weeks.reduce((sum, week) => {
+              const worked = days.some((date) => date >= week.from && date <= week.to)
+              const span = Math.round((atNoon(week.to).getTime() - atNoon(week.from).getTime()) / 86400000) + 1
+              return worked ? sum + ((employee.dailyRate || 0) * span) / 7 : sum
+            }, 0)
     return { bucket, days: days.length, hours, late, open, pay, byWeek: weeks.map((week) => days.filter((date) => date >= week.from && date <= week.to).reduce((sum, date) => sum + hoursOn(date), 0)) }
   }).sort((a, b) => b.hours - a.hours)
 
   const totalHours = rows.reduce((sum, row) => sum + row.hours, 0)
-  const totalPay = rows.reduce((sum, row) => sum + (row.pay || 0), 0)
+  const totalPay = rows.reduce((sum, row) => sum + row.pay, 0)
   const totalDays = rows.reduce((sum, row) => sum + row.days, 0)
   return (
     <section className="pos-report" aria-label="Resumen del mes">
@@ -304,7 +310,7 @@ function MonthTab({ token, locationId }: { token: string; locationId: string }) 
           <input type="month" value={month} max={today().slice(0, 7)} onChange={(event) => { if (event.target.value) setMonth(event.target.value) }} />
         </label>
       </div>
-      <p className="pos-hint">Lo trabajado en el mes con las horas que ya están anotadas. El sueldo es lo que lleva cada quien por sus horas o días, antes de retardos, bonos y descuentos; lo definitivo sale en "Periodos y pagos".</p>
+      <p className="pos-hint">Lo trabajado en el mes con las horas que ya están anotadas. El sueldo es lo que lleva cada quien por sus horas o días, o su sueldo fijo por cada semana trabajada, antes de retardos, bonos y descuentos; lo definitivo sale en "Periodos y pagos".</p>
       {error && <p className="pos-alert pos-alert-error" role="alert">{error}</p>}
       {!items && !error && <p className="pos-hint">Leyendo…</p>}
       {items && !rows.length && <p className="pos-hint">No hay horas anotadas en este mes.</p>}
@@ -313,7 +319,7 @@ function MonthTab({ token, locationId }: { token: string; locationId: string }) 
           <dl className="pos-card-nums pos-envelope-nums">
             <div><dt>Horas trabajadas</dt><dd className="q-mono">{Math.round(totalHours * 10) / 10}</dd><small>{rows.length === 1 ? '1 persona' : `${rows.length} personas`}, {totalDays} {totalDays === 1 ? 'jornada' : 'jornadas'}</small></div>
             <div><dt>Promedio por jornada</dt><dd className="q-mono">{totalDays ? `${Math.round((totalHours / totalDays) * 10) / 10} h` : ''}</dd></div>
-            <div className="is-main"><dt>Sueldos que lleva el mes</dt><dd className="q-mono">{fmt(Math.round(totalPay))}</dd><small>sin contar sueldos fijos, retardos ni bonos</small></div>
+            <div className="is-main"><dt>Sueldos que lleva el mes</dt><dd className="q-mono">{fmt(Math.round(totalPay))}</dd><small>con sueldos fijos; sin retardos, bonos ni descuentos por faltas</small></div>
           </dl>
           <div className="pos-report-scroll">
             <table className="pos-report-table">
@@ -335,7 +341,7 @@ function MonthTab({ token, locationId }: { token: string; locationId: string }) 
                     <td className="q-mono"><strong>{hoursText(row.hours)}</strong></td>
                     {row.byWeek.map((hours, index) => <td key={weeks[index].from} className="q-mono">{hoursText(hours)}</td>)}
                     <td className="q-mono">{row.late > 0 ? `${row.late} min` : ''}</td>
-                    <td className="q-mono">{row.pay === null ? 'Fijo' : fmt(Math.round(row.pay))}</td>
+                    <td className="q-mono">{fmt(Math.round(row.pay))}{row.bucket.employee.payType === 'FIXED' ? <small> fijo</small> : null}</td>
                   </tr>
                 ))}
               </tbody>
