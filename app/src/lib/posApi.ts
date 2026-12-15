@@ -261,6 +261,7 @@ export type EnvelopeItem = {
   id: string
   name: string
   saved: string | null
+  behind?: string | null
   target: string | null
   // Se paga cada mes el día `dueDay`, o una sola vez en `due`.
   monthly: boolean
@@ -279,8 +280,19 @@ export type EnvelopeMoves = { name: string; saved: string; moves: Array<{ id: st
 // De dónde salió un préstamo: de un sobre o de una persona.
 export type LoanSource = { lender?: string; envelopeId?: string }
 // Saldo de tarjeta del mes: lo vendido con tarjeta menos lo pagado con tarjeta.
+// Cuenta de un socio con el negocio. Saldo positivo: el socio debe; negativo: el negocio le debe.
+export type PartnerVia = 'CAJA' | 'SOBRE' | 'TARJETA' | 'FUERA'
+export type PartnerItem = {
+  id: string
+  name: string
+  balance: string
+  moves: Array<{ id: string; day: string; direction: 'SALE' | 'ENTRA'; via: PartnerVia; envelope: string | null; amount: string; note: string | null; by: string }>
+}
+export type PartnerList = { partners: PartnerItem[]; owedToBusiness: string; owedToPartners: string }
 export type CardBalance = {
   month: string
+  partners?: string
+  partnerMoves?: number
   sales: string
   tips: string
   spent: string
@@ -819,6 +831,14 @@ export const posApi = {
   setEnvelopeGoal: (token: string, locationId: string, envelopeId: string, goal: EnvelopeGoal) => request<EnvelopeList>(token, 'PATCH', `/locations/${locationId}/pos/envelopes/${envelopeId}`, goal),
   moveEnvelope: (token: string, locationId: string, envelopeId: string, kind: 'ABONO' | 'RETIRO', amount: number, note: string, fromCash = false) =>
     request<EnvelopeList>(token, 'POST', `/locations/${locationId}/pos/envelopes/${envelopeId}/moves`, { kind, amount, note, ...(fromCash ? { fromCash: true } : {}) }),
+  fundEnvelopes: (token: string, locationId: string, moves: Array<{ envelopeId: string; amount: number }>, note: string) =>
+    request<EnvelopeList>(token, 'POST', `/locations/${locationId}/pos/envelopes-fund`, { moves, note }),
+  partners: (token: string, locationId: string) => request<PartnerList>(token, 'GET', `/locations/${locationId}/pos/partners`),
+  addPartner: (token: string, locationId: string, name: string) => request<PartnerList>(token, 'POST', `/locations/${locationId}/pos/partners`, { name }),
+  updatePartner: (token: string, locationId: string, partnerId: string, payload: { name?: string; active?: false }) => request<PartnerList>(token, 'PATCH', `/locations/${locationId}/pos/partners/${partnerId}`, payload),
+  addPartnerMove: (token: string, locationId: string, partnerId: string, payload: { direction: 'SALE' | 'ENTRA'; amount: number; via: PartnerVia; note: string; envelopeId?: string; date?: string }) =>
+    request<PartnerList>(token, 'POST', `/locations/${locationId}/pos/partners/${partnerId}/moves`, payload),
+  removePartnerMove: (token: string, locationId: string, partnerId: string, moveId: string) => request<PartnerList>(token, 'DELETE', `/locations/${locationId}/pos/partners/${partnerId}/moves/${moveId}`),
   envelopeMoves: (token: string, locationId: string, envelopeId: string) => request<EnvelopeMoves>(token, 'GET', `/locations/${locationId}/pos/envelopes/${envelopeId}/moves`),
   summaryWebhook: (token: string, locationId: string) => request<{ url: string }>(token, 'GET', `/locations/${locationId}/pos/summary-webhook`),
   saveSummaryWebhook: (token: string, locationId: string, url: string) => request<{ url: string }>(token, 'PUT', `/locations/${locationId}/pos/summary-webhook`, { url }),

@@ -1880,6 +1880,51 @@ async function main() {
       JSON.stringify({ status: hist.status, last: histLast, now: histNow?.total, own: histOwn?.total, imported: hist.json.imported, waiter: histWaiter.status }),
     );
 
+    console.log('\nSocios');
+    {
+    const tokenForPartners = staffToken;
+    staffToken = '';
+    const stamp = Date.now();
+    const envNew = await call('POST', `/locations/${location.id}/pos/envelopes`, { name: `Sobre socios ${stamp}` });
+    const envId = (envNew.json.envelopes || []).find((item) => item.name === `Sobre socios ${stamp}`)?.id;
+    const savedOf = (response) => (response.json.envelopes || []).find((item) => item.id === envId)?.saved;
+    const fundOne = await call('POST', `/locations/${location.id}/pos/envelopes-fund`, { moves: [{ envelopeId: envId, amount: 500 }], note: 'Fondeo de prueba' });
+    const fundTwice = await call('POST', `/locations/${location.id}/pos/envelopes-fund`, { moves: [{ envelopeId: envId, amount: 1 }, { envelopeId: envId, amount: 1 }], note: 'Repetido' });
+    const turnBeforeFund = await call('GET', `/locations/${location.id}/pos/cash-moves`);
+    check(
+      'fondeo de sobres por fuera: abona a los sobres elegidos sin registrar retiro de caja, y no acepta el mismo sobre dos veces',
+      fundOne.status === 201 && savedOf(fundOne) === '500.00' && fundTwice.status === 400 && !JSON.stringify(turnBeforeFund.json).includes('Fondeo de prueba'),
+      JSON.stringify({ fund: fundOne.status, saved: savedOf(fundOne), twice: fundTwice.status }),
+    );
+    const partnerName = `Socio ${stamp}`;
+    const partnerNew = await call('POST', `/locations/${location.id}/pos/partners`, { name: partnerName });
+    const partnerId = (partnerNew.json.partners || []).find((item) => item.name === partnerName)?.id;
+    const partnerIn = (response) => (response.json.partners || []).find((item) => item.id === partnerId);
+    const partnerTwice = await call('POST', `/locations/${location.id}/pos/partners`, { name: partnerName.toUpperCase() });
+    const lend = await call('POST', `/locations/${location.id}/pos/partners/${partnerId}/moves`, { direction: 'SALE', amount: 300, via: 'SOBRE', envelopeId: envId, note: 'Préstamo de prueba' });
+    const envAfterLend = await call('GET', `/locations/${location.id}/pos/envelopes`);
+    const lendTooMuch = await call('POST', `/locations/${location.id}/pos/partners/${partnerId}/moves`, { direction: 'SALE', amount: 1000, via: 'SOBRE', envelopeId: envId, note: 'No alcanza' });
+    const payBack = await call('POST', `/locations/${location.id}/pos/partners/${partnerId}/moves`, { direction: 'ENTRA', amount: 100, via: 'FUERA', note: 'Abono de prueba' });
+    const cardBefore = await call('GET', `/locations/${location.id}/pos/card-balance`);
+    const lendToBusiness = await call('POST', `/locations/${location.id}/pos/partners/${partnerId}/moves`, { direction: 'ENTRA', amount: 250, via: 'TARJETA', note: 'Préstamo al negocio' });
+    const cardAfter = await call('GET', `/locations/${location.id}/pos/card-balance`);
+    const removeWithBalance = await call('PATCH', `/locations/${location.id}/pos/partners/${partnerId}`, { active: false });
+    const lendMove = (partnerIn(lendToBusiness)?.moves || []).find((move) => move.via === 'SOBRE');
+    const undo = await call('DELETE', `/locations/${location.id}/pos/partners/${partnerId}/moves/${lendMove?.id}`);
+    const envAfterUndo = await call('GET', `/locations/${location.id}/pos/envelopes`);
+    staffToken = waiterToken;
+    const partnersWaiter = await call('GET', `/locations/${location.id}/pos/partners`);
+    staffToken = tokenForPartners;
+    check(
+      'socios: el saldo sube con lo que se le entrega y baja con lo que entrega, en los dos sentidos; por un sobre baja el sobre sin pasarse, por tarjeta mueve el disponible, quitar un movimiento regresa el dinero, no se quita a un socio con saldo ni se repite el nombre, y con PIN no se ve',
+      partnerNew.status === 201 && partnerTwice.status === 409 && lend.status === 201 && partnerIn(lend)?.balance === '300.00' && savedOf(envAfterLend) === '200.00' && lendTooMuch.status === 400 &&
+        partnerIn(payBack)?.balance === '200.00' && partnerIn(lendToBusiness)?.balance === '-50.00' && lendToBusiness.json.owedToPartners !== '0.00' &&
+        Math.round((Number(cardAfter.json.balance) - Number(cardBefore.json.balance)) * 100) === 25000 && removeWithBalance.status === 409 &&
+        undo.status === 200 && partnerIn(undo)?.balance === '-350.00' && savedOf(envAfterUndo) === '500.00' && partnersWaiter.status === 403,
+      JSON.stringify({ alta: partnerNew.status, repetido: partnerTwice.status, presta: partnerIn(lend)?.balance, sobre: savedOf(envAfterLend), demas: lendTooMuch.status, abono: partnerIn(payBack)?.balance, alNegocio: partnerIn(lendToBusiness)?.balance, tarjeta: [cardBefore.json.balance, cardAfter.json.balance], quitar: removeWithBalance.status, deshacer: [undo.status, partnerIn(undo)?.balance, savedOf(envAfterUndo)], pin: partnersWaiter.status }),
+    );
+    }
+
     console.log('\nProductos frecuentes');
     const frequentConfig = await call('GET', `/locations/${location.id}/pos/config`);
     const frequentAll = await call('GET', `/locations/${location.id}/pos/config?all=true`);

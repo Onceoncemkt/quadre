@@ -14,6 +14,7 @@ import { PosNav } from './PosNav'
 import { Toast } from './Toast'
 import { usePosLocationId } from '../../lib/posLocation'
 import type { SalesHistory } from '../../lib/posApi'
+import { PartnersView } from './Partners'
 import './pos.css'
 
 const managerRoles = ['OWNER', 'ADMIN', 'MANAGER']
@@ -49,12 +50,12 @@ const alertLabels: Record<DayAlert['kind'], string> = {
   CORTESIA: 'Cortesía',
 }
 
-type SalesView = 'day' | 'cuts' | 'envelopes' | 'card' | 'report' | 'tips' | 'alerts' | 'log' | 'products' | 'history'
+type SalesView = 'day' | 'cuts' | 'envelopes' | 'card' | 'report' | 'tips' | 'alerts' | 'log' | 'products' | 'history' | 'partners'
 
 // Las vistas van en tres grupos: lo del día, el dinero apartado y los reportes.
 const viewGroups: Array<{ id: string; label: string; views: Array<{ id: SalesView; label: string }> }> = [
   { id: 'hoy', label: 'Hoy', views: [{ id: 'day', label: 'Ventas del día' }, { id: 'alerts', label: 'Alertas' }, { id: 'cuts', label: 'Cortes' }] },
-  { id: 'dinero', label: 'Dinero', views: [{ id: 'envelopes', label: 'Sobres' }, { id: 'card', label: 'Tarjeta' }, { id: 'tips', label: 'Propinas' }] },
+  { id: 'dinero', label: 'Dinero', views: [{ id: 'envelopes', label: 'Sobres' }, { id: 'card', label: 'Tarjeta' }, { id: 'partners', label: 'Socios' }, { id: 'tips', label: 'Propinas' }] },
   { id: 'reportes', label: 'Reportes', views: [{ id: 'report', label: 'Reporte del día' }, { id: 'history', label: 'Histórico' }, { id: 'products', label: 'Por producto' }, { id: 'log', label: 'Bitácora' }] },
 ]
 
@@ -166,7 +167,7 @@ export function VentasPage() {
               {group.label}{group.id === 'hoy' && alerts.length > 0 && <span className="pos-alert-count">{alerts.length}</span>}
             </button>
           ))}
-          <label className="pos-field" hidden={view === 'products' || view === 'history'}>
+          <label className="pos-field" hidden={view === 'products' || view === 'history' || view === 'partners'}>
             Día
             <input
               type="date"
@@ -210,6 +211,7 @@ export function VentasPage() {
       )}
       {view === 'cuts' && token && <LoanList token={token} locationId={currentLocationId} refreshKey={cutKey} onChanged={() => setCutKey((value) => value + 1)} />}
       {view === 'cuts' && token && <TurnHistory key={cutKey} token={token} locationId={currentLocationId} />}
+      {view === 'partners' && token && <PartnersView token={token} locationId={currentLocationId} />}
       {view === 'card' && token && <CardBalanceView token={token} locationId={currentLocationId} />}
       {view === 'envelopes' && token && <EnvelopesView token={token} locationId={currentLocationId} />}
 

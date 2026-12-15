@@ -3244,6 +3244,9 @@ async function cardBalanceOf(location, month) {
       include: { category: { select: { name: true } } },
     }),
   ]);
+  // Dinero entregado a socios o recibido de ellos por la cuenta: también mueve el disponible.
+  const partnerMoves = await prisma.posPartnerMove.findMany({ where: { locationId: location.id, via: 'TARJETA', date: { gte: new Date(`${month}-01T00:00:00.000Z`), lt: new Date(`${next}-01T00:00:00.000Z`) } }, select: { direction: true, amount: true } });
+  const partnersNet = partnerMoves.reduce((sum, move) => sum + (move.direction === 'ENTRA' ? toCents(move.amount) : -toCents(move.amount)), 0);
   const days = new Map();
   let sales = 0;
   let tips = 0;
@@ -3285,7 +3288,9 @@ async function cardBalanceOf(location, month) {
     fee: fromCents(fee),
     deposited: fromCents(deposited),
     deposits: deposits.map((move) => ({ id: move.id, day: new Date(move.createdAt).toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' }), concept: move.reason, by: move.byName, amount: money2(move.amount), from: move.kind === 'DEPOSITO_TARJETA_CAJA' ? 'CAJA' : move.kind.startsWith('DEPOSITO_TARJETA_SOBRE') ? 'SOBRE' : 'FUERA', envelope: move.kind.startsWith('DEPOSITO_TARJETA_SOBRE:') ? envelopeNames.get(move.kind.split(':')[1]) || null : null })),
-    balance: fromCents(sales - fee + deposited - spent),
+    partners: fromCents(partnersNet),
+    partnerMoves: partnerMoves.length,
+    balance: fromCents(sales - fee + deposited - spent + partnersNet),
     payments: payments.length,
     days: [...days.values()].sort((a, b) => (a.day < b.day ? 1 : -1)).map((row) => ({ day: row.day, sales: fromCents(row.sales), spent: fromCents(row.spent) })),
     expenses: [...payrollRows, ...expenses.map((expense) => ({ id: expense.id, day: expense.date.toISOString().slice(0, 10), concept: expense.concept, notes: expense.notes || null, category: expense.category ? expense.category.name : null, amount: money2(expense.amount), canDelete: expense.source === 'MANUAL' && !expense.paidFromCash }))].sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : 0)),
@@ -3565,7 +3570,15 @@ function envelopePlan(envelope) {
   // Lo de hoy se calcula sin contar lo que ya se abonó hoy, para que el botón no baje a medio día.
   const beforeToday = Math.max(0, target - (saved - savedToday));
   const daily = Math.ceil(beforeToday / daysLeft);
-  return { due: due.toISOString().slice(0, 10), daysLeft, remaining: fromCents(remaining), daily: fromCents(daily), savedToday: fromCents(savedToday), dueToday: fromCents(Math.max(0, Math.min(remaining, daily - savedToday))) };
+  // Para ir al día: en un sobre mensual, la parte de la meta que ya debería estar guardada a esta fecha.
+  let behind = null;
+  if (envelope.frequency === 'MONTHLY' && envelope.dueDay) {
+    const before = new Date(Date.UTC(due.getUTCFullYear(), due.getUTCMonth() - 1, Math.min(envelope.dueDay, new Date(Date.UTC(due.getUTCFullYear(), due.getUTCMonth(), 0)).getUTCDate())));
+    const cycle = Math.max(1, Math.round((due.getTime() - before.getTime()) / 86400000));
+    const elapsed = Math.min(cycle, Math.max(0, cycle - daysLeft + 1));
+    behind = fromCents(Math.max(0, Math.min(remaining, Math.ceil((target * elapsed) / cycle) - saved)));
+  }
+  return { due: due.toISOString().slice(0, 10), daysLeft, remaining: fromCents(remaining), daily: fromCents(daily), savedToday: fromCents(savedToday), dueToday: fromCents(Math.max(0, Math.min(remaining, daily - savedToday))), behind };
 }
 
 async function envelopesOf(location, withMoney) {
@@ -3661,6 +3674,28 @@ posRouter.post(
   }),
 );
 
+// Fondear varios sobres de una vez con dinero que no sale de la caja del día: no toca el arqueo.
+posRouter.post(
+  '/locations/:locationId/pos/envelopes-fund',
+  posAuth,
+  handler(async (req, res) => {
+    const location = await requireEnvelopeAdmin(req);
+    const { moves, note } = z
+      .object({
+        moves: z.array(z.object({ envelopeId: z.string().trim().min(1).max(60), amount: z.coerce.number().positive().max(100000000) })).min(1).max(100),
+        note: z.string().trim().min(2).max(200),
+      })
+      .parse(req.body);
+    if (new Set(moves.map((move) => move.envelopeId)).size !== moves.length) throw new HttpError(400, 'Cada sobre va una sola vez');
+    const envelopes = [];
+    for (const move of moves) envelopes.push(await envelopeOf(location, move.envelopeId));
+    await prisma.envelopeDeposit.createMany({ data: moves.map((move) => ({ envelopeId: move.envelopeId, date: envelopeDay(), amount: fromCents(toCents(move.amount)), note })) });
+    const total = moves.reduce((sum, move) => sum + toCents(move.amount), 0);
+    await audit(req, location, 'SOBRE_ABONO', `Fondeo por fuera de la caja a ${envelopes.map((envelope) => envelope.name).join(', ')}: ${note}`, { amount: fromCents(total) });
+    res.status(201).json({ ok: true, canManage: true, ...(await envelopesOf(location, true)) });
+  }),
+);
+
 posRouter.get(
   '/locations/:locationId/pos/envelopes/:envelopeId/moves',
   posAuth,
@@ -3678,6 +3713,180 @@ posRouter.get(
         return { id: row.id, at: row.createdAt, day: row.date.toISOString().slice(0, 10), kind: toCents(row.amount) < 0 ? 'RETIRO' : 'ABONO', amount: fromCents(Math.abs(toCents(row.amount))), note: note || null };
       }),
     });
+  }),
+);
+
+// ---------- Socios ----------
+// La cuenta de cada socio con el negocio. El saldo sube cuando el negocio le entrega dinero
+// (le presta, o le paga) y baja cuando el socio entrega dinero (abona, o le presta al negocio).
+// Saldo a favor del negocio: el socio debe. Saldo en contra: el negocio le debe al socio.
+const partnerVia = ['CAJA', 'SOBRE', 'TARJETA', 'FUERA'];
+
+async function requirePartnerAdmin(req) {
+  const { location } = await requireLocationAccess(req.userId, req.params.locationId, managerRoles);
+  if (await staffFrom(req, location.businessId)) throw new HttpError(403, 'Las cuentas con socios se llevan desde la cuenta de administración, sin PIN');
+  return location;
+}
+
+async function partnersOf(location) {
+  const [partners, envelopes] = await Promise.all([
+    prisma.posPartner.findMany({ where: { businessId: location.businessId, active: true }, include: { moves: { orderBy: [{ date: 'desc' }, { createdAt: 'desc' }] } }, orderBy: { createdAt: 'asc' } }),
+    prisma.envelope.findMany({ where: { businessId: location.businessId }, select: { id: true, name: true } }),
+  ]);
+  const envelopeNames = new Map(envelopes.map((envelope) => [envelope.id, envelope.name]));
+  let owedToBusiness = 0;
+  let owedToPartners = 0;
+  const list = partners.map((partner) => {
+    const balance = partner.moves.reduce((sum, move) => sum + (move.direction === 'SALE' ? toCents(move.amount) : -toCents(move.amount)), 0);
+    if (balance > 0) owedToBusiness += balance;
+    else owedToPartners += -balance;
+    return {
+      id: partner.id,
+      name: partner.name,
+      balance: fromCents(balance),
+      moves: partner.moves.slice(0, 200).map((move) => ({
+        id: move.id,
+        day: move.date.toISOString().slice(0, 10),
+        direction: move.direction,
+        via: move.via,
+        envelope: move.envelopeId ? envelopeNames.get(move.envelopeId) || null : null,
+        amount: money2(move.amount),
+        note: move.note || null,
+        by: move.byName,
+      })),
+    };
+  });
+  return { partners: list, owedToBusiness: fromCents(owedToBusiness), owedToPartners: fromCents(owedToPartners) };
+}
+
+async function partnerOf(location, partnerId) {
+  const partner = await prisma.posPartner.findFirst({ where: { id: partnerId, businessId: location.businessId, active: true } });
+  if (!partner) throw new HttpError(404, 'Ese socio no existe');
+  return partner;
+}
+
+posRouter.get(
+  '/locations/:locationId/pos/partners',
+  posAuth,
+  handler(async (req, res) => {
+    const location = await requirePartnerAdmin(req);
+    res.json({ ok: true, ...(await partnersOf(location)) });
+  }),
+);
+
+posRouter.post(
+  '/locations/:locationId/pos/partners',
+  posAuth,
+  handler(async (req, res) => {
+    const location = await requirePartnerAdmin(req);
+    const { name } = z.object({ name: z.string().trim().min(2).max(80) }).parse(req.body);
+    const same = await prisma.posPartner.findFirst({ where: { businessId: location.businessId, name: { equals: name, mode: 'insensitive' } } });
+    if (same && same.active) throw new HttpError(409, `Ya hay un socio llamado ${same.name}`);
+    if (same) await prisma.posPartner.update({ where: { id: same.id }, data: { active: true, name } });
+    else await prisma.posPartner.create({ data: { businessId: location.businessId, name } });
+    await audit(req, location, 'SOCIO_ALTA', `Socio ${name}`);
+    res.status(201).json({ ok: true, ...(await partnersOf(location)) });
+  }),
+);
+
+// Cambiar el nombre o quitar a un socio. Solo se quita con la cuenta en ceros.
+posRouter.patch(
+  '/locations/:locationId/pos/partners/:partnerId',
+  posAuth,
+  handler(async (req, res) => {
+    const location = await requirePartnerAdmin(req);
+    const data = z.object({ name: z.string().trim().min(2).max(80).optional(), active: z.literal(false).optional() }).parse(req.body);
+    const partner = await partnerOf(location, req.params.partnerId);
+    if (data.active === false) {
+      const moves = await prisma.posPartnerMove.findMany({ where: { partnerId: partner.id }, select: { direction: true, amount: true } });
+      const balance = moves.reduce((sum, move) => sum + (move.direction === 'SALE' ? toCents(move.amount) : -toCents(move.amount)), 0);
+      if (balance !== 0) throw new HttpError(409, `La cuenta de ${partner.name} tiene saldo de $${fromCents(Math.abs(balance))}; se quita cuando quede en ceros`);
+    }
+    if (data.name && data.name.toLowerCase() !== partner.name.toLowerCase()) {
+      const same = await prisma.posPartner.findFirst({ where: { businessId: location.businessId, name: { equals: data.name, mode: 'insensitive' }, NOT: { id: partner.id } } });
+      if (same) throw new HttpError(409, `Ya hay un socio llamado ${same.name}`);
+    }
+    await prisma.posPartner.update({ where: { id: partner.id }, data: { ...(data.name ? { name: data.name } : {}), ...(data.active === false ? { active: false } : {}) } });
+    await audit(req, location, data.active === false ? 'SOCIO_BAJA' : 'SOCIO_CAMBIO', `Socio ${data.name || partner.name}`);
+    res.json({ ok: true, ...(await partnersOf(location)) });
+  }),
+);
+
+// Un movimiento con un socio. Según por dónde pasa el dinero, ajusta la caja del turno, un sobre o la tarjeta.
+posRouter.post(
+  '/locations/:locationId/pos/partners/:partnerId/moves',
+  posAuth,
+  handler(async (req, res) => {
+    const location = await requirePartnerAdmin(req);
+    const data = z
+      .object({
+        direction: z.enum(['SALE', 'ENTRA']),
+        amount: z.coerce.number().positive().max(100000000),
+        via: z.enum(partnerVia).default('FUERA'),
+        envelopeId: z.string().trim().min(1).max(60).optional(),
+        note: z.string().trim().min(2).max(200),
+        date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+      })
+      .parse(req.body);
+    const partner = await partnerOf(location, req.params.partnerId);
+    const today = mexicoToday();
+    // Lo que pasa por la caja es de hoy: entra al turno abierto.
+    const date = data.via === 'CAJA' ? today : data.date || today;
+    if (!mexicoDayRange(date) || date > today) throw new HttpError(400, 'Fecha inválida');
+    const cents = toCents(data.amount);
+    const out = data.direction === 'SALE';
+    const by = await actorName(req, null);
+    const concept = `${out ? 'Entrega a' : 'Recibido de'} socio ${partner.name}: ${data.note}`;
+    let envelopeId = null;
+    if (data.via === 'CAJA') {
+      const turn = await requireOpenTurn(location.id);
+      if (out) {
+        const summary = await turnSummary(turn);
+        if (cents > toCents(summary.expectedCash)) throw new HttpError(400, `En caja debe haber $${summary.expectedCash}; no alcanza para entregar $${fromCents(cents)}`);
+      }
+      await prisma.posCashMove.create({ data: { locationId: location.id, kind: out ? 'RETIRO' : 'INGRESO', amount: fromCents(cents), reason: concept, byName: by } });
+    }
+    if (data.via === 'SOBRE') {
+      if (!data.envelopeId) throw new HttpError(400, 'Elige el sobre');
+      const envelope = await envelopeOf(location, data.envelopeId);
+      if (out && cents > envelopeSaved(envelope)) throw new HttpError(400, `El sobre ${envelope.name} tiene $${fromCents(envelopeSaved(envelope))}; no alcanza para entregar $${fromCents(cents)}`);
+      await prisma.envelopeDeposit.create({ data: { envelopeId: envelope.id, date: envelopeDay(), amount: fromCents(out ? -cents : cents), note: out ? `WITHDRAW:${concept}` : concept } });
+      envelopeId = envelope.id;
+    }
+    if (data.via === 'TARJETA' && out) {
+      const card = await cardBalanceOf(location, date.slice(0, 7));
+      if (cents > toCents(card.balance)) throw new HttpError(400, `En tarjeta hay disponible $${card.balance}; no alcanza para entregar $${fromCents(cents)}`);
+    }
+    await prisma.posPartnerMove.create({
+      data: { partnerId: partner.id, locationId: location.id, direction: data.direction, via: data.via, envelopeId, amount: fromCents(cents), note: data.note, byName: by, date: new Date(`${date}T00:00:00.000Z`) },
+    });
+    await audit(req, location, out ? 'SOCIO_ENTREGA' : 'SOCIO_RECIBIDO', `${concept}${data.via === 'CAJA' ? ', por la caja' : data.via === 'SOBRE' ? ', por un sobre' : data.via === 'TARJETA' ? ', por la tarjeta' : ', por fuera'}`, { amount: fromCents(cents) });
+    res.status(201).json({ ok: true, ...(await partnersOf(location)) });
+  }),
+);
+
+// Quitar un movimiento mal anotado regresa el dinero a la caja o al sobre por donde pasó.
+posRouter.delete(
+  '/locations/:locationId/pos/partners/:partnerId/moves/:moveId',
+  posAuth,
+  handler(async (req, res) => {
+    const location = await requirePartnerAdmin(req);
+    const partner = await partnerOf(location, req.params.partnerId);
+    const move = await prisma.posPartnerMove.findFirst({ where: { id: req.params.moveId, partnerId: partner.id } });
+    if (!move) throw new HttpError(404, 'Ese movimiento no existe');
+    const out = move.direction === 'SALE';
+    const back = `Se quitó un movimiento con el socio ${partner.name}${move.note ? `: ${move.note}` : ''}`;
+    if (move.via === 'CAJA') {
+      await requireOpenTurn(move.locationId);
+      await prisma.posCashMove.create({ data: { locationId: move.locationId, kind: out ? 'INGRESO' : 'RETIRO', amount: money2(move.amount), reason: back, byName: await actorName(req, null) } });
+    }
+    if (move.via === 'SOBRE' && move.envelopeId) {
+      const envelope = await prisma.envelope.findFirst({ where: { id: move.envelopeId, businessId: location.businessId, active: true } });
+      if (envelope) await prisma.envelopeDeposit.create({ data: { envelopeId: envelope.id, date: envelopeDay(), amount: fromCents(out ? toCents(move.amount) : -toCents(move.amount)), note: out ? back : `WITHDRAW:${back}` } });
+    }
+    await prisma.posPartnerMove.delete({ where: { id: move.id } });
+    await audit(req, location, 'SOCIO_MOVIMIENTO_BORRADO', back, { amount: money2(move.amount) });
+    res.json({ ok: true, ...(await partnersOf(location)) });
   }),
 );
 
