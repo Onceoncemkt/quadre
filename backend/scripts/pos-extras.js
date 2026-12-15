@@ -30,11 +30,10 @@ async function main() {
     }
     const business = matches[0];
 
-    const [groups, products, categories] = await Promise.all([
-      prisma.modifierGroup.findMany({ where: { businessId: business.id, active: true }, include: { options: { where: { active: true } } } }),
-      prisma.menuProduct.findMany({ where: { businessId: business.id } }),
-      prisma.menuCategory.findMany({ where: { businessId: business.id }, include: { stations: { include: { station: true } } } }),
-    ]);
+    // Una consulta a la vez: con una sola conexión basta y no se satura la base.
+    const groups = await prisma.modifierGroup.findMany({ where: { businessId: business.id, active: true }, include: { options: { where: { active: true } } } });
+    const products = await prisma.menuProduct.findMany({ where: { businessId: business.id } });
+    const categories = await prisma.menuCategory.findMany({ where: { businessId: business.id }, include: { stations: { include: { station: true } } } });
 
     // Una entrada por nombre. Si la misma opción tiene precios distintos según el producto, se queda el más alto y se avisa.
     const extras = new Map();
