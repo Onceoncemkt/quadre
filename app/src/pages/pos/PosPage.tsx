@@ -1438,11 +1438,6 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
               </select>
             </label>
           )}
-          {!editMode && !ordering && (
-            <button type="button" className="pos-btn" title="Probar cómo suena un aviso" onClick={() => { window.setTimeout(chime, 150); setNotice('Así suena un aviso: producto listo, pedido web o reservación nueva.') }}>
-              Sonido
-            </button>
-          )}
           {canManage && !editMode && !ordering && (
             <button type="button" className="pos-btn" onClick={() => { setEditMode(true); selectTable('') }}>
               Editar mapa
