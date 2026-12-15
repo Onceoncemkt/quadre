@@ -249,6 +249,12 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
 
   const area = areas.find((item) => item.id === areaId) || areas[0]
   const tables = useMemo(() => area?.tables || [], [area])
+  // En el celular las mesas se ven como cuadrícula, así que van ordenadas por nombre (A1, A2, A10…).
+  // El índice original se conserva porque de él sale la posición de las mesas aún sin acomodar.
+  const tablesByName = useMemo(
+    () => tables.map((table, index) => ({ table, index })).sort((a, b) => a.table.name.localeCompare(b.table.name, 'es', { numeric: true, sensitivity: 'base' })),
+    [tables],
+  )
   // Un pedido para llevar se maneja como una mesa que no está en el mapa.
   const takeoutTables = useMemo<FloorTable[]>(
     () =>
@@ -1786,9 +1792,10 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
             )}
 
             {area && !sideOpen && (
+              <div className="pos-map-scroll">
               <div className={`pos-map${editMode ? ' is-editing' : ''}`} ref={mapRef}>
                 {!tables.length && <p className="pos-map-hint">Esta área no tiene mesas todavía.</p>}
-                {tables.map((table, index) => {
+                {tablesByName.map(({ table, index }) => {
                   const point = pointFor(table, index)
                   const lockedBy = table.order?.locked ? table.order.waiter || 'otra persona' : ''
                   const state = table.order
@@ -1854,6 +1861,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                     </button>
                   )
                 })}
+              </div>
               </div>
             )}
 

@@ -3897,3 +3897,76 @@ a.pos-link {
   font: inherit;
   cursor: pointer;
 }
+
+/* ---------- Mapa de mesas en celular ----------
+   En pantallas angostas el plano no cabe: las mesas pasan a una cuadrícula
+   compacta, ordenada por nombre, con el estado a color. Para acomodar el
+   plano (Editar mapa) se conserva el dibujo completo. */
+@media (max-width: 760px) {
+  .pos-map:not(.is-editing) {
+    aspect-ratio: auto;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
+    gap: 8px;
+    padding: 10px;
+    background-image: none;
+  }
+
+  .pos-map:not(.is-editing) .pos-table,
+  .pos-map:not(.is-editing) .pos-table.is-redonda,
+  .pos-map:not(.is-editing) .pos-table.is-rectangular,
+  .pos-map:not(.is-editing) .pos-table.is-rectangular-vertical {
+    position: static;
+    transform: none;
+    width: auto;
+    min-width: 0;
+    min-height: 68px;
+    aspect-ratio: auto;
+    padding: 6px 4px;
+    border-radius: 10px;
+  }
+
+  .pos-map:not(.is-editing) .pos-table-name {
+    font-size: 22px;
+  }
+
+  .pos-map:not(.is-editing) .pos-table-meta {
+    font-size: 11px;
+    line-height: 1.15;
+  }
+
+  .pos-map:not(.is-editing) .pos-map-hint {
+    position: static;
+    grid-column: 1 / -1;
+    padding: 24px 0;
+  }
+
+  /* Acomodar el plano en el celular: se desliza de lado para ver el salón completo. */
+  .pos-map.is-editing {
+    display: block;
+    width: 900px;
+    max-width: none;
+    aspect-ratio: 5 / 3;
+    padding: 0;
+  }
+
+  .pos-map.is-editing .pos-table {
+    position: absolute;
+    transform: translate(-50%, -50%);
+    width: var(--w, 10.5%);
+    aspect-ratio: 1;
+  }
+
+  .pos-map.is-editing .pos-table.is-rectangular {
+    aspect-ratio: 5 / 3;
+  }
+
+  .pos-map.is-editing .pos-table.is-rectangular-vertical {
+    aspect-ratio: 3 / 5;
+  }
+}
+
+.pos-map-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+}
