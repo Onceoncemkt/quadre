@@ -5,6 +5,7 @@ import { posApi } from '../../lib/posApi'
 import type { AttendanceBucket, AttendancePunch, EnvelopeList, ImportPreview, ImportResult, PayrollEmployee, PayrollPeriod, PayrollRow } from '../../lib/posApi'
 import { getPosStaff } from '../../lib/posStaff'
 import { PosNav } from './PosNav'
+import { usePosLocationId } from '../../lib/posLocation'
 import './pos.css'
 
 const money = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' })
@@ -977,7 +978,7 @@ export function NominaPage() {
       ),
     [memberships],
   )
-  const [locationId, setLocationId] = useState('')
+  const [locationId, setLocationId] = usePosLocationId()
   const [tab, setTab] = useState<Tab>('hours')
   const location = locations.find((item) => item.id === locationId) || locations[0]
   const canManage = !getPosStaff() && Boolean(location && managerRoles.includes(location.role))

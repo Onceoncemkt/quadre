@@ -1589,6 +1589,29 @@ async function main() {
       JSON.stringify({ part: partPrint.status, partText: partText.includes('cuenta parcial'), many: partTooMany.status, printed: afterPart?.billPrinted, all: depAll.status, dep: dep.status, why: why(dep).slice(0, 160), due: dep.json.order?.due, full: fullPrint.status, texts: [fullText.includes('Pagado'), fullText.includes('Resta')], byItem: depByItem.status, wrong: depWrong.status, rest: depRest.status, whyRest: why(depRest).slice(0, 160) }),
     );
 
+    console.log('\nRepetir ronda');
+    const tokenForRound = staffToken;
+    staffToken = '';
+    const roundOrder = await call('POST', `/locations/${location.id}/pos/orders`, { type: 'PARA_LLEVAR', customerName: 'Otra ronda' });
+    const roundId = roundOrder.json.order?.id;
+    const roundEarly = await call('POST', `/pos/orders/${roundId}/repeat-round`);
+    await call('POST', `/pos/orders/${roundId}/items`, { items: [{ productId: cerveza.json.product?.id, quantity: 1 }] });
+    await call('POST', `/pos/orders/${roundId}/send`);
+    await call('POST', `/pos/orders/${roundId}/items`, { items: [{ productId: cerveza.json.product?.id, quantity: 2, notes: 'Bien fría' }] });
+    await call('POST', `/pos/orders/${roundId}/send`);
+    const roundBefore = (await call('GET', `/pos/orders/${roundId}`)).json.order;
+    const roundAgain = await call('POST', `/pos/orders/${roundId}/repeat-round`);
+    const roundNew = (roundAgain.json.order?.items || []).filter((item) => item.status === 'CAPTURADO');
+    await call('POST', `/pos/orders/${roundId}/send`);
+    const roundPaid = await call('POST', `/pos/orders/${roundId}/pay`, { payments: [{ method: 'TRANSFERENCIA', amount: Number(roundAgain.json.order?.total) }] });
+    staffToken = tokenForRound;
+    check(
+      'repetir ronda: vuelve a capturar solo lo último que se envió, con su cantidad y su nota, y lo deja pendiente de enviar; sin nada enviado no hay ronda que repetir',
+      roundEarly.status === 409 && roundAgain.status === 201 && roundAgain.json.repeated === 1 && roundNew.length === 1 && roundNew[0].quantity === 2 && roundNew[0].notes === 'Bien fría' &&
+        Math.round(Number(roundAgain.json.order?.total) * 100) === Math.round((Number(roundBefore?.total) / 3) * 5 * 100) && roundPaid.status === 200,
+      JSON.stringify({ early: roundEarly.status, again: roundAgain.status, why: why(roundAgain).slice(0, 160), repeated: roundAgain.json.repeated, nuevos: roundNew.length, total: roundAgain.json.order?.total, antes: roundBefore?.total, paid: roundPaid.status }),
+    );
+
     console.log('\nQuién cobra');
     const tokenForCharge = staffToken;
     staffToken = '';

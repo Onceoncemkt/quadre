@@ -13,6 +13,7 @@ import { CostingPanel } from './CostingPanel'
 import { getPosStaff } from '../../lib/posStaff'
 import { useAuth } from '../../state/auth'
 import { Toast } from './Toast'
+import { usePosLocationId } from '../../lib/posLocation'
 import './pos.css'
 
 const managerRoles = ['OWNER', 'ADMIN', 'MANAGER']
@@ -704,7 +705,7 @@ export function ConfigPage({ section = 'config' }: { section?: 'menu' | 'cliente
       ),
     [memberships],
   )
-  const [locationId, setLocationId] = useState('')
+  const [locationId, setLocationId] = usePosLocationId()
   const location = locations.find((item) => item.id === locationId) || locations[0]
   // Con un mesero identificado por PIN, sus permisos mandan sobre los de la cuenta.
   const staff = getPosStaff()

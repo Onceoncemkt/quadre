@@ -702,6 +702,8 @@ export const posApi = {
     orderId: string,
     items: Array<{ productId: string; quantity: number; notes?: string; seat?: number; course?: number; modifierOptionIds?: string[] }>,
   ) => request<{ order: Order }>(token, 'POST', `/pos/orders/${orderId}/items`, { items }),
+  // Vuelve a capturar lo último que se envió de la cuenta; queda pendiente de enviar.
+  repeatRound: (token: string, orderId: string) => request<{ order: Order; repeated: number }>(token, 'POST', `/pos/orders/${orderId}/repeat-round`),
   send: (token: string, orderId: string, course?: number) =>
     request<{ order: Order; sent: number; withoutStation: string[] }>(token, 'POST', `/pos/orders/${orderId}/send`, course ? { course } : {}),
   courseItem: (token: string, itemId: string, course: number) =>

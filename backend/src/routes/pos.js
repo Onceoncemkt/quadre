@@ -1806,6 +1806,63 @@ posRouter.get(
   }),
 );
 
+// Agrega productos a una cuenta abierta, con el precio y las opciones vigentes del menú.
+// Lo usan la captura normal y "repetir ronda".
+async function addItemsToOrder(order, location, items) {
+  const products = await prisma.menuProduct.findMany({
+    where: { id: { in: items.map((item) => item.productId) }, businessId: location.businessId, active: true },
+    include: { category: { select: { name: true } }, modifierGroups: { include: { group: { include: { options: { where: { active: true } } } } } } },
+  });
+  const productById = new Map(products.map((product) => [product.id, product]));
+  const gone = products.find(isSoldOut);
+  if (gone) throw new HttpError(409, `${gone.name} está agotado hoy`);
+  const offDay = products.find((product) => !soldToday(product));
+  if (offDay) {
+    throw new HttpError(409, `${offDay.name} solo se vende los ${offDay.days.map((day) => weekdayNames[day]).join(', ')}`);
+  }
+
+  const rows = items.map((item) => {
+    const product = productById.get(item.productId);
+    if (!product) throw new HttpError(400, 'Algún producto no existe o está inactivo');
+    const chosen = new Set(item.modifierOptionIds || []);
+    const modifiers = [];
+    for (const { group } of product.modifierGroups) {
+      const picked = group.options.filter((option) => chosen.has(option.id));
+      if (picked.length < group.minSelect || picked.length > group.maxSelect) {
+        throw new HttpError(400, `Revisa "${group.name}" en ${product.name}`);
+      }
+      picked.forEach((option) => {
+        chosen.delete(option.id);
+        modifiers.push({ optionId: option.id, name: option.name, priceDelta: option.priceDelta });
+      });
+    }
+    if (chosen.size) throw new HttpError(400, `Algún modificador no aplica a ${product.name}`);
+    return {
+      orderId: order.id,
+      productId: product.id,
+      // Promoción: se vende solo ciertos días o está en la categoría de promos.
+      promo: (product.days || []).length > 0 || /promo/i.test(product.category.name),
+      name: product.name,
+      unitPrice: product.price,
+      quantity: item.quantity || 1,
+      course: item.course || 1,
+      notes: item.notes,
+      seat: item.seat || null,
+      modifiers: { create: modifiers },
+    };
+  });
+
+  await prisma.$transaction(rows.map((data) => prisma.posOrderItem.create({ data })));
+  // Si ya había pedido la cuenta y agregan algo, la orden vuelve a abierta
+  // y la cuenta impresa deja de valer: hay que imprimirla otra vez.
+  const updated = await prisma.posOrder.update({
+    where: { id: order.id },
+    data: { status: 'ABIERTA', billPrintedAt: null },
+    include: orderInclude,
+  });
+  return updated;
+}
+
 posRouter.post(
   '/pos/orders/:orderId/items',
   posAuth,
@@ -1814,59 +1871,42 @@ posRouter.post(
     await requireOwnOrder(req, order, location.businessId);
     if (!openOrderStatuses.includes(order.status)) throw new HttpError(409, 'La orden ya está cerrada');
     const { items } = addItemsSchema.parse(req.body);
-
-    const products = await prisma.menuProduct.findMany({
-      where: { id: { in: items.map((item) => item.productId) }, businessId: location.businessId, active: true },
-      include: { category: { select: { name: true } }, modifierGroups: { include: { group: { include: { options: { where: { active: true } } } } } } },
-    });
-    const productById = new Map(products.map((product) => [product.id, product]));
-    const gone = products.find(isSoldOut);
-    if (gone) throw new HttpError(409, `${gone.name} está agotado hoy`);
-    const offDay = products.find((product) => !soldToday(product));
-    if (offDay) {
-      throw new HttpError(409, `${offDay.name} solo se vende los ${offDay.days.map((day) => weekdayNames[day]).join(', ')}`);
-    }
-
-    const rows = items.map((item) => {
-      const product = productById.get(item.productId);
-      if (!product) throw new HttpError(400, 'Algún producto no existe o está inactivo');
-      const chosen = new Set(item.modifierOptionIds || []);
-      const modifiers = [];
-      for (const { group } of product.modifierGroups) {
-        const picked = group.options.filter((option) => chosen.has(option.id));
-        if (picked.length < group.minSelect || picked.length > group.maxSelect) {
-          throw new HttpError(400, `Revisa "${group.name}" en ${product.name}`);
-        }
-        picked.forEach((option) => {
-          chosen.delete(option.id);
-          modifiers.push({ optionId: option.id, name: option.name, priceDelta: option.priceDelta });
-        });
-      }
-      if (chosen.size) throw new HttpError(400, `Algún modificador no aplica a ${product.name}`);
-      return {
-        orderId: order.id,
-        productId: product.id,
-        // Promoción: se vende solo ciertos días o está en la categoría de promos.
-        promo: (product.days || []).length > 0 || /promo/i.test(product.category.name),
-        name: product.name,
-        unitPrice: product.price,
-        quantity: item.quantity || 1,
-        course: item.course || 1,
-        notes: item.notes,
-        seat: item.seat || null,
-        modifiers: { create: modifiers },
-      };
-    });
-
-    await prisma.$transaction(rows.map((data) => prisma.posOrderItem.create({ data })));
-    // Si ya había pedido la cuenta y agregan algo, la orden vuelve a abierta
-    // y la cuenta impresa deja de valer: hay que imprimirla otra vez.
-    const updated = await prisma.posOrder.update({
-      where: { id: order.id },
-      data: { status: 'ABIERTA', billPrintedAt: null },
-      include: orderInclude,
-    });
+    const updated = await addItemsToOrder(order, location, items);
     res.status(201).json({ ok: true, order: presentOrder(updated) });
+  }),
+);
+
+// Repetir ronda: vuelve a capturar lo último que se envió de esta cuenta, sin enviarlo todavía.
+posRouter.post(
+  '/pos/orders/:orderId/repeat-round',
+  posAuth,
+  handler(async (req, res) => {
+    const { order, location } = await requireOrderAccess(req.userId, req.params.orderId);
+    await requireOwnOrder(req, order, location.businessId);
+    if (!openOrderStatuses.includes(order.status)) throw new HttpError(409, 'La orden ya está cerrada');
+    const sent = await prisma.posOrderItem.findMany({
+      where: { orderId: order.id, status: { not: 'CANCELADO' }, sentAt: { not: null } },
+      include: { modifiers: true },
+      orderBy: { sentAt: 'desc' },
+    });
+    if (!sent.length) throw new HttpError(409, 'Esta cuenta aún no tiene una ronda enviada');
+    const last = sent[0].sentAt.getTime();
+    const round = sent.filter((item) => item.sentAt.getTime() === last);
+    const missing = round.find((item) => !item.productId);
+    if (missing) throw new HttpError(409, `${missing.name} ya no está en el menú; captura la ronda a mano`);
+    const updated = await addItemsToOrder(
+      order,
+      location,
+      round.map((item) => ({
+        productId: item.productId,
+        quantity: item.quantity,
+        notes: item.notes || undefined,
+        seat: item.seat || undefined,
+        course: item.course || 1,
+        modifierOptionIds: item.modifiers.map((modifier) => modifier.optionId).filter(Boolean),
+      })),
+    );
+    res.status(201).json({ ok: true, repeated: round.length, order: presentOrder(updated) });
   }),
 );
 

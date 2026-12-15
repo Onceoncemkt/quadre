@@ -33,6 +33,7 @@ import { useAuth } from '../../state/auth'
 import { PinLock } from './PinLock'
 import { Toast } from './Toast'
 import { SignOut } from './PosNav'
+import { usePosLocationId } from '../../lib/posLocation'
 import './pos.css'
 
 // El mapa usa una cuadrícula lógica fija; en pantalla se escala a porcentajes.
@@ -140,7 +141,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
       ),
     [memberships, sessionLocationId, sessionLocationName, sessionManager],
   )
-  const [locationId, setLocationId] = useState('')
+  const [locationId, setLocationId] = usePosLocationId()
   const location = locations.find((item) => item.id === locationId) || locations[0]
   // Quién usa la tablet. Si hay alguien con PIN, sus permisos mandan sobre los de la cuenta.
   const [staff, setStaff] = useState<PosStaff | null>(() =>
@@ -1176,6 +1177,24 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
     })
   }
 
+  // Última ronda: lo que se envió junto la última vez. Se repite con un toque y queda por enviar.
+  const lastRound = useMemo(() => {
+    const sent = (order?.items || []).filter((item) => item.sentAt && item.status !== 'CANCELADO')
+    if (!sent.length) return []
+    const last = sent.reduce((max, item) => (item.sentAt! > max ? item.sentAt! : max), '')
+    return sent.filter((item) => item.sentAt === last)
+  }, [order])
+
+  function repeatRound() {
+    if (!token || !order) return
+    run(async () => {
+      const data = await posApi.repeatRound(token, order.id)
+      setOrder(data.order)
+      setNotice(`Ronda repetida: ${lastRound.map((item) => `${item.quantity} ${item.name}`).join(', ')}. Revisa y envía.`)
+      await loadFloor()
+    })
+  }
+
   const depositCents = Math.round(Number(deposit?.amount || 0) * 100)
   const dueCents = Math.round(Number(order?.due ?? order?.total ?? 0) * 100)
 
@@ -1413,6 +1432,11 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                 ))}
               </select>
             </label>
+          )}
+          {!editMode && !ordering && (
+            <button type="button" className="pos-btn" title="Probar cómo suena un aviso" onClick={() => { window.setTimeout(chime, 150); setNotice('Así suena un aviso: producto listo, pedido web o reservación nueva.') }}>
+              Sonido
+            </button>
           )}
           {canManage && !editMode && !ordering && (
             <button type="button" className="pos-btn" onClick={() => { setEditMode(true); selectTable('') }}>
@@ -2714,6 +2738,11 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                       <strong className="q-mono">{fmt(Number(order.due ?? order.total))}</strong>
                     </div>
                     {Number(order.paid || 0) > 0 && <p className="pos-hint">Total {fmt(order.total)}, ya cobrado {fmt(Number(order.paid))}.</p>}
+                    {lastRound.length > 0 && pendingToSend === 0 && (
+                      <button type="button" className="pos-btn pos-btn-block pos-btn-round" disabled={busy} onClick={repeatRound}>
+                        Repetir última ronda ({lastRound.reduce((sum, item) => sum + item.quantity, 0)})
+                      </button>
+                    )}
                     <div className={`pos-steps is-${stage}`}>
                       {pendingToSend > 0 && (
                         <button type="button" className={`pos-btn pos-btn-block${stage === 'send' ? ' pos-btn-send' : ''}`} disabled={busy} onClick={() => sendToKitchen(pendingCourses.length > 1 ? pendingCourses[0] : undefined)}>
