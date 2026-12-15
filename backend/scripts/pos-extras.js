@@ -18,6 +18,10 @@ async function main() {
   const [email, wanted] = args.filter((arg) => !arg.startsWith('--'));
   if (!email) throw new Error('Falta el correo. Uso: node scripts/pos-extras.js correo@ejemplo.com');
   const load = args.includes('--cargar');
+  // Grupos de opciones de donde salen los extras. Sin --grupos se toman los que se llaman como extras;
+  // los de tamaño o presentación (litro, jarra, grande) no son extras y se quedan fuera.
+  const chosen = (args.find((arg) => arg.startsWith('--grupos=')) || '').slice(9).split(',').map((name) => key(name)).filter(Boolean);
+  const looksExtra = (name) => /extra|adicional|agrega|ingrediente|topping|complemento/.test(key(name));
 
   const { prisma } = require('../src/lib/prisma');
   try {
@@ -37,7 +41,15 @@ async function main() {
 
     // Una entrada por nombre. Si la misma opción tiene precios distintos según el producto, se queda el más alto y se avisa.
     const extras = new Map();
-    for (const group of groups) {
+    const paid = groups.filter((group) => group.options.some((option) => Number(option.priceDelta) > 0));
+    const used = paid.filter((group) => (chosen.length ? chosen.includes(key(group.name)) : looksExtra(group.name)));
+    const describe = (group) => `"${group.name}": ${group.options.filter((option) => Number(option.priceDelta) > 0).map((option) => `${option.name} ${money(option.priceDelta)}`).join(', ')}`;
+    console.log('Grupos que se toman como extras:');
+    for (const group of used) console.log(`  ${describe(group)}`);
+    console.log('\nGrupos con costo que se dejan fuera (para incluir alguno: --grupos="Nombre 1,Nombre 2", con todos los que quieras):');
+    for (const group of paid.filter((item) => !used.includes(item))) console.log(`  ${describe(group)}`);
+    console.log('');
+    for (const group of used) {
       for (const option of group.options) {
         const price = Number(option.priceDelta);
         if (!(price > 0)) continue;
@@ -48,7 +60,7 @@ async function main() {
         extras.set(key(name), entry);
       }
     }
-    if (!extras.size) throw new Error(`"${business.name}" no tiene opciones con costo en sus grupos de opciones. No hay extras que armar.`);
+    if (!extras.size) throw new Error('Con esos grupos no hay extras que armar. Elige los grupos con --grupos="Nombre 1,Nombre 2".');
 
     const category = categories.find((item) => key(item.name) === key(CATEGORY));
     // La comanda de los extras sale donde sale la cocina.
@@ -69,7 +81,8 @@ async function main() {
       fresh.push({ name: entry.name, price });
     }
 
-    console.log(`\nCategoría "${CATEGORY}": ${category ? 'ya existe, se le agregan los que faltan' : 'se crea'}.`);
+    const already = category ? products.filter((product) => product.categoryId === category.id) : [];
+    console.log(`\nCategoría "${CATEGORY}": ${category ? `ya existe con ${already.length} productos (${already.map((product) => `${product.name} ${money(product.price)}`).join(', ') || 'vacía'}); se le agregan los que faltan` : 'se crea'}.`);
     console.log(kitchen ? `La comanda sale en la estación "${kitchen.name}".` : 'No hay una estación llamada Cocina: asigna la categoría a su estación en Configuración.');
 
     if (load && fresh.length) {
