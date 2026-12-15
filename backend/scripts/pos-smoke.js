@@ -1856,7 +1856,7 @@ async function main() {
       JSON.stringify({ gerente: resetByManager.status, propio: resetSelf.status, corta: resetShort.status, cambio: resetDone.status, anterior: resetOldLogin.status, nueva: resetNewLogin.status, repetido: againAdded.status }),
     );
     const roleRemoved = await call('DELETE', `/businesses/${business.id}/members/${roleMemberId}`);
-    const roleAfter = await call('GET', `/businesses/${business.id}/members`, null, roleLogin.json.token);
+    const roleAfter = await call('GET', `/businesses/${business.id}/members`, null, resetNewLogin.json.token);
     const roleUser = await prisma.user.findUnique({ where: { email: roleEmail } });
     if (roleUser) {
       await prisma.membership.deleteMany({ where: { userId: roleUser.id } });
