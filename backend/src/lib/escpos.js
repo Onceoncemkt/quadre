@@ -140,7 +140,7 @@ const dayAndHour = (date) =>
 function kitchenTicket(printer, { station, table, folio, waiter, items, at = new Date(), reprint = false }) {
   const ticket = new Ticket(printer);
   // Una copia: que cocina no la prepare dos veces.
-  if (reprint) ticket.align('center').bold(true).line('** REIMPRESION **').line('No preparar de nuevo').bold(false);
+  if (reprint) ticket.align('center').bold(true).size(2).line('REIMPRESION').size(1).line('Copia: no preparar de nuevo').bold(false).rule();
   ticket.align('center').bold(true).size(2).line(station).size(1).bold(false);
   ticket.align('left').rule();
   ticket.bold(true).size(2).line(table || 'Sin mesa').size(1).bold(false);
