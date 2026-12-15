@@ -1850,6 +1850,35 @@ async function main() {
       JSON.stringify({ added: supAdded.status, why: why(supAdded).slice(0, 120), again: supAgain.status, expense: supExpense.status, saved: supSaved, nothing: supNothing.status, off: supOff.status }),
     );
 
+    console.log('\nHistórico de ventas');
+    const tokenForHist = staffToken;
+    staffToken = '';
+    const histYear = String(new Date().getFullYear() - 1);
+    const histToday = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' });
+    await prisma.posSalesHistory.createMany({
+      data: [
+        { locationId: location.id, date: new Date(`${histYear}-01-15T00:00:00.000Z`), total: '1000.00', orders: 4, byMethod: { Efectivo: 700, Tarjeta: 300 }, byOrigin: { Salón: 1000 } },
+        { locationId: location.id, date: new Date(`${histYear}-01-16T00:00:00.000Z`), total: '500.00', orders: 2, byMethod: { Efectivo: 500 }, byOrigin: { Delivery: 500 } },
+        // Un día que también tiene ventas aquí: vale lo traído del sistema anterior.
+        { locationId: location.id, date: new Date(`${histToday}T00:00:00.000Z`), total: '77.00', orders: 1, byMethod: { Efectivo: 77 }, byOrigin: { Salón: 77 } },
+      ],
+    });
+    const hist = await call('GET', `/locations/${location.id}/pos/sales-history`);
+    const histLast = (hist.json.years || []).find((row) => row.year === histYear);
+    const histNow = (hist.json.years || []).find((row) => row.year === histToday.slice(0, 4));
+    await prisma.posSalesHistory.deleteMany({ where: { locationId: location.id } });
+    const histClean = await call('GET', `/locations/${location.id}/pos/sales-history`);
+    const histOwn = (histClean.json.years || []).find((row) => row.year === histToday.slice(0, 4));
+    staffToken = tokenForHist;
+    const histWaiter = await call('GET', `/locations/${location.id}/pos/sales-history`);
+    check(
+      'histórico de ventas: suma por año y por mes lo traído del sistema anterior con sus formas de pago, un día que está en los dos lados vale el traído, sin histórico se cuenta lo cobrado aquí, y con PIN no se ve',
+      hist.status === 200 && Number(histLast?.total) >= 1500 && Number((histLast?.methods || []).find((row) => row.name === 'Efectivo')?.total) >= 1200 &&
+        (hist.json.months || []).some((row) => row.month === `${histYear}-01` && row.total === '1500.00' && row.orders === 6 && row.days === 2) && Number(histNow?.total) >= 77 && hist.json.imported === 3 &&
+        hist.json.today?.total === '77.00' && Number(histClean.json.today?.total) > 77 && Number(histOwn?.total) > 77 && histWaiter.status === 403,
+      JSON.stringify({ status: hist.status, last: histLast, now: histNow?.total, own: histOwn?.total, imported: hist.json.imported, waiter: histWaiter.status }),
+    );
+
     console.log('\nProductos frecuentes');
     const frequentConfig = await call('GET', `/locations/${location.id}/pos/config`);
     const frequentAll = await call('GET', `/locations/${location.id}/pos/config?all=true`);

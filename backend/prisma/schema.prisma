@@ -181,6 +181,7 @@ model Location {
   posReservations  PosReservation[]
   posTipHandovers  PosTipHandover[]
   posTurns         PosTurn[]
+  posSalesHistory  PosSalesHistory[]
   posAccounts      PosAccount[]
   posCashMoves     PosCashMove[]
   posCashLoans     PosCashLoan[]
@@ -981,6 +982,28 @@ model PosLog {
 
 // Turno del punto de venta: se abre con el fondo de caja y se cierra contando
 // el efectivo. Sin turno abierto no se abren cuentas ni se cobra.
+// Ventas de un día traídas de otro sistema (por ejemplo, el punto de venta anterior).
+// Solo totales: sirven para comparar contra años pasados, no son cuentas.
+model PosSalesHistory {
+  id         String   @id @default(cuid())
+  locationId String
+  date       DateTime @db.Date
+  total      Decimal  @db.Decimal(12, 2)
+  orders     Int      @default(0)
+  byHour     Json?    // { "13": [venta, cuentas] }
+  byMethod   Json?    // { "Efectivo": venta }
+  byOrigin   Json?    // { "Salón": venta }
+  byChannel  Json?    // { "Rappi": venta }
+  byWaiter   Json?    // { "Nombre": venta }
+  source     String   @default("FUDO")
+  createdAt  DateTime @default(now())
+
+  location   Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
+
+  @@unique([locationId, date])
+  @@index([locationId, date])
+}
+
 model PosTurn {
   id            String    @id @default(cuid())
   locationId    String
