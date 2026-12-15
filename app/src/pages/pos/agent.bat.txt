@@ -1,11 +1,18 @@
 @echo off
 title Quadre impresion
 set "QUADRE_SELF=%~f0"
+:run
 powershell -NoProfile -ExecutionPolicy Bypass -Command "$m='#QUADRE'+'-PS#'; $s=[IO.File]::ReadAllText($env:QUADRE_SELF); Invoke-Expression $s.Substring($s.LastIndexOf($m)+$m.Length)"
+if not "%ERRORLEVEL%"=="3" goto again
+if /i "%~1"=="auto" exit
 echo.
-echo El programa se detuvo. Cierra esta ventana y vuelve a abrirlo.
 pause
 exit /b
+:again
+echo.
+echo El programa se detuvo. Se vuelve a abrir solo en 10 segundos...
+timeout /t 10 /nobreak >nul
+goto run
 #QUADRE-PS#
 $ErrorActionPreference = 'Stop'
 $Api = '__API__'
@@ -27,7 +34,7 @@ $created = $false
 $mutex = New-Object System.Threading.Mutex($true, 'QuadreImpresion', [ref]$created)
 if (-not $created) {
   Say 'Ya hay otra ventana de Quadre impresion abierta. Esta se puede cerrar.'
-  return
+  exit 3
 }
 
 # La primera vez se copia a una carpeta fija y se pone a abrir sola al prender.
@@ -37,6 +44,8 @@ try {
   if ($env:QUADRE_SELF -and ($env:QUADRE_SELF -ne $target)) {
     New-Item -ItemType Directory -Force -Path $dir | Out-Null
     Copy-Item -LiteralPath $env:QUADRE_SELF -Destination $target -Force
+    # Sin la marca de "descargado de internet", para que Windows no pida permiso cada vez que lo abre solo.
+    try { Unblock-File -LiteralPath $target } catch { }
     $shell = New-Object -ComObject WScript.Shell
     $link = $shell.CreateShortcut((Join-Path ([Environment]::GetFolderPath('Startup')) 'Quadre impresion.lnk'))
     $link.TargetPath = $target
@@ -47,6 +56,26 @@ try {
   }
 } catch {
   Say ('No se pudo dejar instalado para abrir solo: ' + $_.Exception.Message)
+}
+
+# Vigia: cada 2 minutos Windows revisa que el programa siga abierto y, si alguien cerro la ventana, lo vuelve a abrir.
+try {
+  $dir = Join-Path $env:LOCALAPPDATA 'Quadre'
+  $watch = Join-Path $dir 'vigia.vbs'
+  $vbs = @'
+Set fso = CreateObject("Scripting.FileSystemObject")
+bat = fso.GetParentFolderName(WScript.ScriptFullName) & "\Quadre impresion.bat"
+Set found = GetObject("winmgmts:\\.\root\cimv2").ExecQuery("Select ProcessId From Win32_Process Where Name='powershell.exe' And CommandLine Like '%QUADRE_SELF%'")
+If found.Count = 0 And fso.FileExists(bat) Then CreateObject("WScript.Shell").Run Chr(34) & bat & Chr(34) & " auto", 7, False
+'@
+  New-Item -ItemType Directory -Force -Path $dir | Out-Null
+  [IO.File]::WriteAllText($watch, $vbs, [Text.Encoding]::ASCII)
+  $action = New-ScheduledTaskAction -Execute 'wscript.exe' -Argument ('"' + $watch + '"')
+  $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 2) -RepetitionDuration (New-TimeSpan -Days 3650)
+  $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable
+  Register-ScheduledTask -TaskName 'Quadre impresion' -Action $action -Trigger $trigger -Settings $settings -Force | Out-Null
+} catch {
+  Say ('No se pudo activar la reapertura automatica: ' + $_.Exception.Message)
 }
 
 Add-Type -TypeDefinition @"
