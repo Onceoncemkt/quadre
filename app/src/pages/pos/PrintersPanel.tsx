@@ -139,7 +139,7 @@ export function PrintersPanel({ token, location, stations, onStationsChanged }: 
           <button type="button" className="pos-link" onClick={() => setConfirmKey(true)}>Descargar el programa otra vez</button>
         )}
         <p className="pos-hint">
-          Se descarga desde esta página, así que ábrela en la computadora del restaurante o pásale el archivo. Al abrirlo, Windows puede avisar que no lo reconoce: elige «Más información» y «Ejecutar de todas formas».
+          Se descarga desde esta página, así que ábrela en la computadora del restaurante o pásale el archivo. Al abrirlo, Windows puede avisar que no lo reconoce: elige «Más información» y «Ejecutar de todas formas». Después de la primera vez se abre solo al prender la computadora y, si alguien cierra la ventana, se vuelve a abrir en un par de minutos.
         </p>
       </div>
 
