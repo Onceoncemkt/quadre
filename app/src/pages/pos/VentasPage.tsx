@@ -13,6 +13,7 @@ import { LoanList } from './Loans'
 import { PosNav } from './PosNav'
 import { Toast } from './Toast'
 import { usePosLocationId } from '../../lib/posLocation'
+import type { SalesHistory } from '../../lib/posApi'
 import './pos.css'
 
 const managerRoles = ['OWNER', 'ADMIN', 'MANAGER']
@@ -48,13 +49,13 @@ const alertLabels: Record<DayAlert['kind'], string> = {
   CORTESIA: 'Cortesía',
 }
 
-type SalesView = 'day' | 'cuts' | 'envelopes' | 'card' | 'report' | 'tips' | 'alerts' | 'log' | 'products'
+type SalesView = 'day' | 'cuts' | 'envelopes' | 'card' | 'report' | 'tips' | 'alerts' | 'log' | 'products' | 'history'
 
 // Las vistas van en tres grupos: lo del día, el dinero apartado y los reportes.
 const viewGroups: Array<{ id: string; label: string; views: Array<{ id: SalesView; label: string }> }> = [
   { id: 'hoy', label: 'Hoy', views: [{ id: 'day', label: 'Ventas del día' }, { id: 'alerts', label: 'Alertas' }, { id: 'cuts', label: 'Cortes' }] },
   { id: 'dinero', label: 'Dinero', views: [{ id: 'envelopes', label: 'Sobres' }, { id: 'card', label: 'Tarjeta' }, { id: 'tips', label: 'Propinas' }] },
-  { id: 'reportes', label: 'Reportes', views: [{ id: 'report', label: 'Reporte del día' }, { id: 'products', label: 'Por producto' }, { id: 'log', label: 'Bitácora' }] },
+  { id: 'reportes', label: 'Reportes', views: [{ id: 'report', label: 'Reporte del día' }, { id: 'history', label: 'Histórico' }, { id: 'products', label: 'Por producto' }, { id: 'log', label: 'Bitácora' }] },
 ]
 
 export function VentasPage() {
@@ -165,7 +166,7 @@ export function VentasPage() {
               {group.label}{group.id === 'hoy' && alerts.length > 0 && <span className="pos-alert-count">{alerts.length}</span>}
             </button>
           ))}
-          <label className="pos-field" hidden={view === 'products'}>
+          <label className="pos-field" hidden={view === 'products' || view === 'history'}>
             Día
             <input
               type="date"
@@ -190,6 +191,7 @@ export function VentasPage() {
       {view === 'day' && !day && !error && <p className="pos-hint">Cargando…</p>}
       {view === 'products' && token && <ProductStats token={token} locationId={location.id} />}
 
+      {view === 'history' && token && <SalesHistoryView token={token} locationId={currentLocationId} />}
       {view === 'report' && token && <DayReportView token={token} locationId={currentLocationId} date={date} />}
 
       {cutNotice && <p className="pos-alert" role="status">{cutNotice}</p>}
@@ -496,6 +498,130 @@ const logLabels: Record<string, string> = {
 const logWatch = ['REIMPRESION', 'CORTESIA', 'DESCUENTO', 'CAMBIO_PRECIO', 'CUENTA_ELIMINADA', 'CUENTA_DE_LA_CASA', 'DESCUENTO_DE_CUENTA']
 
 // Bitácora del día: quién hizo qué y a qué hora.
+const monthNames = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre']
+const whole = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN', maximumFractionDigits: 0 })
+const dayLabel = new Intl.DateTimeFormat('es-MX', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
+// Cambio contra una base, en porcentaje con signo; vacío si no hay base.
+const change = (now: number, before: number) => (before > 0 ? `${now >= before ? '+' : ''}${(((now - before) / before) * 100).toFixed(1)}%` : '')
+
+// Histórico: la venta de cada mes, año contra año, con lo de este punto de venta y lo del sistema anterior.
+function SalesHistoryView({ token, locationId }: { token: string; locationId: string }) {
+  const [data, setData] = useState<SalesHistory | null>(null)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    let cancelled = false
+    posApi
+      .salesHistory(token, locationId)
+      .then((next) => {
+        if (cancelled) return
+        setData(next)
+        setError('')
+      })
+      .catch((caught) => {
+        if (!cancelled) setError(caught instanceof Error ? caught.message : 'No se pudo leer el histórico')
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [token, locationId])
+
+  if (error) return <p className="pos-alert pos-alert-error" role="alert">{error}</p>
+  if (!data) return <p className="pos-hint">Cargando…</p>
+  if (!data.years.length) return <p className="pos-hint">Aún no hay ventas para comparar.</p>
+
+  const years = data.years
+  const current = years[years.length - 1]
+  const previous = years.length > 1 ? years[years.length - 2] : null
+  const monthTotal = (year: string, index: number) => Number(data.months.find((row) => row.month === `${year}-${String(index + 1).padStart(2, '0')}`)?.total || 0)
+  // El mes que va corriendo no se compara contra un mes completo.
+  const inProgress = (year: string, index: number) => data.today.date.slice(0, 7) === `${year}-${String(index + 1).padStart(2, '0')}`
+  const methodNames = [...new Set(years.flatMap((year) => year.methods.map((row) => row.name)))]
+  const originNames = [...new Set(years.flatMap((year) => year.origins.map((row) => row.name)))]
+  const amountOf = (rows: Array<{ name: string; total: string }>, name: string) => Number(rows.find((row) => row.name === name)?.total || 0)
+
+  return (
+    <section className="pos-report" aria-label="Histórico de ventas">
+      <h3>Histórico de ventas</h3>
+      <p className="pos-hint">Venta de cada mes, año contra año.{data.imported > 0 ? ` Incluye ${data.imported.toLocaleString('es-MX')} días traídos del sistema anterior.` : ''}</p>
+      <dl className="pos-card-nums pos-envelope-nums">
+        <div className="is-main">
+          <dt>{current.year}, al día de hoy</dt>
+          <dd className="q-mono">{whole.format(Number(current.toDate))}</dd>
+          {previous && <small>{change(Number(current.toDate), Number(previous.toDate))} contra {whole.format(Number(previous.toDate))} a la misma fecha de {previous.year}</small>}
+        </div>
+        <div>
+          <dt>Ticket promedio de {current.year}</dt>
+          <dd className="q-mono">{current.orders ? whole.format(Number(current.total) / current.orders) : ''}</dd>
+          {previous && previous.orders > 0 && <small>{whole.format(Number(previous.total) / previous.orders)} en {previous.year}</small>}
+        </div>
+        <div>
+          <dt>Hoy hace un año</dt>
+          <dd className="q-mono">{data.sameDayLastYear.total === null ? 'Sin dato' : whole.format(Number(data.sameDayLastYear.total))}</dd>
+          <small>{dayLabel.format(new Date(`${data.sameDayLastYear.date}T12:00:00Z`))}{data.today.total !== null ? `; hoy van ${whole.format(Number(data.today.total))}` : ''}</small>
+        </div>
+      </dl>
+      <div className="pos-report-scroll">
+        <table className="pos-report-table">
+          <thead>
+            <tr>
+              <th>Mes</th>
+              {years.map((year) => <th key={year.year}>{year.year}</th>)}
+              {previous && <th>{current.year} contra {previous.year}</th>}
+            </tr>
+          </thead>
+          <tbody>
+            {monthNames.map((name, index) => (
+              <tr key={name}>
+                <th>{name}</th>
+                {years.map((year) => <td key={year.year} className="q-mono">{monthTotal(year.year, index) > 0 ? whole.format(monthTotal(year.year, index)) : ''}</td>)}
+                {previous && <td className="q-mono">{monthTotal(current.year, index) <= 0 ? '' : inProgress(current.year, index) ? 'En curso' : change(monthTotal(current.year, index), monthTotal(previous.year, index))}</td>}
+              </tr>
+            ))}
+          </tbody>
+          <tfoot>
+            <tr>
+              <th>Total del año</th>
+              {years.map((year) => <td key={year.year} className="q-mono">{whole.format(Number(year.total))}</td>)}
+              {previous && <td />}
+            </tr>
+            <tr>
+              <th>Cuentas</th>
+              {years.map((year) => <td key={year.year} className="q-mono">{year.orders.toLocaleString('es-MX')}</td>)}
+              {previous && <td className="q-mono">{change(current.orders, previous.orders)}</td>}
+            </tr>
+            <tr>
+              <th>Días con venta</th>
+              {years.map((year) => <td key={year.year} className="q-mono">{year.days}</td>)}
+              {previous && <td />}
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+      {[{ title: 'Por forma de pago', names: methodNames, of: (year: SalesHistory['years'][number]) => year.methods }, { title: 'Por origen', names: originNames, of: (year: SalesHistory['years'][number]) => year.origins }].map((block) => (
+        <div key={block.title} className="pos-report-scroll">
+          <table className="pos-report-table">
+            <thead>
+              <tr>
+                <th>{block.title}</th>
+                {years.map((year) => <th key={year.year}>{year.year}</th>)}
+              </tr>
+            </thead>
+            <tbody>
+              {block.names.map((name) => (
+                <tr key={name}>
+                  <th>{name}</th>
+                  {years.map((year) => <td key={year.year} className="q-mono">{amountOf(block.of(year), name) > 0 ? whole.format(amountOf(block.of(year), name)) : ''}</td>)}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ))}
+    </section>
+  )
+}
+
 function DayLog({ token, locationId, date }: { token: string; locationId: string; date: string }) {
   const [entries, setEntries] = useState<LogEntry[] | null>(null)
   const [error, setError] = useState('')

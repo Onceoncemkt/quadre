@@ -453,6 +453,14 @@ export type ExpenseHistory = {
   expenses: Array<{ id: string; day: string; concept: string; notes?: string | null; amount: string; category: string; supplier?: string | null; by: string | null; at: string; closed: boolean }>
 }
 
+// Venta por año y por mes, con lo de este punto de venta y lo traído del sistema anterior.
+export type SalesHistory = {
+  today: { date: string; total: string | null; orders: number }
+  sameDayLastYear: { date: string; total: string | null; orders: number }
+  imported: number
+  years: Array<{ year: string; total: string; toDate: string; orders: number; days: number; methods: Array<{ name: string; total: string }>; origins: Array<{ name: string; total: string }> }>
+  months: Array<{ month: string; total: string; orders: number; days: number }>
+}
 // Proveedor con la categoría de gasto en la que suele caer lo que se le compra.
 export type Supplier = { id: string; name: string; categoryId: string | null }
 export type CashExpenses = {
@@ -559,6 +567,7 @@ export const posApi = {
     request<{ item: Supply }>(token, 'POST', `/businesses/${businessId}/pos/supplies`, payload),
   patchSupply: (token: string, businessId: string, itemId: string, payload: Partial<{ name: string; unit: SupplyUnit; cost: number }>) =>
     request<{ item: Supply }>(token, 'PATCH', `/businesses/${businessId}/pos/supplies/${itemId}`, payload),
+  salesHistory: (token: string, locationId: string) => request<SalesHistory>(token, 'GET', `/locations/${locationId}/pos/sales-history`),
   expenseHistory: (token: string, locationId: string, from: string, to: string) =>
     request<ExpenseHistory>(token, 'GET', `/locations/${locationId}/pos/cash-expenses/history?from=${from}&to=${to}`),
   cashExpenses: (token: string, locationId: string) => request<CashExpenses>(token, 'GET', `/locations/${locationId}/pos/cash-expenses`),

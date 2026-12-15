@@ -2658,6 +2658,89 @@ posRouter.put(
   }),
 );
 
+// ---------- Histórico de ventas ----------
+// Venta por día de todos los años: lo que se cobró en este punto de venta y lo que se trajo
+// del sistema anterior. Si un día está en los dos, vale el del sistema anterior, que tenía
+// la venta completa mientras se hacía el cambio.
+const methodNames = { EFECTIVO: 'Efectivo', TARJETA: 'Tarjeta', TRANSFERENCIA: 'Transferencia', APP: 'App', OTRO: 'Otro' };
+const mexicoDayOf = (date) => date.toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' });
+
+async function dailySalesOf(location) {
+  const [history, orders] = await Promise.all([
+    prisma.posSalesHistory.findMany({ where: { locationId: location.id }, orderBy: { date: 'asc' }, select: { date: true, total: true, orders: true, byMethod: true, byOrigin: true } }),
+    prisma.posOrder.findMany({ where: { locationId: location.id, status: 'PAGADA' }, select: { openedAt: true, total: true, type: true, payments: { select: { method: true, amount: true } } } }),
+  ]);
+  const days = new Map();
+  history.forEach((row) => {
+    days.set(row.date.toISOString().slice(0, 10), { total: toCents(row.total), orders: row.orders, methods: row.byMethod || {}, origins: row.byOrigin || {}, imported: true });
+  });
+  orders.forEach((order) => {
+    const key = mexicoDayOf(order.openedAt);
+    const known = days.get(key);
+    if (known && known.imported) return;
+    const day = known || { total: 0, orders: 0, methods: {}, origins: {}, imported: false };
+    day.total += toCents(order.total);
+    day.orders += 1;
+    order.payments.forEach((payment) => {
+      const name = methodNames[payment.method] || payment.method;
+      day.methods[name] = Number(day.methods[name] || 0) + Number(payment.amount);
+    });
+    const origin = order.type === 'DOMICILIO' ? 'Delivery' : order.type === 'PARA_LLEVAR' ? 'Mostrador' : 'Salón';
+    day.origins[origin] = Number(day.origins[origin] || 0) + Number(order.total);
+    days.set(key, day);
+  });
+  return days;
+}
+
+posRouter.get(
+  '/locations/:locationId/pos/sales-history',
+  posAuth,
+  handler(async (req, res) => {
+    const { location } = await requireLocationAccess(req.userId, req.params.locationId, managerRoles);
+    if (await staffFrom(req, location.businessId)) throw new HttpError(403, 'El histórico se ve desde la cuenta de administración, sin PIN');
+    const days = await dailySalesOf(location);
+    const today = mexicoToday();
+    const months = new Map();
+    const years = new Map();
+    for (const [date, day] of days) {
+      const month = months.get(date.slice(0, 7)) || { total: 0, orders: 0, days: 0 };
+      month.total += day.total;
+      month.orders += day.orders;
+      month.days += 1;
+      months.set(date.slice(0, 7), month);
+      const year = years.get(date.slice(0, 4)) || { total: 0, orders: 0, days: 0, toDate: 0, methods: {}, origins: {} };
+      year.total += day.total;
+      year.orders += day.orders;
+      year.days += 1;
+      // Lo vendido hasta este mismo día del año, para comparar años parejos.
+      if (date.slice(5) <= today.slice(5)) year.toDate += day.total;
+      Object.entries(day.methods).forEach(([name, amount]) => { year.methods[name] = (year.methods[name] || 0) + toCents(amount); });
+      Object.entries(day.origins).forEach(([name, amount]) => { year.origins[name] = (year.origins[name] || 0) + toCents(amount); });
+      years.set(date.slice(0, 4), year);
+    }
+    // Mismo día de la semana de hace un año: 364 días atrás.
+    const lastYear = new Date(new Date(`${today}T12:00:00.000Z`).getTime() - 364 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const pick = (date) => (days.has(date) ? { date, total: fromCents(days.get(date).total), orders: days.get(date).orders } : { date, total: null, orders: 0 });
+    const amounts = (group) => Object.entries(group).sort((a, b) => b[1] - a[1]).map(([name, cents]) => ({ name, total: fromCents(cents) }));
+    res.json({
+      ok: true,
+      today: pick(today),
+      sameDayLastYear: pick(lastYear),
+      imported: [...days.values()].filter((day) => day.imported).length,
+      years: [...years.entries()].sort().map(([year, row]) => ({
+        year,
+        total: fromCents(row.total),
+        toDate: fromCents(row.toDate),
+        orders: row.orders,
+        days: row.days,
+        methods: amounts(row.methods),
+        origins: amounts(row.origins),
+      })),
+      months: [...months.entries()].sort().map(([month, row]) => ({ month, total: fromCents(row.total), orders: row.orders, days: row.days })),
+    });
+  }),
+);
+
 // ---------- Directorio de clientes ----------
 
 // Un teléfono se guarda como sus últimos 10 dígitos; con menos no es válido.
