@@ -85,7 +85,16 @@ export function MonitorPage({ session }: { session?: MonitorSession }) {
   const [loaded, setLoaded] = useState(false)
   const [busyId, setBusyId] = useState('')
   // Entregas: lo que ya salió de cocina y barra y falta llevar a la mesa.
-  const [showReady, setShowReady] = useState(false)
+  // Si se llega desde el aviso "Listo para llevar" de Sala, abre directo en Entregas.
+  const [showReady, setShowReady] = useState(() => {
+    try {
+      const wanted = sessionStorage.getItem('quadre_monitor_entregas') === '1'
+      sessionStorage.removeItem('quadre_monitor_entregas')
+      return wanted
+    } catch {
+      return false
+    }
+  })
   const [ready, setReady] = useState<ReadyTicket[]>([])
   const locationKey = location?.id || ''
 
@@ -205,7 +214,7 @@ export function MonitorPage({ session }: { session?: MonitorSession }) {
         </div>
         <nav className="pos-nav" aria-label="Secciones del punto de venta">
           {session ? <button type="button" className="pos-nav-item" onClick={session.onBack}>Sala</button> : <Link to="/pos" className="pos-nav-item">Sala</Link>}
-          <span className="pos-nav-item is-current" aria-current="page">Cocina</span>
+          <span className="pos-nav-item is-current" aria-current="page">Monitor</span>
         </nav>
         <div className="pos-top-actions">
           {locations.length > 1 && (

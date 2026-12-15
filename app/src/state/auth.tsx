@@ -75,13 +75,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setToken(null)
   }
 
+  // Cada intento fallido por conexión suma uno aquí y vuelve a probar.
+  const [attempt, setAttempt] = useState(0)
   useEffect(() => {
-    if (token && !user) {
-      refreshMe().catch(() => {
-        setToken(null)
-      })
-    }
-  }, [token, user])
+    if (!token || user) return
+    let timer = 0
+    refreshMe().catch((caught) => {
+      const status = (caught as { status?: number } | null)?.status
+      // Solo una sesión rechazada por el servidor regresa a la entrada. Sin internet o con el
+      // servidor reiniciando, la sesión se conserva y se reintenta en unos segundos.
+      if (status === 401) setToken(null)
+      else timer = window.setTimeout(() => setAttempt((value) => value + 1), 3000)
+    })
+    return () => window.clearTimeout(timer)
+  }, [token, user, attempt])
 
   const value = useMemo<AuthContextValue>(
     () => ({
