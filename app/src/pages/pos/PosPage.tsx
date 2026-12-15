@@ -1204,9 +1204,17 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
   function reprintRound(sentAt: string) {
     if (!token || !order) return
     run(async () => {
-      await posApi.reprintTicket(token, order.id, sentAt)
+      await posApi.reprintTicket(token, order.id, { sentAt })
       setReprintOpen(false)
       setNotice('Comanda reimpresa. Sale marcada como reimpresión para que no se prepare dos veces.')
+    })
+  }
+
+  function reprintItem(item: { id: string; quantity: number; name: string }) {
+    if (!token || !order) return
+    run(async () => {
+      await posApi.reprintTicket(token, order.id, { itemId: item.id })
+      setNotice(`Reimpreso: ${item.quantity} ${item.name}. Sale marcado como reimpresión.`)
     })
   }
 
@@ -2240,6 +2248,11 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                           )}
                         </span>
                         <span className="pos-item-links">
+                          {item.sentAt && item.status !== 'CAPTURADO' && noteId !== item.id && cancelId !== item.id && (
+                            <button type="button" className="pos-link" disabled={busy} onClick={() => reprintItem(item)}>
+                              Reimprimir
+                            </button>
+                          )}
                           {item.status === 'CAPTURADO' && !isTakeout && noteId !== item.id && cancelId !== item.id && (
                             <button type="button" className="pos-link" disabled={busy} aria-label={`Tiempo: ${courseNames[item.course || 1]}. Toca para cambiarlo`} onClick={() => changeCourse(item)}>
                               {courseNames[item.course || 1]}

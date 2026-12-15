@@ -733,7 +733,7 @@ export const posApi = {
   // Descuento al personal si paga su cuenta en la semana.
   setStaffDiscount: (token: string, locationId: string, percent: number) => request<{ staffDiscountPct: number }>(token, 'PUT', `/locations/${locationId}/pos/staff-discount`, { percent }),
   // Vuelve a capturar lo último que se envió de la cuenta; queda pendiente de enviar.
-  reprintTicket: (token: string, orderId: string, sentAt?: string) => request<{ printed: number; items: number }>(token, 'POST', `/pos/orders/${orderId}/reprint`, sentAt ? { sentAt } : {}),
+  reprintTicket: (token: string, orderId: string, what: { sentAt?: string; itemId?: string } = {}) => request<{ printed: number; items: number }>(token, 'POST', `/pos/orders/${orderId}/reprint`, what),
   repeatRound: (token: string, orderId: string) => request<{ order: Order; repeated: number }>(token, 'POST', `/pos/orders/${orderId}/repeat-round`),
   send: (token: string, orderId: string, course?: number) =>
     request<{ order: Order; sent: number; withoutStation: string[] }>(token, 'POST', `/pos/orders/${orderId}/send`, course ? { course } : {}),

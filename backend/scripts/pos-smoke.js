@@ -392,9 +392,15 @@ async function main() {
     const reprintJob = (reprintPoll.json.jobs || []).find((job) => ticketText(job).includes('REIMPRESION'));
     for (const job of reprintPoll.json.jobs || []) await agent(`/pos/agent/jobs/${job.id}`, { ok: true }, agentKey);
     const reprintUnknown = await call('POST', `/pos/orders/${orderId}/reprint`, { sentAt: '2020-01-01T00:00:00.000Z' });
+    const reprintOrder = (await call('GET', `/pos/orders/${orderId}`)).json.order;
+    const reprintOne = await call('POST', `/pos/orders/${orderId}/reprint`, { itemId: (reprintOrder?.items || []).find((item) => item.name === 'Alitas BBQ')?.id });
+    const reprintOnePoll = await agent('/pos/agent/poll', {}, agentKey);
+    for (const job of reprintOnePoll.json.jobs || []) await agent(`/pos/agent/jobs/${job.id}`, { ok: true }, agentKey);
+    const reprintNoPrinter = await call('POST', `/pos/orders/${orderId}/reprint`, { itemId: (reprintOrder?.items || []).find((item) => item.name === 'Cerveza clara')?.id });
     check(
-      'reimprimir comanda: la última comanda enviada vuelve a salir en su impresora marcada como reimpresión, sin tocar la cuenta, y una comanda que no existe no se imprime',
-      reprint.status === 200 && reprint.json.printed === 1 && Boolean(reprintJob) && /^Comanda/.test(reprintJob?.title || '') && reprintUnknown.status === 404,
+      'reimprimir comanda: la última comanda enviada o un solo producto vuelven a salir en su impresora marcados como reimpresión, sin tocar la cuenta; una comanda que no existe o un producto sin impresora no se imprimen',
+      reprint.status === 200 && reprint.json.printed === 1 && Boolean(reprintJob) && /^Comanda/.test(reprintJob?.title || '') && reprintUnknown.status === 404 &&
+        reprintOne.status === 200 && reprintOne.json.items === 1 && (reprintOnePoll.json.jobs || []).some((job) => ticketText(job).includes('REIMPRESION') && ticketText(job).includes('Alitas BBQ')) && reprintNoPrinter.status === 409,
       JSON.stringify({ status: reprint.status, why: why(reprint), printed: reprint.json.printed, job: reprintJob?.title, unknown: reprintUnknown.status }),
     );
 
