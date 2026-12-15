@@ -1869,8 +1869,9 @@ async function main() {
     await prisma.posSalesHistory.deleteMany({ where: { locationId: location.id } });
     const histClean = await call('GET', `/locations/${location.id}/pos/sales-history`);
     const histOwn = (histClean.json.years || []).find((row) => row.year === histToday.slice(0, 4));
-    staffToken = tokenForHist;
+    staffToken = waiterToken;
     const histWaiter = await call('GET', `/locations/${location.id}/pos/sales-history`);
+    staffToken = tokenForHist;
     check(
       'histórico de ventas: suma por año y por mes lo traído del sistema anterior con sus formas de pago, un día que está en los dos lados vale el traído, sin histórico se cuenta lo cobrado aquí, y con PIN no se ve',
       hist.status === 200 && Number(histLast?.total) >= 1500 && Number((histLast?.methods || []).find((row) => row.name === 'Efectivo')?.total) >= 1200 &&
