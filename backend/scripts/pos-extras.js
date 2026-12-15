@@ -96,11 +96,13 @@ async function main() {
     console.log(kitchen ? `La comanda sale en la estación "${kitchen.name}".` : 'No hay una estación llamada Cocina: asigna la categoría a su estación en Configuración.');
 
     if (load && fresh.length) {
-      await prisma.$transaction(async (tx) => {
-        const target = category || (await tx.menuCategory.create({ data: { businessId: business.id, name: CATEGORY, sortOrder: Math.max(-1, ...categories.map((item) => item.sortOrder)) + 1 } }));
-        if (!category && kitchen) await tx.posStationCategory.create({ data: { stationId: kitchen.id, categoryId: target.id } });
-        const start = products.filter((product) => product.categoryId === target.id).length;
-        await tx.menuProduct.createMany({ data: fresh.map((item, index) => ({ businessId: business.id, categoryId: target.id, name: item.name, price: item.price.toFixed(2), sortOrder: start + index })) });
+      // Sin transacción larga: los productos entran en una sola operación, que se guarda completa o no se guarda.
+      const target = category || (await prisma.menuCategory.create({ data: { businessId: business.id, name: CATEGORY, sortOrder: Math.max(-1, ...categories.map((item) => item.sortOrder)) + 1 } }));
+      if (!category && kitchen) await prisma.posStationCategory.create({ data: { stationId: kitchen.id, categoryId: target.id } });
+      const start = products.filter((product) => product.categoryId === target.id).length;
+      await prisma.menuProduct.createMany({
+        data: fresh.map((item, index) => ({ businessId: business.id, categoryId: target.id, name: item.name, price: item.price.toFixed(2), sortOrder: start + index })),
+        skipDuplicates: true,
       });
     }
     console.log(`\n${load ? 'Listo' : 'Revisión'} en "${business.name}": ${fresh.length} extras nuevos, ${list.length - fresh.length} que ya estaban.${load ? '' : ' Agrega --cargar para guardarlos.'}`);
