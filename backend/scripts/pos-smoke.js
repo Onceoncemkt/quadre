@@ -1739,6 +1739,30 @@ async function main() {
       JSON.stringify({ before: passBefore.status, wrong: passWrong.status, short: passShort.status, changed: passChanged.status, oldMe: passOldMe.status, oldPos: passOldPos.status, newMe: passNewMe.status, oldLogin: passOldLogin.status, newLogin: passNewLogin.status }),
     );
 
+    console.log('\nRoles del equipo');
+    const roleEmail = `prueba-rol-${stamp}@quadre.test`;
+    const roleAdded = await call('POST', `/businesses/${business.id}/members`, { name: 'Gerente con acceso de más', email: roleEmail, password: 'clave-rol-12', role: 'OWNER' });
+    const roleMemberId = roleAdded.json.member?.id;
+    const mainMembership = await prisma.membership.findFirst({ where: { userId: user.id, businessId: business.id } });
+    const roleDown = await call('PATCH', `/businesses/${business.id}/members/${roleMemberId}`, { role: 'MANAGER' });
+    const roleLastOwner = await call('PATCH', `/businesses/${business.id}/members/${mainMembership.id}`, { role: 'MANAGER' });
+    const roleLogin = await call('POST', '/auth/login', { email: roleEmail, password: 'clave-rol-12' }, null);
+    const roleByManager = await call('PATCH', `/businesses/${business.id}/members/${mainMembership.id}`, { role: 'STAFF' }, roleLogin.json.token);
+    const roleSelfRemove = await call('DELETE', `/businesses/${business.id}/members/${mainMembership.id}`);
+    const roleRemoved = await call('DELETE', `/businesses/${business.id}/members/${roleMemberId}`);
+    const roleAfter = await call('GET', `/businesses/${business.id}/members`, null, roleLogin.json.token);
+    const roleUser = await prisma.user.findUnique({ where: { email: roleEmail } });
+    if (roleUser) {
+      await prisma.membership.deleteMany({ where: { userId: roleUser.id } });
+      await prisma.user.delete({ where: { id: roleUser.id } });
+    }
+    check(
+      'roles del equipo: un dueño le cambia el rol a alguien o le quita el acceso; el negocio no se queda sin dueño, nadie se quita a sí mismo y un gerente no cambia roles',
+      roleAdded.status === 201 && roleDown.status === 200 && roleDown.json.member?.role === 'MANAGER' && roleLastOwner.status === 409 && roleByManager.status === 403 &&
+        roleSelfRemove.status === 409 && roleRemoved.status === 200 && roleAfter.status === 403,
+      JSON.stringify({ added: roleAdded.status, down: roleDown.status, role: roleDown.json.member?.role, last: roleLastOwner.status, byManager: roleByManager.status, self: roleSelfRemove.status, removed: roleRemoved.status, after: roleAfter.status }),
+    );
+
     console.log('\nProductos frecuentes');
     const frequentConfig = await call('GET', `/locations/${location.id}/pos/config`);
     const frequentAll = await call('GET', `/locations/${location.id}/pos/config?all=true`);
