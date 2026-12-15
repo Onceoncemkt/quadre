@@ -4008,3 +4008,44 @@ a.pos-link {
 .pos-shell.is-dark .pos-ready-card header span {
   color: #55656d;
 }
+
+/* Sobres: de dónde salen los abonos. */
+.pos-envelope-source {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  margin: 0.75rem 0;
+}
+.pos-envelope-source > span {
+  font-weight: 600;
+}
+.pos-envelope-source .pos-hint {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+/* Comandas enviadas de una cuenta, para reimprimir una. */
+.pos-reprint {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+.pos-reprint li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.5rem 0;
+  border-top: 1px solid var(--rule);
+}
+.pos-reprint li > span {
+  display: grid;
+  gap: 0.1rem;
+  min-width: 0;
+}
+.pos-reprint small {
+  color: var(--muted);
+}

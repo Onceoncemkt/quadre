@@ -733,6 +733,7 @@ export const posApi = {
   // Descuento al personal si paga su cuenta en la semana.
   setStaffDiscount: (token: string, locationId: string, percent: number) => request<{ staffDiscountPct: number }>(token, 'PUT', `/locations/${locationId}/pos/staff-discount`, { percent }),
   // Vuelve a capturar lo último que se envió de la cuenta; queda pendiente de enviar.
+  reprintTicket: (token: string, orderId: string, sentAt?: string) => request<{ printed: number; items: number }>(token, 'POST', `/pos/orders/${orderId}/reprint`, sentAt ? { sentAt } : {}),
   repeatRound: (token: string, orderId: string) => request<{ order: Order; repeated: number }>(token, 'POST', `/pos/orders/${orderId}/repeat-round`),
   send: (token: string, orderId: string, course?: number) =>
     request<{ order: Order; sent: number; withoutStation: string[] }>(token, 'POST', `/pos/orders/${orderId}/send`, course ? { course } : {}),
@@ -831,8 +832,8 @@ export const posApi = {
   setEnvelopeGoal: (token: string, locationId: string, envelopeId: string, goal: EnvelopeGoal) => request<EnvelopeList>(token, 'PATCH', `/locations/${locationId}/pos/envelopes/${envelopeId}`, goal),
   moveEnvelope: (token: string, locationId: string, envelopeId: string, kind: 'ABONO' | 'RETIRO', amount: number, note: string, fromCash = false) =>
     request<EnvelopeList>(token, 'POST', `/locations/${locationId}/pos/envelopes/${envelopeId}/moves`, { kind, amount, note, ...(fromCash ? { fromCash: true } : {}) }),
-  fundEnvelopes: (token: string, locationId: string, moves: Array<{ envelopeId: string; amount: number }>, note: string) =>
-    request<EnvelopeList>(token, 'POST', `/locations/${locationId}/pos/envelopes-fund`, { moves, note }),
+  fundEnvelopes: (token: string, locationId: string, moves: Array<{ envelopeId: string; amount: number }>, note: string, fromCash = false) =>
+    request<EnvelopeList>(token, 'POST', `/locations/${locationId}/pos/envelopes-fund`, { moves, note, ...(fromCash ? { fromCash: true } : {}) }),
   partners: (token: string, locationId: string) => request<PartnerList>(token, 'GET', `/locations/${locationId}/pos/partners`),
   addPartner: (token: string, locationId: string, name: string) => request<PartnerList>(token, 'POST', `/locations/${locationId}/pos/partners`, { name }),
   updatePartner: (token: string, locationId: string, partnerId: string, payload: { name?: string; active?: false }) => request<PartnerList>(token, 'PATCH', `/locations/${locationId}/pos/partners/${partnerId}`, payload),
