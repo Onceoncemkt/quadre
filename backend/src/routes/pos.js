@@ -1382,9 +1382,10 @@ function placeName(order) {
   return null;
 }
 
-async function queueKitchenTickets(order, itemIds, stations) {
+async function queueKitchenTickets(order, itemIds, stations, reprint = false) {
   const withPrinter = stations.filter((station) => station.printerId);
-  if (!withPrinter.length) return;
+  if (!withPrinter.length) return 0;
+  let queued = 0;
   const printers = await prisma.posPrinter.findMany({ where: { id: { in: withPrinter.map((station) => station.printerId) } } });
   const sent = order.items.filter((item) => itemIds.includes(item.id));
   for (const station of withPrinter) {
@@ -1400,6 +1401,7 @@ async function queueKitchenTickets(order, itemIds, stations) {
         table,
         folio: order.folio,
         waiter: order.staff ? order.staff.name : order.openedBy ? order.openedBy.name : null,
+        reprint,
         items: items.map((item) => ({
           quantity: item.quantity,
           name: item.name,
@@ -1410,7 +1412,9 @@ async function queueKitchenTickets(order, itemIds, stations) {
         })),
       }),
     );
+    queued += 1;
   }
+  return queued;
 }
 
 // Estado de la impresión para la pantalla de configuración.
@@ -1893,6 +1897,30 @@ posRouter.post(
     const { items } = addItemsSchema.parse(req.body);
     const updated = await addItemsToOrder(order, location, items);
     res.status(201).json({ ok: true, order: presentOrder(updated) });
+  }),
+);
+
+// Reimprimir una comanda ya enviada: sale otra vez en la impresora de su estación, marcada como
+// reimpresión. No vuelve a mandar nada al monitor ni cambia la cuenta.
+posRouter.post(
+  '/pos/orders/:orderId/reprint',
+  posAuth,
+  handler(async (req, res) => {
+    const { order, location } = await requireOrderAccess(req.userId, req.params.orderId);
+    await requireOwnOrder(req, order, location.businessId);
+    const { sentAt } = z.object({ sentAt: z.string().datetime().optional() }).parse(req.body || {});
+    const full = await prisma.posOrder.findUnique({ where: { id: order.id }, include: orderInclude });
+    const sent = full.items.filter((item) => item.sentAt && item.status !== 'CANCELADO');
+    if (!sent.length) throw new HttpError(409, 'Esta cuenta aún no tiene una comanda enviada');
+    // Sin indicar cuál, la última que se envió.
+    const wanted = sentAt ? new Date(sentAt).getTime() : Math.max(...sent.map((item) => item.sentAt.getTime()));
+    const round = sent.filter((item) => item.sentAt.getTime() === wanted);
+    if (!round.length) throw new HttpError(404, 'Esa comanda ya no está en la cuenta');
+    const stations = await prisma.posStation.findMany({ where: { locationId: full.locationId, active: true, kind: 'PRODUCCION' } });
+    const printed = await queueKitchenTickets(full, round.map((item) => item.id), stations, true);
+    if (!printed) throw new HttpError(409, 'Esos productos salen en una estación sin impresora; se ven en el Monitor');
+    await audit(req, location, 'COMANDA_REIMPRESA', `${placeName(full) || `Cuenta ${full.folio}`}: ${round.map((item) => `${item.quantity} ${item.name}`).join(', ')}`);
+    res.json({ ok: true, printed, items: round.length });
   }),
 );
 
@@ -3674,24 +3702,33 @@ posRouter.post(
   }),
 );
 
-// Fondear varios sobres de una vez con dinero que no sale de la caja del día: no toca el arqueo.
+// Fondear varios sobres de una vez: con dinero externo (no toca el arqueo) o con la caja del día (retiro del turno).
 posRouter.post(
   '/locations/:locationId/pos/envelopes-fund',
   posAuth,
   handler(async (req, res) => {
     const location = await requireEnvelopeAdmin(req);
-    const { moves, note } = z
+    const { moves, note, fromCash } = z
       .object({
         moves: z.array(z.object({ envelopeId: z.string().trim().min(1).max(60), amount: z.coerce.number().positive().max(100000000) })).min(1).max(100),
         note: z.string().trim().min(2).max(200),
+        fromCash: z.boolean().default(false),
       })
       .parse(req.body);
     if (new Set(moves.map((move) => move.envelopeId)).size !== moves.length) throw new HttpError(400, 'Cada sobre va una sola vez');
     const envelopes = [];
     for (const move of moves) envelopes.push(await envelopeOf(location, move.envelopeId));
-    await prisma.envelopeDeposit.createMany({ data: moves.map((move) => ({ envelopeId: move.envelopeId, date: envelopeDay(), amount: fromCents(toCents(move.amount)), note })) });
     const total = moves.reduce((sum, move) => sum + toCents(move.amount), 0);
-    await audit(req, location, 'SOBRE_ABONO', `Fondeo por fuera de la caja a ${envelopes.map((envelope) => envelope.name).join(', ')}: ${note}`, { amount: fromCents(total) });
+    // Con dinero de la caja de hoy: cada abono queda como retiro del turno, igual que un abono suelto.
+    if (fromCash) {
+      const turn = await requireOpenTurn(location.id);
+      const summary = await turnSummary(turn);
+      if (total > toCents(summary.expectedCash)) throw new HttpError(400, `En caja debe haber $${summary.expectedCash}; no alcanza para apartar $${fromCents(total)}`);
+      const by = await actorName(req, null);
+      await prisma.posCashMove.createMany({ data: moves.map((move, index) => ({ locationId: location.id, kind: 'RETIRO', amount: fromCents(toCents(move.amount)), reason: `Ahorro al sobre ${envelopes[index].name}`, byName: by })) });
+    }
+    await prisma.envelopeDeposit.createMany({ data: moves.map((move) => ({ envelopeId: move.envelopeId, date: envelopeDay(), amount: fromCents(toCents(move.amount)), note })) });
+    await audit(req, location, 'SOBRE_ABONO', `Fondeo ${fromCash ? 'con la caja del día' : 'por fuera de la caja'} a ${envelopes.map((envelope) => envelope.name).join(', ')}: ${note}`, { amount: fromCents(total) });
     res.status(201).json({ ok: true, canManage: true, ...(await envelopesOf(location, true)) });
   }),
 );

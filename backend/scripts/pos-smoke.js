@@ -387,6 +387,16 @@ async function main() {
         comandaFail.status === 200 && afterFail.json.recent?.[0]?.status === 'ERROR' && afterFail.json.recent?.[0]?.error === 'Sin papel',
       why(comandaPoll),
     );
+    const reprint = await call('POST', `/pos/orders/${orderId}/reprint`, {});
+    const reprintPoll = await agent('/pos/agent/poll', {}, agentKey);
+    const reprintJob = (reprintPoll.json.jobs || []).find((job) => ticketText(job).includes('REIMPRESION'));
+    for (const job of reprintPoll.json.jobs || []) await agent(`/pos/agent/jobs/${job.id}`, { ok: true }, agentKey);
+    const reprintUnknown = await call('POST', `/pos/orders/${orderId}/reprint`, { sentAt: '2020-01-01T00:00:00.000Z' });
+    check(
+      'reimprimir comanda: la última comanda enviada vuelve a salir en su impresora marcada como reimpresión, sin tocar la cuenta, y una comanda que no existe no se imprime',
+      reprint.status === 200 && reprint.json.printed === 1 && Boolean(reprintJob) && /^Comanda/.test(reprintJob?.title || '') && reprintUnknown.status === 404,
+      JSON.stringify({ status: reprint.status, why: why(reprint), printed: reprint.json.printed, job: reprintJob?.title, unknown: reprintUnknown.status }),
+    );
 
     const stationId = station.json.station?.id;
     const tickets = await call('GET', `/pos/stations/${stationId}/tickets`);
@@ -1452,6 +1462,15 @@ async function main() {
         Math.round((Number(planTurnAfter?.cashWithdrawn) - Number(planTurn?.cashWithdrawn)) * 100) === 10000 && Math.round((Number(planTurn?.expectedCash) - Number(planTurnAfter?.expectedCash)) * 100) === 10000 &&
         planOutCash.status === 400 && planGoal.status === 200 && planMonthly?.monthly === true && planMonthly?.dueDay === 15 && planMonthly?.target === '6000.00' && Number(planMonthly?.daily) > 0,
       JSON.stringify({ created: planNew.status, why: why(planNew), row: planRow, paid: planPaid.status, whyPaid: why(planPaid), after: planAfter, goal: planGoal.status }).slice(0, 600),
+    );
+    const fundCashBefore = (await call('GET', `/locations/${location.id}/pos/turn`)).json.summary;
+    const fundCash = await call('POST', `/locations/${location.id}/pos/envelopes-fund`, { moves: [{ envelopeId: planRow?.id, amount: 50 }], note: 'Fondeo con la caja', fromCash: true });
+    const fundCashAfter = (await call('GET', `/locations/${location.id}/pos/turn`)).json.summary;
+    const fundCashTooMuch = await call('POST', `/locations/${location.id}/pos/envelopes-fund`, { moves: [{ envelopeId: planRow?.id, amount: 99999999 }], note: 'No alcanza', fromCash: true });
+    check(
+      'abonar a varios sobres con la caja del día: queda como retiro del turno, baja lo que debe haber en caja y sube el sobre, sin pasarse de lo que hay',
+      fundCash.status === 201 && Math.round((Number(fundCashBefore?.expectedCash) - Number(fundCashAfter?.expectedCash)) * 100) === 5000 && fundCashTooMuch.status === 400,
+      JSON.stringify({ status: fundCash.status, why: why(fundCash), caja: [fundCashBefore?.expectedCash, fundCashAfter?.expectedCash], demas: fundCashTooMuch.status }),
     );
 
     const loanBefore = (await call('GET', `/locations/${location.id}/pos/turn`)).json.summary;

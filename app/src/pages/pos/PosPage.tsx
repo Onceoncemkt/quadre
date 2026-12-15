@@ -1190,6 +1190,26 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
     return sent.filter((item) => item.sentAt === last)
   }, [order])
 
+  // Comandas ya enviadas de esta cuenta, la más reciente primero, para poder reimprimir una.
+  const sentRounds = useMemo(() => {
+    const rounds = new Map<string, Array<{ quantity: number; name: string }>>()
+    ;(order?.items || []).forEach((item) => {
+      if (!item.sentAt || item.status === 'CANCELADO') return
+      rounds.set(item.sentAt, [...(rounds.get(item.sentAt) || []), { quantity: item.quantity, name: item.name }])
+    })
+    return [...rounds.entries()].sort((a, b) => (a[0] < b[0] ? 1 : -1)).map(([sentAt, items]) => ({ sentAt, items }))
+  }, [order])
+  const [reprintOpen, setReprintOpen] = useState(false)
+
+  function reprintRound(sentAt: string) {
+    if (!token || !order) return
+    run(async () => {
+      await posApi.reprintTicket(token, order.id, sentAt)
+      setReprintOpen(false)
+      setNotice('Comanda reimpresa. Sale marcada como reimpresión para que no se prepare dos veces.')
+    })
+  }
+
   function repeatRound() {
     if (!token || !order) return
     run(async () => {
@@ -2749,6 +2769,24 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                           <button type="button" className="pos-link" onClick={() => setDeposit({ amount: '', method: 'EFECTIVO', tip: '' })}>
                             Registrar abono
                           </button>
+                        )}
+                        {sentRounds.length > 0 && (
+                          <button type="button" className="pos-link" aria-expanded={reprintOpen} onClick={() => setReprintOpen(!reprintOpen)}>
+                            Reimprimir comanda
+                          </button>
+                        )}
+                        {reprintOpen && (
+                          <ul className="pos-reprint">
+                            {sentRounds.map((round) => (
+                              <li key={round.sentAt}>
+                                <span>
+                                  <strong>Enviada a las {clockTime.format(new Date(round.sentAt))}</strong>
+                                  <small>{round.items.map((item) => `${item.quantity} ${item.name}`).join(', ')}</small>
+                                </span>
+                                <button type="button" className="pos-btn" disabled={busy} onClick={() => reprintRound(round.sentAt)}>Reimprimir</button>
+                              </li>
+                            ))}
+                          </ul>
                         )}
                         {!isTakeout && liveItems.some((item) => !item.paidAt) && (
                           <button type="button" className="pos-link" onClick={() => { setPassing(true); setPassIds([]); setPassTo('') }}>
