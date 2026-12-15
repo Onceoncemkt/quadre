@@ -1294,18 +1294,6 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
     })
   }
 
-  function markDelivered(ticket: ReadyTicket, itemIds?: string[]) {
-    if (!token) return
-    run(async () => {
-      await posApi.markDelivered(token, ticket.orderId, itemIds)
-      await loadFloor()
-      if (order && order.id === ticket.orderId) {
-        const data = await posApi.order(token, order.id)
-        setOrder(data.order)
-      }
-    })
-  }
-
   // ---------- Render ----------
 
   if (!locations.length) {
@@ -1352,9 +1340,8 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
   const showTakeout = sideView === 'takeout' && !editMode
   const showStaff = sideView === 'staff' && !editMode
   const shownAccount = editMode ? undefined : accounts.find((item) => sideView === `account:${item.id}`)
-  const showReady = sideView === 'ready' && !editMode
   const showBookings = sideView === 'bookings' && !editMode
-  const sideOpen = showTakeout || showStaff || showReady || showBookings || Boolean(shownAccount)
+  const sideOpen = showTakeout || showStaff || showBookings || Boolean(shownAccount)
   const ordering = Boolean(!editMode && selectedTable && order)
   const inKitchen = order ? order.items.filter((item) => item.status === 'ENVIADO').length : 0
   // Destinos para pasar productos: cualquier mesa menos esta y las de otro mesero.
@@ -1379,7 +1366,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
         </div>
         <nav className="pos-nav" aria-label="Secciones del punto de venta">
           <span className="pos-nav-item is-current" aria-current="page">Sala</span>
-          <Link to="/pos/monitor" className="pos-nav-item" onClick={(event) => { event.preventDefault(); tryLeave('/pos/monitor') }}>Cocina</Link>
+          <Link to="/pos/monitor" className="pos-nav-item" onClick={(event) => { event.preventDefault(); tryLeave('/pos/monitor') }}>Monitor</Link>
           {canManage &&
             [
               ['/pos/ventas', 'Ventas'],
@@ -1564,10 +1551,10 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
         </div>
       )}
 
-      {!editMode && readyForMe.length > 0 && !showReady && (
+      {!editMode && readyForMe.length > 0 && (
         <div className="pos-web-alert is-ready" role="status">
           <strong>Listo para llevar: {readyForMe.map((ticket) => `${ticket.place} (${ticket.items.length})`).join(', ')}</strong>
-          <button type="button" className="pos-btn" onClick={() => (ordering ? tryLeave('map') : selectTable(''), setSideView('ready'))}>Ver entregas</button>
+          <button type="button" className="pos-btn" onClick={() => { try { sessionStorage.setItem('quadre_monitor_entregas', '1') } catch { /* sin almacenamiento, abre en la primera estación */ } tryLeave('/pos/monitor') }}>Ver entregas</button>
         </div>
       )}
 
@@ -1642,10 +1629,6 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                     Reservaciones
                     {bookings.length > 0 && <span className="pos-count" aria-label={`${bookings.length} por confirmar`}>{bookings.length}</span>}
                   </button>
-                  <button type="button" className={`pos-tab pos-tab-takeout${showReady ? ' is-active' : ''}`} onClick={() => { setSideView('ready'); selectTable('') }}>
-                    Entregas
-                    {readyForMe.length > 0 && <span className="pos-count" aria-label={`${readyForMe.length} mesas con algo listo`}>{readyForMe.length}</span>}
-                  </button>
                   <button type="button" className={`pos-tab pos-tab-takeout${showTakeout ? ' is-active' : ''}`} onClick={() => { setSideView('takeout'); selectTable('') }}>
                     Para llevar y domicilio
                     {takeoutList.length > 0 && <span className="pos-count" aria-label={`${takeoutList.length} pedidos abiertos`}>{takeoutList.length}</span>}
@@ -1692,41 +1675,6 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                   posApi.reservations(token, location.id).then((data) => setBookings(data.pending)).catch(() => undefined)
                 }}
               />
-            )}
-
-            {showReady && (
-              <section className="pos-ready" aria-label="Entregas pendientes">
-                <p className="pos-hint">Lo que cocina y barra ya terminaron. Marca "Entregado" al llevarlo a la mesa.</p>
-                {!ready.length && <p className="pos-ready-empty">No hay nada esperando. Aquí aparece cada platillo en cuanto lo marcan listo.</p>}
-                <div className="pos-ready-list">
-                  {[...ready].sort((a, b) => Number(b.mine) - Number(a.mine) || b.minutes - a.minutes).map((ticket) => (
-                    <article key={ticket.orderId} className={`pos-ready-card${ticket.minutes >= 5 ? ' is-late' : ''}${staff && !staff.manager && !ticket.mine ? ' is-other' : ''}`}>
-                      <header>
-                        <h3>{ticket.place}</h3>
-                        <span className="q-mono">{ticket.minutes < 1 ? 'recién salió' : `${ticket.minutes} min esperando`}</span>
-                      </header>
-                      <p className="pos-hint">{[ticket.area, ticket.waiter ? `Atiende ${ticket.waiter}` : ''].filter(Boolean).join(', ')}</p>
-                      <ul>
-                        {ticket.items.map((item) => (
-                          <li key={item.id}>
-                            <div>
-                              <strong>{item.quantity} {item.name}</strong>
-                              {(item.details.length > 0 || item.notes) && <small>{[...item.details, item.notes].filter(Boolean).join(', ')}</small>}
-                              {item.station && <small>Sale de {item.station}</small>}
-                            </div>
-                            {ticket.items.length > 1 && (
-                              <button type="button" className="pos-link" disabled={busy} onClick={() => markDelivered(ticket, [item.id])}>Solo este</button>
-                            )}
-                          </li>
-                        ))}
-                      </ul>
-                      <button type="button" className="pos-btn pos-btn-primary pos-btn-block" disabled={busy} onClick={() => markDelivered(ticket)}>
-                        {ticket.items.length > 1 ? `Entregados (${ticket.items.length})` : 'Entregado'}
-                      </button>
-                    </article>
-                  ))}
-                </div>
-              </section>
             )}
 
             {showTakeout && (

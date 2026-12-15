@@ -76,7 +76,8 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   if (!response.ok) {
     sessionClosed(response.status, json?.code)
     const message = json?.error || json?.message || 'Error de red'
-    throw new Error(message)
+    // El estado viaja con el error para distinguir una sesión inválida de una falla de conexión.
+    throw Object.assign(new Error(message), { status: response.status })
   }
   return json
 }

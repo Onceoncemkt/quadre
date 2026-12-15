@@ -24,7 +24,7 @@ export function PosNav({ current }: { current: PosSection }) {
   return (
     <nav className="pos-nav" aria-label="Secciones del punto de venta">
       <Link to="/pos" className="pos-nav-item">Sala</Link>
-      <Link to="/pos/monitor" className="pos-nav-item">Cocina</Link>
+      <Link to="/pos/monitor" className="pos-nav-item">Monitor</Link>
       {visible.map((section) =>
         section.id === current ? (
           <span key={section.id} className="pos-nav-item is-current" aria-current="page">{section.label}</span>
