@@ -6,6 +6,7 @@ import type { ExpenseHistory } from '../../lib/posApi'
 import { getPosStaff } from '../../lib/posStaff'
 import { PosNav } from './PosNav'
 import { Toast } from './Toast'
+import { usePosLocationId } from '../../lib/posLocation'
 import './pos.css'
 
 const money = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' })
@@ -47,7 +48,7 @@ export function GastosPage() {
       ),
     [memberships],
   )
-  const [locationId, setLocationId] = useState('')
+  const [locationId, setLocationId] = usePosLocationId()
   const location = locations.find((item) => item.id === locationId) || locations[0]
   const canManage = !getPosStaff() && Boolean(location && managerRoles.includes(location.role))
   const [from, setFrom] = useState(presets[2].from)

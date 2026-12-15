@@ -173,4 +173,75 @@ businessMembersRouter.get(
   },
 );
 
+const updateMemberSchema = z.object({ role: z.enum(['OWNER', 'ADMIN', 'MANAGER', 'STAFF']) });
+
+// Un negocio siempre conserva al menos un dueño: no se puede bajar de rol ni quitar al último.
+async function lastOwner(businessId, membership) {
+  if (membership.role !== 'OWNER') return false;
+  const owners = await prisma.membership.count({ where: { businessId, role: 'OWNER' } });
+  return owners <= 1;
+}
+
+// Cambiar el rol de alguien del equipo. Solo un dueño.
+businessMembersRouter.patch(
+  '/businesses/:businessId/members/:memberId',
+  authMiddleware,
+  requireRole((req) => req.params.businessId, ['OWNER']),
+  async (req, res, next) => {
+    try {
+      const parsed = updateMemberSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ ok: false, error: 'Rol inválido' });
+        return;
+      }
+      const { businessId, memberId } = req.params;
+      const membership = await prisma.membership.findFirst({ where: { id: memberId, businessId }, include: { user: { select: { name: true, email: true } }, location: { select: { name: true } } } });
+      if (!membership) {
+        res.status(404).json({ ok: false, error: 'Esa persona no pertenece a este negocio' });
+        return;
+      }
+      if (parsed.data.role !== 'OWNER' && (await lastOwner(businessId, membership))) {
+        res.status(409).json({ ok: false, error: 'Es el único dueño del negocio. Agrega primero a otro dueño.' });
+        return;
+      }
+      const updated = await prisma.membership.update({ where: { id: membership.id }, data: { role: parsed.data.role } });
+      res.status(200).json({
+        ok: true,
+        member: { id: updated.id, name: membership.user.name, email: membership.user.email, role: updated.role, locationId: updated.locationId, locationName: membership.location?.name || null },
+      });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+// Quitar a alguien del negocio. Su cuenta sigue existiendo; solo pierde el acceso a este negocio.
+businessMembersRouter.delete(
+  '/businesses/:businessId/members/:memberId',
+  authMiddleware,
+  requireRole((req) => req.params.businessId, ['OWNER']),
+  async (req, res, next) => {
+    try {
+      const { businessId, memberId } = req.params;
+      const membership = await prisma.membership.findFirst({ where: { id: memberId, businessId } });
+      if (!membership) {
+        res.status(404).json({ ok: false, error: 'Esa persona no pertenece a este negocio' });
+        return;
+      }
+      if (membership.userId === req.userId) {
+        res.status(409).json({ ok: false, error: 'No puedes quitarte a ti mismo. Pídeselo a otro dueño.' });
+        return;
+      }
+      if (await lastOwner(businessId, membership)) {
+        res.status(409).json({ ok: false, error: 'Es el único dueño del negocio. Agrega primero a otro dueño.' });
+        return;
+      }
+      await prisma.membership.delete({ where: { id: membership.id } });
+      res.status(200).json({ ok: true });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
 module.exports = { businessMembersRouter };

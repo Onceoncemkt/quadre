@@ -29,6 +29,8 @@ import {
   getBusinessItems,
   getDashboardSummary,
   getBusinessMembers,
+  updateBusinessMember,
+  removeBusinessMember,
   getBusinessPayables,
   getLocationExpenses,
   getLocationPnl,
@@ -902,6 +904,10 @@ export function AppShellPage() {
   const [teamMembers, setTeamMembers] = useState<BusinessMember[]>([])
   const [loadingTeam, setLoadingTeam] = useState(false)
   const [teamError, setTeamError] = useState('')
+  // Cambiar rol o quitar a alguien: solo un dueño. `memberBusy` es la fila que se está guardando.
+  const [memberBusy, setMemberBusy] = useState('')
+  const [memberNote, setMemberNote] = useState('')
+  const [memberToRemove, setMemberToRemove] = useState('')
   const [showAddMemberForm, setShowAddMemberForm] = useState(false)
   const [savingMember, setSavingMember] = useState(false)
   const [addMemberError, setAddMemberError] = useState('')
@@ -7816,6 +7822,7 @@ export function AppShellPage() {
 
       {loadingTeam ? <p>Cargando equipo...</p> : null}
       {teamError ? <p className="q-error-text">{teamError}</p> : null}
+      {memberNote ? <p className="q-muted" role="status">{memberNote}</p> : null}
 
       {!loadingTeam && !teamError && !teamMembers.length ? (
         <section className="q-card q-empty-state">
@@ -7833,6 +7840,7 @@ export function AppShellPage() {
                 <th>Email</th>
                 <th>Rol</th>
                 <th>Sucursal</th>
+                {selectedBusinessMembership?.role === 'OWNER' ? <th>Acceso</th> : null}
               </tr>
             </thead>
             <tbody>
@@ -7840,8 +7848,38 @@ export function AppShellPage() {
                 <tr key={member.id}>
                   <td>{member.name}</td>
                   <td>{member.email}</td>
-                  <td>{formatTeamRole(member.role)}</td>
+                  <td>
+                    {selectedBusinessMembership?.role === 'OWNER' ? (
+                      <select
+                        aria-label={`Rol de ${member.name}`}
+                        value={member.role}
+                        disabled={memberBusy === member.id}
+                        onChange={(event) => handleMemberRole(member, event.target.value as BusinessMember['role'])}
+                      >
+                        <option value="OWNER">Dueño</option>
+                        <option value="ADMIN">Administrador</option>
+                        <option value="MANAGER">Gerente</option>
+                        <option value="STAFF">Operativo</option>
+                      </select>
+                    ) : (
+                      formatTeamRole(member.role)
+                    )}
+                  </td>
                   <td>{member.locationName || 'Todas'}</td>
+                  {selectedBusinessMembership?.role === 'OWNER' ? (
+                    <td>
+                      {member.email === user?.email ? (
+                        'Tu cuenta'
+                      ) : memberToRemove === member.id ? (
+                        <>
+                          <button type="button" className="q-link-btn q-link-danger" disabled={memberBusy === member.id} onClick={() => handleMemberRemove(member)}>Sí, quitar</button>{' '}
+                          <button type="button" className="q-link-btn" onClick={() => setMemberToRemove('')}>No</button>
+                        </>
+                      ) : (
+                        <button type="button" className="q-link-btn q-link-danger" onClick={() => setMemberToRemove(member.id)}>Quitar acceso</button>
+                      )}
+                    </td>
+                  ) : null}
                 </tr>
               ))}
             </tbody>
@@ -7850,6 +7888,39 @@ export function AppShellPage() {
       ) : null}
     </section>
   )
+
+  async function handleMemberRole(member: BusinessMember, role: BusinessMember['role']) {
+    if (!token || !selectedBusinessId || role === member.role) return
+    setMemberBusy(member.id)
+    setTeamError('')
+    setMemberNote('')
+    try {
+      await updateBusinessMember({ token, businessId: selectedBusinessId, memberId: member.id, role })
+      await refreshTeamMembers()
+      setMemberNote(`${member.name} ahora tiene el rol ${formatTeamRole(role)}. El cambio aplica la próxima vez que abra Quadre.`)
+      if (member.email === user?.email) await refreshMe()
+    } catch (error) {
+      setMemberNote(error instanceof Error ? error.message : 'No se pudo cambiar el rol')
+    } finally {
+      setMemberBusy('')
+    }
+  }
+
+  async function handleMemberRemove(member: BusinessMember) {
+    if (!token || !selectedBusinessId) return
+    setMemberBusy(member.id)
+    setMemberNote('')
+    try {
+      await removeBusinessMember({ token, businessId: selectedBusinessId, memberId: member.id })
+      await refreshTeamMembers()
+      setMemberNote(`${member.name} ya no tiene acceso a este negocio.`)
+    } catch (error) {
+      setMemberNote(error instanceof Error ? error.message : 'No se pudo quitar el acceso')
+    } finally {
+      setMemberBusy('')
+      setMemberToRemove('')
+    }
+  }
 
   async function handleCreateMember(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()

@@ -1221,6 +1221,14 @@ export async function createBusinessMember({
   })
 }
 
+export async function updateBusinessMember({ token, businessId, memberId, role }: { token: string; businessId: string; memberId: string; role: BusinessMember['role'] }) {
+  return request<{ member: BusinessMember }>(`/businesses/${businessId}/members/${memberId}`, { method: 'PATCH', token, body: { role } })
+}
+
+export async function removeBusinessMember({ token, businessId, memberId }: { token: string; businessId: string; memberId: string }) {
+  return request<Record<string, never>>(`/businesses/${businessId}/members/${memberId}`, { method: 'DELETE', token })
+}
+
 export type ShiftClosingLine = {
   id: string
   channel: 'PISO' | 'RAPPI' | 'UBER_EATS' | 'DIDI_FOOD' | 'EVENTO' | 'OTRO'

@@ -13,6 +13,8 @@ import { CostingPanel } from './CostingPanel'
 import { getPosStaff } from '../../lib/posStaff'
 import { useAuth } from '../../state/auth'
 import { Toast } from './Toast'
+import { usePosLocationId } from '../../lib/posLocation'
+import { canSetupRole } from '../../lib/posLocation'
 import './pos.css'
 
 const managerRoles = ['OWNER', 'ADMIN', 'MANAGER']
@@ -188,11 +190,13 @@ const managerAreas = ['Gerente', 'Administración']
 // Quien se dio de alta antes de que hubiera áreas se acomoda por lo que ya se sabe de él.
 const areaOf = (member: StaffMember) => (staffAreas.includes(member.position) ? member.position : member.posManager ? 'Gerente' : member.hasPin ? 'Mesas' : 'Cocina')
 
-function StaffRow({ member, busy, onSave, onRemove }: { member: StaffMember; busy: boolean; onSave: (payload: { pin?: string | null; posManager?: boolean; position?: string; houseAccount?: boolean; canCharge?: boolean }, done: string) => void; onRemove: () => void }) {
+function StaffRow({ member, busy, canSetup, onSave, onRemove }: { member: StaffMember; busy: boolean; canSetup: boolean; onSave: (payload: { pin?: string | null; posManager?: boolean; position?: string; houseAccount?: boolean; canCharge?: boolean }, done: string) => void; onRemove: () => void }) {
   const [pin, setPin] = useState('')
   const [confirming, setConfirming] = useState(false)
   // La fila muestra lo esencial; lo demás se abre al tocar Editar.
   const [open, setOpen] = useState(false)
+  // Quien autoriza, cobra o tiene cuenta de la casa solo lo cambia un dueño o administrador.
+  const locked = !canSetup && Boolean(member.posManager || member.canCharge || member.houseAccount)
   return (
     <li className="pos-cfg-row pos-staff-row">
       <span className="pos-staff-name">
@@ -200,8 +204,12 @@ function StaffRow({ member, busy, onSave, onRemove }: { member: StaffMember; bus
         <span className="pos-hint">{areaOf(member)}{managerAreas.includes(areaOf(member)) ? ', puede autorizar' : ''}{member.hasPin ? (member.canCharge ? ', puede cobrar' : ', no cobra: solo imprime la cuenta') : ''}{member.houseAccount ? ', cuenta de la casa al 100%' : ''}</span>
       </span>
       <span className={`pos-chip${member.hasPin ? ' is-listo' : ''}`}>{member.hasPin ? 'Con PIN' : 'Sin PIN'}</span>
-      <button type="button" className="pos-btn" aria-expanded={open} onClick={() => { setOpen(!open); setConfirming(false) }}>{open ? 'Cerrar' : 'Editar'}</button>
-      {open && (
+      {locked ? (
+        <span className="pos-hint">Lo cambia un dueño o administrador</span>
+      ) : (
+        <button type="button" className="pos-btn" aria-expanded={open} onClick={() => { setOpen(!open); setConfirming(false) }}>{open ? 'Cerrar' : 'Editar'}</button>
+      )}
+      {open && !locked && (
       <div className="pos-staff-card">
       <input
         aria-label={`PIN nuevo para ${member.name}`}
@@ -215,11 +223,11 @@ function StaffRow({ member, busy, onSave, onRemove }: { member: StaffMember; bus
         Guardar PIN
       </button>
       <select aria-label={`Área de ${member.name}`} disabled={busy} value={areaOf(member)} onChange={(event) => onSave({ position: event.target.value }, `${member.name} ahora es de ${event.target.value}`)}>
-        {staffAreas.map((area) => (
+        {staffAreas.filter((area) => canSetup || !managerAreas.includes(area)).map((area) => (
           <option key={area} value={area}>{area}</option>
         ))}
       </select>
-      {member.hasPin && (
+      {canSetup && member.hasPin && (
         <button
           type="button"
           className={`pos-tab${member.canCharge ? ' is-active' : ''}`}
@@ -231,6 +239,7 @@ function StaffRow({ member, busy, onSave, onRemove }: { member: StaffMember; bus
           Puede cobrar
         </button>
       )}
+      {canSetup && (
       <button
         type="button"
         className={`pos-tab${member.houseAccount ? ' is-active' : ''}`}
@@ -241,6 +250,7 @@ function StaffRow({ member, busy, onSave, onRemove }: { member: StaffMember; bus
       >
         Cuenta de la casa 100%
       </button>
+      )}
       {member.hasPin && (
         <button type="button" className="pos-btn pos-btn-danger" disabled={busy} onClick={() => onSave({ pin: null }, 'PIN eliminado')}>
           Quitar PIN
@@ -424,6 +434,50 @@ const weekDays = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes
 const weekOrder = [1, 2, 3, 4, 5, 6, 0]
 
 // Parte de sus propinas que cada mesero entrega a barra y cocina, por día.
+// Descuento al personal: cuánto se rebaja a la cuenta de un empleado si la paga en la semana.
+function StaffDiscountCard({ token, locationId, initial }: { token: string; locationId: string; initial: number }) {
+  const [text, setText] = useState(String(initial))
+  const [saved, setSaved] = useState(initial)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [done, setDone] = useState(false)
+  const percent = Number(text)
+  const valid = text.trim() !== '' && Number.isInteger(percent) && percent >= 0 && percent <= 100
+
+  async function save(event: FormEvent) {
+    event.preventDefault()
+    if (!valid) return
+    setBusy(true)
+    setError('')
+    setDone(false)
+    try {
+      const data = await posApi.setStaffDiscount(token, locationId, percent)
+      setSaved(data.staffDiscountPct)
+      setDone(true)
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'No se pudo guardar')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <section className="pos-card" aria-label="Descuento al personal">
+      <h2>Descuento al personal</h2>
+      <p className="pos-hint">Porcentaje que se descuenta a la cuenta de un empleado si la paga dentro de la semana. Las promociones y lo que pase de la semana se cobran completos. Hoy es {saved}%.</p>
+      <form className="pos-inline-form" onSubmit={save}>
+        <label className="pos-field">
+          Descuento %
+          <input type="number" min={0} max={100} step={1} inputMode="numeric" value={text} onChange={(event) => setText(event.target.value)} />
+        </label>
+        <button type="submit" className="pos-btn pos-btn-primary" disabled={busy || !valid || percent === saved}>Guardar</button>
+      </form>
+      {error && <p className="pos-error" role="alert">{error}</p>}
+      {done && <p className="pos-hint" role="status">Guardado. Las cuentas de empleado abiertas ya usan {saved}%.</p>}
+    </section>
+  )
+}
+
 function TipShareCard({ token, locationId }: { token: string; locationId: string }) {
   const [days, setDays] = useState<string[] | null>(null)
   const [saved, setSaved] = useState('')
@@ -704,7 +758,7 @@ export function ConfigPage({ section = 'config' }: { section?: 'menu' | 'cliente
       ),
     [memberships],
   )
-  const [locationId, setLocationId] = useState('')
+  const [locationId, setLocationId] = usePosLocationId()
   const location = locations.find((item) => item.id === locationId) || locations[0]
   // Con un mesero identificado por PIN, sus permisos mandan sobre los de la cuenta.
   const staff = getPosStaff()
@@ -712,6 +766,8 @@ export function ConfigPage({ section = 'config' }: { section?: 'menu' | 'cliente
   const canManage = !staff && Boolean(location && managerRoles.includes(location.role))
 
   const [config, setConfig] = useState<AdminConfig | null>(null)
+  // La gerencia opera el equipo de piso; menú, estaciones, impresoras y reglas son de dueños y administradores.
+  const canSetup = canSetupRole(location?.role)
   const [tab, setTab] = useState<'menu' | 'options' | 'costing' | 'stations' | 'team' | 'customers' | 'print'>(section === 'menu' ? 'menu' : section === 'clientes' ? 'customers' : 'team')
   const [print, setPrint] = useState<PrintSettings | null>(null)
   const [tipsText, setTipsText] = useState('')
@@ -790,7 +846,7 @@ export function ConfigPage({ section = 'config' }: { section?: 'menu' | 'cliente
           <span className="pos-place">{location.name}</span>
         </div>
         <PosNav current={section} />
-        {section === 'menu' && (
+        {section === 'menu' && canSetup && (
           <div className="pos-tabs">
             <button type="button" className={`pos-tab${tab === 'menu' ? ' is-active' : ''}`} onClick={() => setTab('menu')}>Productos</button>
             <button type="button" className={`pos-tab${tab === 'options' ? ' is-active' : ''}`} onClick={() => setTab('options')}>Opciones</button>
@@ -800,8 +856,8 @@ export function ConfigPage({ section = 'config' }: { section?: 'menu' | 'cliente
         {section === 'config' && (
           <div className="pos-tabs">
             <button type="button" className={`pos-tab${tab === 'team' ? ' is-active' : ''}`} onClick={() => setTab('team')}>Equipo</button>
-            <button type="button" className={`pos-tab${tab === 'stations' ? ' is-active' : ''}`} onClick={() => setTab('stations')}>Estaciones</button>
-            <button type="button" className={`pos-tab${tab === 'print' ? ' is-active' : ''}`} onClick={() => setTab('print')}>Impresión y pedidos web</button>
+            {canSetup && <button type="button" className={`pos-tab${tab === 'stations' ? ' is-active' : ''}`} onClick={() => setTab('stations')}>Estaciones</button>}
+            {canSetup && <button type="button" className={`pos-tab${tab === 'print' ? ' is-active' : ''}`} onClick={() => setTab('print')}>Impresión y pedidos web</button>}
           </div>
         )}
         <div className="pos-top-actions">
@@ -826,7 +882,7 @@ export function ConfigPage({ section = 'config' }: { section?: 'menu' | 'cliente
         </p>
       )}
 
-      {tab === 'menu' && (
+      {canSetup && tab === 'menu' && (
         <div className="pos-body">
           <section className="pos-card" aria-label="Categorías">
             <h2>Categorías</h2>
@@ -938,6 +994,7 @@ export function ConfigPage({ section = 'config' }: { section?: 'menu' | 'cliente
                 key={member.id}
                 member={member}
                 busy={busy}
+                canSetup={canSetup}
                 onSave={(payload, done) => save(() => posApi.staffPatch(token, businessId, member.id, payload), done)}
                 onRemove={() => save(() => posApi.staffRemove(token, businessId, member.id), 'Eliminado del equipo')}
               />
@@ -955,7 +1012,7 @@ export function ConfigPage({ section = 'config' }: { section?: 'menu' | 'cliente
               onChange={(event) => setNewMember((previous) => ({ ...previous, pin: event.target.value.replace(/\D/g, '').slice(0, 4) }))}
             />
             <select aria-label="Área de la persona nueva" value={newMember.position} onChange={(event) => setNewMember((previous) => ({ ...previous, position: event.target.value }))}>
-              {staffAreas.map((area) => (
+              {staffAreas.filter((area) => canSetup || !managerAreas.includes(area)).map((area) => (
                 <option key={area} value={area}>{area}</option>
               ))}
             </select>
@@ -1000,7 +1057,7 @@ export function ConfigPage({ section = 'config' }: { section?: 'menu' | 'cliente
                 Crear enlace
               </button>
             )}
-            {linkCode && !confirmNewLink && (
+            {linkCode && !confirmNewLink && canSetup && (
               <button type="button" className="pos-link" onClick={() => setConfirmNewLink(true)}>Cambiar por un enlace nuevo</button>
             )}
             {linkCode && confirmNewLink && (
@@ -1017,16 +1074,18 @@ export function ConfigPage({ section = 'config' }: { section?: 'menu' | 'cliente
       )}
 
       {tab === 'team' && token && !getPosStaff() && <PasswordCard token={token} onChanged={setToken} />}
-      {tab === 'team' && token && location && <AccountsCard token={token} locationId={location.id} />}
-      {tab === 'team' && token && location && <TipShareCard token={token} locationId={location.id} />}
+      {tab === 'team' && canSetup && token && location && <StaffDiscountCard key={`${location.id}-${config?.staffDiscountPct ?? ''}`} token={token} locationId={location.id} initial={config?.staffDiscountPct ?? 50} />}
+      {tab === 'team' && canSetup && token && location && <AccountsCard token={token} locationId={location.id} />}
+      {tab === 'team' && canSetup && token && location && <TipShareCard token={token} locationId={location.id} />}
+      {!canSetup && section === 'menu' && <p className="pos-alert" role="status">El menú y los precios los cambia un dueño o administrador.</p>}
       {tab === 'print' && token && location && <TableQrCard token={token} locationId={location.id} place={location.name} />}
       {tab === 'print' && token && location && <SummaryCard token={token} locationId={location.id} />}
 
-      {tab === 'options' && (
+      {canSetup && tab === 'options' && (
         <ModifiersPanel token={token} businessId={businessId} groups={config?.modifierGroups || []} categories={categories} busy={busy} save={save} />
       )}
 
-      {tab === 'costing' && businessId && <CostingPanel token={token} businessId={businessId} />}
+      {canSetup && tab === 'costing' && businessId && <CostingPanel token={token} businessId={businessId} />}
 
       {tab === 'customers' && token && location && <CustomersPanel token={token} locationId={location.id} />}
 

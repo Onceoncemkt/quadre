@@ -1589,6 +1589,29 @@ async function main() {
       JSON.stringify({ part: partPrint.status, partText: partText.includes('cuenta parcial'), many: partTooMany.status, printed: afterPart?.billPrinted, all: depAll.status, dep: dep.status, why: why(dep).slice(0, 160), due: dep.json.order?.due, full: fullPrint.status, texts: [fullText.includes('Pagado'), fullText.includes('Resta')], byItem: depByItem.status, wrong: depWrong.status, rest: depRest.status, whyRest: why(depRest).slice(0, 160) }),
     );
 
+    console.log('\nRepetir ronda');
+    const tokenForRound = staffToken;
+    staffToken = '';
+    const roundOrder = await call('POST', `/locations/${location.id}/pos/orders`, { type: 'PARA_LLEVAR', customerName: 'Otra ronda' });
+    const roundId = roundOrder.json.order?.id;
+    const roundEarly = await call('POST', `/pos/orders/${roundId}/repeat-round`);
+    await call('POST', `/pos/orders/${roundId}/items`, { items: [{ productId: cerveza.json.product?.id, quantity: 1 }] });
+    await call('POST', `/pos/orders/${roundId}/send`);
+    await call('POST', `/pos/orders/${roundId}/items`, { items: [{ productId: cerveza.json.product?.id, quantity: 2, notes: 'Bien fría' }] });
+    await call('POST', `/pos/orders/${roundId}/send`);
+    const roundBefore = (await call('GET', `/pos/orders/${roundId}`)).json.order;
+    const roundAgain = await call('POST', `/pos/orders/${roundId}/repeat-round`);
+    const roundNew = (roundAgain.json.order?.items || []).filter((item) => item.status === 'CAPTURADO');
+    await call('POST', `/pos/orders/${roundId}/send`);
+    const roundPaid = await call('POST', `/pos/orders/${roundId}/pay`, { payments: [{ method: 'TRANSFERENCIA', amount: Number(roundAgain.json.order?.total) }] });
+    staffToken = tokenForRound;
+    check(
+      'repetir ronda: vuelve a capturar solo lo último que se envió, con su cantidad y su nota, y lo deja pendiente de enviar; sin nada enviado no hay ronda que repetir',
+      roundEarly.status === 409 && roundAgain.status === 201 && roundAgain.json.repeated === 1 && roundNew.length === 1 && roundNew[0].quantity === 2 && roundNew[0].notes === 'Bien fría' &&
+        Math.round(Number(roundAgain.json.order?.total) * 100) === Math.round((Number(roundBefore?.total) / 3) * 5 * 100) && roundPaid.status === 200,
+      JSON.stringify({ early: roundEarly.status, again: roundAgain.status, why: why(roundAgain).slice(0, 160), repeated: roundAgain.json.repeated, nuevos: roundNew.length, total: roundAgain.json.order?.total, antes: roundBefore?.total, paid: roundPaid.status }),
+    );
+
     console.log('\nQuién cobra');
     const tokenForCharge = staffToken;
     staffToken = '';
@@ -1737,6 +1760,71 @@ async function main() {
         passOldMe.status === 401 && passOldMe.json.code === 'SESION_CERRADA' && passOldPos.status === 401 && passNewMe.status === 200 && passOldLogin.status === 401 && passNewLogin.status === 200 && passMain.status === 200 &&
         ownerAdded.status === 201 && ownerAdded.json.member?.role === 'OWNER' && ownerUser?.memberships?.[0]?.role === 'OWNER' && ownerUser?.memberships?.[0]?.locationId === null,
       JSON.stringify({ before: passBefore.status, wrong: passWrong.status, short: passShort.status, changed: passChanged.status, oldMe: passOldMe.status, oldPos: passOldPos.status, newMe: passNewMe.status, oldLogin: passOldLogin.status, newLogin: passNewLogin.status }),
+    );
+
+    console.log('\nRoles del equipo');
+    const roleEmail = `prueba-rol-${stamp}@quadre.test`;
+    const roleAdded = await call('POST', `/businesses/${business.id}/members`, { name: 'Gerente con acceso de más', email: roleEmail, password: 'clave-rol-12', role: 'OWNER' });
+    const roleMemberId = roleAdded.json.member?.id;
+    const mainMembership = await prisma.membership.findFirst({ where: { userId: user.id, businessId: business.id } });
+    const roleDown = await call('PATCH', `/businesses/${business.id}/members/${roleMemberId}`, { role: 'MANAGER' });
+    const roleLastOwner = await call('PATCH', `/businesses/${business.id}/members/${mainMembership.id}`, { role: 'MANAGER' });
+    const roleLogin = await call('POST', '/auth/login', { email: roleEmail, password: 'clave-rol-12' }, null);
+    const roleByManager = await call('PATCH', `/businesses/${business.id}/members/${mainMembership.id}`, { role: 'STAFF' }, roleLogin.json.token);
+    const roleSelfRemove = await call('DELETE', `/businesses/${business.id}/members/${mainMembership.id}`);
+    const roleRemoved = await call('DELETE', `/businesses/${business.id}/members/${roleMemberId}`);
+    const roleAfter = await call('GET', `/businesses/${business.id}/members`, null, roleLogin.json.token);
+    const roleUser = await prisma.user.findUnique({ where: { email: roleEmail } });
+    if (roleUser) {
+      await prisma.membership.deleteMany({ where: { userId: roleUser.id } });
+      await prisma.user.delete({ where: { id: roleUser.id } });
+    }
+    check(
+      'roles del equipo: un dueño le cambia el rol a alguien o le quita el acceso; el negocio no se queda sin dueño, nadie se quita a sí mismo y un gerente no cambia roles',
+      roleAdded.status === 201 && roleDown.status === 200 && roleDown.json.member?.role === 'MANAGER' && roleLastOwner.status === 409 && roleByManager.status === 403 &&
+        roleSelfRemove.status === 409 && roleRemoved.status === 200 && roleAfter.status === 403,
+      JSON.stringify({ added: roleAdded.status, down: roleDown.status, role: roleDown.json.member?.role, last: roleLastOwner.status, byManager: roleByManager.status, self: roleSelfRemove.status, removed: roleRemoved.status, after: roleAfter.status }),
+    );
+
+    console.log('\nGerencia con cuenta');
+    const tokenForMgr = staffToken;
+    staffToken = '';
+    const mgrEmail = `prueba-gerente-${stamp}@quadre.test`;
+    await call('POST', `/businesses/${business.id}/members`, { name: 'Gerente con cuenta', email: mgrEmail, password: 'clave-gerente-1', role: 'MANAGER' });
+    const mgr = (await call('POST', '/auth/login', { email: mgrEmail, password: 'clave-gerente-1' }, null)).json.token;
+    const mgrSales = await call('GET', `/locations/${location.id}/pos/sales`, null, mgr);
+    const mgrEnvelopes = await call('GET', `/locations/${location.id}/pos/envelopes`, null, mgr);
+    const mgrCard = await call('GET', `/locations/${location.id}/pos/card-balance`, null, mgr);
+    const mgrArea = await call('POST', `/locations/${location.id}/pos/areas`, { name: 'Área de la gerente' }, mgr);
+    if (mgrArea.json.area?.id) await call('DELETE', `/pos/areas/${mgrArea.json.area.id}`, null, mgr);
+    const mgrPrice = await call('PATCH', `/businesses/${business.id}/menu/products/${cerveza.json.product?.id}`, { price: 1 }, mgr);
+    const mgrCategory = await call('POST', `/businesses/${business.id}/menu/categories`, { name: 'No debe crearse' }, mgr);
+    const mgrFee = await call('PUT', `/locations/${location.id}/pos/card-fee`, { percent: 1 }, mgr);
+    const mgrPrint = await call('PUT', `/locations/${location.id}/pos/print`, {}, mgr);
+    const mgrWaiter = await call('POST', `/businesses/${business.id}/pos/staff`, { name: 'Mesero de la gerente', pin: '6543' }, mgr);
+    const mgrBoss = await call('POST', `/businesses/${business.id}/pos/staff`, { name: 'Otro gerente', pin: '6544', position: 'Gerente' }, mgr);
+    const mgrGrant = await call('PATCH', `/businesses/${business.id}/pos/staff/${mgrWaiter.json.staff?.id}`, { canCharge: true }, mgr);
+    const mgrTakeover = await call('PATCH', `/businesses/${business.id}/pos/staff/${boss.json.staff?.id}`, { pin: '6545' }, mgr);
+    const mgrPin = await call('PATCH', `/businesses/${business.id}/pos/staff/${mgrWaiter.json.staff?.id}`, { pin: '6546' }, mgr);
+    const mgrRate = await call('PATCH', `/businesses/${business.id}/employees/${mgrWaiter.json.staff?.id}`, { hourlyRate: 999 }, mgr);
+    const mgrSchedule = await call('PUT', `/employees/${mgrWaiter.json.staff?.id}/schedule`, { schedule: [] }, mgr);
+    const mgrDiscount = await call('PUT', `/locations/${location.id}/pos/staff-discount`, { percent: 90 }, mgr);
+    const ownerDiscount = await call('PUT', `/locations/${location.id}/pos/staff-discount`, { percent: 25 });
+    const discountConfig = await call('GET', `/locations/${location.id}/pos/config`);
+    await call('PUT', `/locations/${location.id}/pos/staff-discount`, { percent: 50 });
+    await call('DELETE', `/businesses/${business.id}/pos/staff/${mgrWaiter.json.staff?.id}`);
+    const mgrUser = await prisma.user.findUnique({ where: { email: mgrEmail } });
+    if (mgrUser) {
+      await prisma.membership.deleteMany({ where: { userId: mgrUser.id } });
+      await prisma.user.delete({ where: { id: mgrUser.id } });
+    }
+    staffToken = tokenForMgr;
+    check(
+      'gerencia con cuenta: ve ventas, sobres y tarjeta, arma el mapa y da de alta meseros con PIN; no cambia menú ni precios, comisión, impresión, sueldos ni horarios, ni reparte permisos de autorizar o cobrar; el descuento al personal lo fija la administración por sucursal',
+      mgrSales.status === 200 && mgrEnvelopes.status === 200 && mgrCard.status === 200 && mgrArea.status === 201 && mgrWaiter.status === 201 && mgrPin.status === 200 &&
+        mgrPrice.status === 403 && mgrCategory.status === 403 && mgrFee.status === 403 && mgrPrint.status === 403 && mgrBoss.status === 403 && mgrGrant.status === 403 && mgrTakeover.status === 403 &&
+        mgrRate.status === 403 && mgrSchedule.status === 403 && mgrDiscount.status === 403 && ownerDiscount.status === 200 && discountConfig.json.staffDiscountPct === 25,
+      JSON.stringify({ sales: mgrSales.status, env: mgrEnvelopes.status, card: mgrCard.status, area: mgrArea.status, waiter: mgrWaiter.status, pin: mgrPin.status, price: mgrPrice.status, cat: mgrCategory.status, fee: mgrFee.status, print: mgrPrint.status, boss: mgrBoss.status, grant: mgrGrant.status, takeover: mgrTakeover.status, rate: mgrRate.status, schedule: mgrSchedule.status, discount: mgrDiscount.status, owner: ownerDiscount.status, pct: discountConfig.json.staffDiscountPct }),
     );
 
     console.log('\nProductos frecuentes');

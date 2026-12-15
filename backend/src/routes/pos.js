@@ -18,6 +18,10 @@ const { kitchenTicket, billTicket, testTicket, webOrderTicket, turnTicket } = re
 
 const posRouter = Router();
 const managerRoles = ['OWNER', 'ADMIN', 'MANAGER'];
+// Armar el negocio (menú y precios, estaciones, impresoras, enlaces, reglas de dinero) es de
+// dueños y administradores. La gerencia opera: turno, ventas, sobres, tarjeta, nómina y mapa.
+const setupRoles = ['OWNER', 'ADMIN'];
+const setupOnly = 'Esto lo configura un dueño o administrador';
 const openOrderStatuses = ['ABIERTA', 'PIDIO_CUENTA'];
 const id = z.string().trim().min(1);
 
@@ -495,6 +499,9 @@ async function pinTaken(businessId, pinValue, exceptId) {
 // entra a todas. Sin PIN (cuenta de administración) no hay restricción.
 const billPrintedMessage = 'La cuenta ya se imprimió: el descuento o la cortesía se ponen antes de imprimirla';
 
+// Personal con permisos delicados: autoriza descuentos, cobra o consume al 100%.
+const staffIsProtected = (employee) => Boolean(employee.posManager || employee.posCanCharge || employee.posHouseAccount);
+
 // Cobrar es de la caja (la cuenta de administración, sin PIN) y de quien tenga el permiso.
 // Con PIN y sin permiso solo se imprime la cuenta.
 function requireCanCharge(staff) {
@@ -559,6 +566,8 @@ function mexicoWeekStart(now = new Date()) {
 // Descuento de la semana: 50% en cuentas de empleado; en las comunes, el que
 // tenga configurado la cuenta (10% si no se ha tocado).
 const tabPctOf = (order) => (Number.isInteger(order.tabPct) ? order.tabPct : order.type === 'CUENTA' ? 10 : 50);
+// Descuento al personal de la sucursal si paga en la semana; 50% mientras no se cambie.
+const staffPctOf = (location) => (Number.isInteger(location.posStaffDiscountPct) ? location.posStaffDiscountPct : 50);
 
 function employeeDeal(items, now = new Date(), house = false, pct = 50) {
   const weekStart = mexicoWeekStart(now);
@@ -609,7 +618,7 @@ posRouter.get(
   '/locations/:locationId/pos/config',
   posAuth,
   handler(async (req, res) => {
-    const { location } = await requireLocationAccess(req.userId, req.params.locationId);
+    const { location, membership } = await requireLocationAccess(req.userId, req.params.locationId);
     // all=true incluye lo desactivado; lo usa la pantalla de configuración.
     const onlyActive = req.query.all === 'true' ? {} : { active: true };
     const [areas, stations, categories, modifierGroups] = await Promise.all([
@@ -664,7 +673,7 @@ posRouter.get(
         console.error('No se pudieron calcular los productos frecuentes', error);
       }
     }
-    res.json({ ok: true, frequent, businessId: location.businessId, areas, stations, categories: req.query.all === 'true' ? categories : categories.filter((category) => category.products.length > 0), modifierGroups, print: printSettings(location), billPrinter: Boolean(location.posBillPrinterId) });
+    res.json({ ok: true, frequent, staffDiscountPct: staffPctOf(location), role: membership.role, businessId: location.businessId, areas, stations, categories: req.query.all === 'true' ? categories : categories.filter((category) => category.products.length > 0), modifierGroups, print: printSettings(location), billPrinter: Boolean(location.posBillPrinterId) });
   }),
 );
 
@@ -695,7 +704,7 @@ posRouter.put(
   '/locations/:locationId/pos/print',
   posAuth,
   handler(async (req, res) => {
-    const { location } = await requireLocationAccess(req.userId, req.params.locationId, managerRoles);
+    const { location } = await requireLocationAccess(req.userId, req.params.locationId, setupRoles);
     const data = printSchema.parse(req.body);
     data.tips = [...new Set(data.tips)].sort((a, b) => a - b);
     const updated = await prisma.location.update({ where: { id: location.id }, data: { posPrint: data } });
@@ -836,7 +845,7 @@ posRouter.post(
   '/locations/:locationId/pos/stations',
   posAuth,
   handler(async (req, res) => {
-    const { location } = await requireLocationAccess(req.userId, req.params.locationId, managerRoles);
+    const { location } = await requireLocationAccess(req.userId, req.params.locationId, setupRoles);
     const { categoryIds = [], ...data } = stationSchema.parse(req.body);
     if (categoryIds.length) {
       const found = await prisma.menuCategory.count({
@@ -860,7 +869,7 @@ posRouter.post(
   '/businesses/:businessId/menu/categories',
   posAuth,
   handler(async (req, res) => {
-    await requireBusinessAccess(req.userId, req.params.businessId, managerRoles);
+    await requireBusinessAccess(req.userId, req.params.businessId, setupRoles);
     const data = categorySchema.parse(req.body);
     const category = await prisma.menuCategory.create({ data: { ...data, businessId: req.params.businessId } });
     res.status(201).json({ ok: true, category });
@@ -871,7 +880,7 @@ posRouter.post(
   '/businesses/:businessId/menu/modifier-groups',
   posAuth,
   handler(async (req, res) => {
-    await requireBusinessAccess(req.userId, req.params.businessId, managerRoles);
+    await requireBusinessAccess(req.userId, req.params.businessId, setupRoles);
     const { options, ...data } = modifierGroupSchema.parse(req.body);
     const group = await prisma.modifierGroup.create({
       data: {
@@ -916,7 +925,7 @@ posRouter.put(
   posAuth,
   handler(async (req, res) => {
     const { businessId } = req.params;
-    await requireBusinessAccess(req.userId, businessId, managerRoles);
+    await requireBusinessAccess(req.userId, businessId, setupRoles);
     const data = z
       .object({ categoryIds: z.array(id).max(200).optional(), categoryId: id.optional(), productIds: z.array(id).max(500).optional() })
       .refine((value) => Boolean(value.categoryIds) !== Boolean(value.productIds), { message: 'Manda el orden de las categorías o el de los productos' })
@@ -940,7 +949,7 @@ posRouter.delete(
   posAuth,
   handler(async (req, res) => {
     const { businessId, productId } = req.params;
-    await requireBusinessAccess(req.userId, businessId, managerRoles);
+    await requireBusinessAccess(req.userId, businessId, setupRoles);
     const current = await prisma.menuProduct.findFirst({ where: { id: productId, businessId } });
     if (!current) throw new HttpError(404, 'Producto no encontrado');
     const open = await prisma.posOrderItem.count({ where: { productId, status: 'CAPTURADO', order: { status: { in: openOrderStatuses } } } });
@@ -955,7 +964,7 @@ posRouter.delete(
   posAuth,
   handler(async (req, res) => {
     const { businessId, categoryId } = req.params;
-    await requireBusinessAccess(req.userId, businessId, managerRoles);
+    await requireBusinessAccess(req.userId, businessId, setupRoles);
     const current = await prisma.menuCategory.findFirst({ where: { id: categoryId, businessId } });
     if (!current) throw new HttpError(404, 'Categoría no encontrada');
     const products = await prisma.menuProduct.count({ where: { categoryId } });
@@ -972,7 +981,7 @@ posRouter.put(
   posAuth,
   handler(async (req, res) => {
     const { businessId, groupId } = req.params;
-    await requireBusinessAccess(req.userId, businessId, managerRoles);
+    await requireBusinessAccess(req.userId, businessId, setupRoles);
     const data = modifierGroupEditSchema.parse(req.body);
     const current = await prisma.modifierGroup.findFirst({ where: { id: groupId, businessId }, include: { options: true } });
     if (!current) throw new HttpError(404, 'Grupo de opciones no encontrado');
@@ -998,7 +1007,7 @@ posRouter.delete(
   posAuth,
   handler(async (req, res) => {
     const { businessId, groupId } = req.params;
-    await requireBusinessAccess(req.userId, businessId, managerRoles);
+    await requireBusinessAccess(req.userId, businessId, setupRoles);
     const current = await prisma.modifierGroup.findFirst({ where: { id: groupId, businessId } });
     if (!current) throw new HttpError(404, 'Grupo de opciones no encontrado');
     await prisma.modifierGroup.delete({ where: { id: groupId } });
@@ -1011,7 +1020,7 @@ posRouter.post(
   posAuth,
   handler(async (req, res) => {
     const { businessId } = req.params;
-    await requireBusinessAccess(req.userId, businessId, managerRoles);
+    await requireBusinessAccess(req.userId, businessId, setupRoles);
     const { modifierGroupIds = [], price, ...data } = productSchema.parse(req.body);
     const category = await prisma.menuCategory.findFirst({ where: { id: data.categoryId, businessId } });
     if (!category) throw new HttpError(400, 'La categoría no pertenece a este negocio');
@@ -1037,7 +1046,7 @@ posRouter.patch(
   posAuth,
   handler(async (req, res) => {
     const { businessId, categoryId } = req.params;
-    await requireBusinessAccess(req.userId, businessId, managerRoles);
+    await requireBusinessAccess(req.userId, businessId, setupRoles);
     const data = categoryPatchSchema.parse(req.body);
     const current = await prisma.menuCategory.findFirst({ where: { id: categoryId, businessId } });
     if (!current) throw new HttpError(404, 'Categoría no encontrada');
@@ -1051,7 +1060,7 @@ posRouter.patch(
   posAuth,
   handler(async (req, res) => {
     const { businessId, productId } = req.params;
-    await requireBusinessAccess(req.userId, businessId, managerRoles);
+    await requireBusinessAccess(req.userId, businessId, setupRoles);
     const { price, modifierGroupIds, ...data } = productPatchSchema.parse(req.body);
     const current = await prisma.menuProduct.findFirst({ where: { id: productId, businessId } });
     if (!current) throw new HttpError(404, 'Producto no encontrado');
@@ -1089,7 +1098,7 @@ posRouter.patch(
   handler(async (req, res) => {
     const current = await prisma.posStation.findUnique({ where: { id: req.params.stationId } });
     if (!current) throw new HttpError(404, 'Estación no encontrada');
-    const { location } = await requireLocationAccess(req.userId, current.locationId, managerRoles);
+    const { location } = await requireLocationAccess(req.userId, current.locationId, setupRoles);
     const { categoryIds, ...data } = stationPatchSchema.parse(req.body);
     const warn = data.warnAfterMin ?? current.warnAfterMin;
     const late = data.lateAfterMin ?? current.lateAfterMin;
@@ -1186,7 +1195,7 @@ posRouter.post(
   '/locations/:locationId/pos/terminal-link',
   posAuth,
   handler(async (req, res) => {
-    const { location } = await requireLocationAccess(req.userId, req.params.locationId, managerRoles);
+    const { location } = await requireLocationAccess(req.userId, req.params.locationId, setupRoles);
     const code = crypto.randomBytes(9).toString('base64url');
     await prisma.location.update({ where: { id: location.id }, data: { posCode: code } });
     res.json({ ok: true, code });
@@ -1245,11 +1254,13 @@ posRouter.post(
   posAuth,
   handler(async (req, res) => {
     const { businessId } = req.params;
-    await requireBusinessAccess(req.userId, businessId, managerRoles);
+    const membership = await requireBusinessAccess(req.userId, businessId, managerRoles);
     const data = staffCreateSchema.parse(req.body);
     if (data.pin && (await pinTaken(businessId, data.pin))) throw new HttpError(409, 'Ese PIN ya lo usa otra persona; elige otro');
     // El área elegida manda sobre el permiso: gerencia y administración autorizan.
     if (staffAreas.includes(data.position)) data.posManager = managerAreas.includes(data.position);
+    // La gerencia da de alta al personal de piso; quién autoriza y quién cobra lo decide un dueño o administrador.
+    if (!setupRoles.includes(membership.role) && (data.posManager || data.canCharge)) throw new HttpError(403, 'Dar permiso de autorizar o de cobrar lo decide un dueño o administrador');
     if (!data.pin && data.posManager) throw new HttpError(400, 'Gerencia y administración necesitan PIN para poder autorizar');
     const employee = await prisma.employee.create({
       data: {
@@ -1270,10 +1281,17 @@ posRouter.patch(
   posAuth,
   handler(async (req, res) => {
     const { businessId, employeeId } = req.params;
-    await requireBusinessAccess(req.userId, businessId, managerRoles);
+    const membership = await requireBusinessAccess(req.userId, businessId, managerRoles);
     const data = staffPatchSchema.parse(req.body);
     const current = await prisma.employee.findFirst({ where: { id: employeeId, businessId } });
     if (!current) throw new HttpError(404, 'Empleado no encontrado');
+    if (!setupRoles.includes(membership.role)) {
+      // La gerencia maneja el PIN y el área del personal de piso. No toca a quien autoriza, cobra
+      // o tiene cuenta de la casa, ni reparte esos permisos.
+      if (staffIsProtected(current)) throw new HttpError(403, `${current.name} tiene permisos que solo cambia un dueño o administrador`);
+      const grants = data.posManager !== undefined || data.canCharge !== undefined || data.houseAccount !== undefined || (data.position && managerAreas.includes(data.position));
+      if (grants) throw new HttpError(403, 'Dar permiso de autorizar, de cobrar o cuenta de la casa lo decide un dueño o administrador');
+    }
     const update = {};
     if (data.posManager !== undefined) update.posManager = data.posManager;
     if (data.position) {
@@ -1311,9 +1329,10 @@ posRouter.delete(
   posAuth,
   handler(async (req, res) => {
     const { businessId, employeeId } = req.params;
-    await requireBusinessAccess(req.userId, businessId, managerRoles);
+    const membership = await requireBusinessAccess(req.userId, businessId, managerRoles);
     const current = await prisma.employee.findFirst({ where: { id: employeeId, businessId } });
     if (!current) throw new HttpError(404, 'Empleado no encontrado');
+    if (!setupRoles.includes(membership.role) && staffIsProtected(current)) throw new HttpError(403, `${current.name} tiene permisos que solo cambia un dueño o administrador`);
     const open = await prisma.posOrder.count({ where: { staffId: employeeId, status: { in: openOrderStatuses } } });
     if (open > 0) throw new HttpError(409, `${current.name} tiene ${open === 1 ? '1 mesa abierta' : `${open} mesas abiertas`}. Cóbralas o cancélalas primero.`);
     await prisma.employee.update({
@@ -1430,7 +1449,7 @@ posRouter.post(
   '/locations/:locationId/pos/agent-key',
   posAuth,
   handler(async (req, res) => {
-    const { location } = await requireLocationAccess(req.userId, req.params.locationId, managerRoles);
+    const { location } = await requireLocationAccess(req.userId, req.params.locationId, setupRoles);
     const key = `qd_${crypto.randomBytes(24).toString('base64url')}`;
     await prisma.location.update({
       where: { id: location.id },
@@ -1444,7 +1463,7 @@ posRouter.post(
   '/locations/:locationId/pos/printers',
   posAuth,
   handler(async (req, res) => {
-    const { location } = await requireLocationAccess(req.userId, req.params.locationId, managerRoles);
+    const { location } = await requireLocationAccess(req.userId, req.params.locationId, setupRoles);
     const data = printerSchema.parse(req.body);
     const printer = await prisma.posPrinter.create({ data: { locationId: location.id, ...data } });
     res.status(201).json({ ok: true, printer: presentPrinter(printer) });
@@ -1454,7 +1473,7 @@ posRouter.post(
 async function requirePrinter(req) {
   const printer = await prisma.posPrinter.findUnique({ where: { id: req.params.printerId } });
   if (!printer) throw new HttpError(404, 'Impresora no encontrada');
-  const { location } = await requireLocationAccess(req.userId, printer.locationId, managerRoles);
+  const { location } = await requireLocationAccess(req.userId, printer.locationId, setupRoles);
   return { printer, location };
 }
 
@@ -1497,7 +1516,7 @@ posRouter.put(
   '/locations/:locationId/pos/bill-printer',
   posAuth,
   handler(async (req, res) => {
-    const { location } = await requireLocationAccess(req.userId, req.params.locationId, managerRoles);
+    const { location } = await requireLocationAccess(req.userId, req.params.locationId, setupRoles);
     const { printerId } = z.object({ printerId: id.nullable() }).parse(req.body);
     if (printerId) {
       const printer = await prisma.posPrinter.findFirst({ where: { id: printerId, locationId: location.id } });
@@ -1719,6 +1738,7 @@ posRouter.post(
       }
       data.customerName = employee.name;
       data.houseAccount = employee.posHouseAccount;
+      data.tabPct = staffPctOf(location);
       data.tableId = undefined;
     } else {
       data.employeeId = undefined;
@@ -1806,6 +1826,63 @@ posRouter.get(
   }),
 );
 
+// Agrega productos a una cuenta abierta, con el precio y las opciones vigentes del menú.
+// Lo usan la captura normal y "repetir ronda".
+async function addItemsToOrder(order, location, items) {
+  const products = await prisma.menuProduct.findMany({
+    where: { id: { in: items.map((item) => item.productId) }, businessId: location.businessId, active: true },
+    include: { category: { select: { name: true } }, modifierGroups: { include: { group: { include: { options: { where: { active: true } } } } } } },
+  });
+  const productById = new Map(products.map((product) => [product.id, product]));
+  const gone = products.find(isSoldOut);
+  if (gone) throw new HttpError(409, `${gone.name} está agotado hoy`);
+  const offDay = products.find((product) => !soldToday(product));
+  if (offDay) {
+    throw new HttpError(409, `${offDay.name} solo se vende los ${offDay.days.map((day) => weekdayNames[day]).join(', ')}`);
+  }
+
+  const rows = items.map((item) => {
+    const product = productById.get(item.productId);
+    if (!product) throw new HttpError(400, 'Algún producto no existe o está inactivo');
+    const chosen = new Set(item.modifierOptionIds || []);
+    const modifiers = [];
+    for (const { group } of product.modifierGroups) {
+      const picked = group.options.filter((option) => chosen.has(option.id));
+      if (picked.length < group.minSelect || picked.length > group.maxSelect) {
+        throw new HttpError(400, `Revisa "${group.name}" en ${product.name}`);
+      }
+      picked.forEach((option) => {
+        chosen.delete(option.id);
+        modifiers.push({ optionId: option.id, name: option.name, priceDelta: option.priceDelta });
+      });
+    }
+    if (chosen.size) throw new HttpError(400, `Algún modificador no aplica a ${product.name}`);
+    return {
+      orderId: order.id,
+      productId: product.id,
+      // Promoción: se vende solo ciertos días o está en la categoría de promos.
+      promo: (product.days || []).length > 0 || /promo/i.test(product.category.name),
+      name: product.name,
+      unitPrice: product.price,
+      quantity: item.quantity || 1,
+      course: item.course || 1,
+      notes: item.notes,
+      seat: item.seat || null,
+      modifiers: { create: modifiers },
+    };
+  });
+
+  await prisma.$transaction(rows.map((data) => prisma.posOrderItem.create({ data })));
+  // Si ya había pedido la cuenta y agregan algo, la orden vuelve a abierta
+  // y la cuenta impresa deja de valer: hay que imprimirla otra vez.
+  const updated = await prisma.posOrder.update({
+    where: { id: order.id },
+    data: { status: 'ABIERTA', billPrintedAt: null },
+    include: orderInclude,
+  });
+  return updated;
+}
+
 posRouter.post(
   '/pos/orders/:orderId/items',
   posAuth,
@@ -1814,59 +1891,42 @@ posRouter.post(
     await requireOwnOrder(req, order, location.businessId);
     if (!openOrderStatuses.includes(order.status)) throw new HttpError(409, 'La orden ya está cerrada');
     const { items } = addItemsSchema.parse(req.body);
-
-    const products = await prisma.menuProduct.findMany({
-      where: { id: { in: items.map((item) => item.productId) }, businessId: location.businessId, active: true },
-      include: { category: { select: { name: true } }, modifierGroups: { include: { group: { include: { options: { where: { active: true } } } } } } },
-    });
-    const productById = new Map(products.map((product) => [product.id, product]));
-    const gone = products.find(isSoldOut);
-    if (gone) throw new HttpError(409, `${gone.name} está agotado hoy`);
-    const offDay = products.find((product) => !soldToday(product));
-    if (offDay) {
-      throw new HttpError(409, `${offDay.name} solo se vende los ${offDay.days.map((day) => weekdayNames[day]).join(', ')}`);
-    }
-
-    const rows = items.map((item) => {
-      const product = productById.get(item.productId);
-      if (!product) throw new HttpError(400, 'Algún producto no existe o está inactivo');
-      const chosen = new Set(item.modifierOptionIds || []);
-      const modifiers = [];
-      for (const { group } of product.modifierGroups) {
-        const picked = group.options.filter((option) => chosen.has(option.id));
-        if (picked.length < group.minSelect || picked.length > group.maxSelect) {
-          throw new HttpError(400, `Revisa "${group.name}" en ${product.name}`);
-        }
-        picked.forEach((option) => {
-          chosen.delete(option.id);
-          modifiers.push({ optionId: option.id, name: option.name, priceDelta: option.priceDelta });
-        });
-      }
-      if (chosen.size) throw new HttpError(400, `Algún modificador no aplica a ${product.name}`);
-      return {
-        orderId: order.id,
-        productId: product.id,
-        // Promoción: se vende solo ciertos días o está en la categoría de promos.
-        promo: (product.days || []).length > 0 || /promo/i.test(product.category.name),
-        name: product.name,
-        unitPrice: product.price,
-        quantity: item.quantity || 1,
-        course: item.course || 1,
-        notes: item.notes,
-        seat: item.seat || null,
-        modifiers: { create: modifiers },
-      };
-    });
-
-    await prisma.$transaction(rows.map((data) => prisma.posOrderItem.create({ data })));
-    // Si ya había pedido la cuenta y agregan algo, la orden vuelve a abierta
-    // y la cuenta impresa deja de valer: hay que imprimirla otra vez.
-    const updated = await prisma.posOrder.update({
-      where: { id: order.id },
-      data: { status: 'ABIERTA', billPrintedAt: null },
-      include: orderInclude,
-    });
+    const updated = await addItemsToOrder(order, location, items);
     res.status(201).json({ ok: true, order: presentOrder(updated) });
+  }),
+);
+
+// Repetir ronda: vuelve a capturar lo último que se envió de esta cuenta, sin enviarlo todavía.
+posRouter.post(
+  '/pos/orders/:orderId/repeat-round',
+  posAuth,
+  handler(async (req, res) => {
+    const { order, location } = await requireOrderAccess(req.userId, req.params.orderId);
+    await requireOwnOrder(req, order, location.businessId);
+    if (!openOrderStatuses.includes(order.status)) throw new HttpError(409, 'La orden ya está cerrada');
+    const sent = await prisma.posOrderItem.findMany({
+      where: { orderId: order.id, status: { not: 'CANCELADO' }, sentAt: { not: null } },
+      include: { modifiers: true },
+      orderBy: { sentAt: 'desc' },
+    });
+    if (!sent.length) throw new HttpError(409, 'Esta cuenta aún no tiene una ronda enviada');
+    const last = sent[0].sentAt.getTime();
+    const round = sent.filter((item) => item.sentAt.getTime() === last);
+    const missing = round.find((item) => !item.productId);
+    if (missing) throw new HttpError(409, `${missing.name} ya no está en el menú; captura la ronda a mano`);
+    const updated = await addItemsToOrder(
+      order,
+      location,
+      round.map((item) => ({
+        productId: item.productId,
+        quantity: item.quantity,
+        notes: item.notes || undefined,
+        seat: item.seat || undefined,
+        course: item.course || 1,
+        modifierOptionIds: item.modifiers.map((modifier) => modifier.optionId).filter(Boolean),
+      })),
+    );
+    res.status(201).json({ ok: true, repeated: round.length, order: presentOrder(updated) });
   }),
 );
 
@@ -2579,6 +2639,25 @@ posRouter.post(
   }),
 );
 
+// Descuento al personal: el porcentaje que se rebaja a su cuenta si la paga en la semana.
+posRouter.put(
+  '/locations/:locationId/pos/staff-discount',
+  posAuth,
+  handler(async (req, res) => {
+    const { location } = await requireLocationAccess(req.userId, req.params.locationId, setupRoles);
+    if (await staffFrom(req, location.businessId)) throw new HttpError(403, 'Esto se hace desde la cuenta de administración, sin PIN');
+    const { percent } = z.object({ percent: z.coerce.number().int().min(0).max(100) }).parse(req.body);
+    const before = staffPctOf(location);
+    await prisma.$transaction([
+      prisma.location.update({ where: { id: location.id }, data: { posStaffDiscountPct: percent } }),
+      // Las cuentas de empleado abiertas toman el porcentaje nuevo desde ahora.
+      prisma.posOrder.updateMany({ where: { locationId: location.id, type: 'EMPLEADO', status: { in: openOrderStatuses } }, data: { tabPct: percent } }),
+    ]);
+    await audit(req, location, 'DESCUENTO_A_PERSONAL', `Descuento al personal si paga en la semana: de ${before}% a ${percent}%`);
+    res.json({ ok: true, staffDiscountPct: percent });
+  }),
+);
+
 // ---------- Directorio de clientes ----------
 
 // Un teléfono se guarda como sus últimos 10 dígitos; con menos no es válido.
@@ -2857,7 +2936,7 @@ posRouter.patch(
   '/locations/:locationId/pos/turns/:turnId',
   posAuth,
   handler(async (req, res) => {
-    const { location } = await requireLocationAccess(req.userId, req.params.locationId, managerRoles);
+    const { location } = await requireLocationAccess(req.userId, req.params.locationId, setupRoles);
     if (await staffFrom(req, location.businessId)) throw new HttpError(403, 'Los cortes se corrigen desde la cuenta de administración, sin PIN');
     const data = z
       .object({ countedCash: z.coerce.number().min(0).max(10000000), notes: z.string().trim().max(500).optional() })
@@ -2973,7 +3052,7 @@ posRouter.put(
   '/locations/:locationId/pos/summary-webhook',
   posAuth,
   handler(async (req, res) => {
-    const { location } = await requireLocationAccess(req.userId, req.params.locationId, managerRoles);
+    const { location } = await requireLocationAccess(req.userId, req.params.locationId, setupRoles);
     if (await staffFrom(req, location.businessId)) throw new HttpError(403, 'Esto se cambia desde la cuenta de administración, sin PIN');
     const { url } = z.object({ url: z.string().trim().max(500) }).parse(req.body);
     const clean = url ? summaryUrl(url) : null;
@@ -2987,7 +3066,7 @@ posRouter.post(
   '/locations/:locationId/pos/summary-webhook/test',
   posAuth,
   handler(async (req, res) => {
-    const { location } = await requireLocationAccess(req.userId, req.params.locationId, managerRoles);
+    const { location } = await requireLocationAccess(req.userId, req.params.locationId, setupRoles);
     if (await staffFrom(req, location.businessId)) throw new HttpError(403, 'Esto se hace desde la cuenta de administración, sin PIN');
     if (!location.posSummaryWebhook) throw new HttpError(400, 'Primero guarda la dirección del flujo');
     const last = await prisma.posTurn.findFirst({ where: { locationId: location.id, closedAt: { not: null } }, orderBy: { closedAt: 'desc' } });
@@ -3153,6 +3232,8 @@ posRouter.put(
   posAuth,
   handler(async (req, res) => {
     const location = await requireCardAdmin(req);
+    // La comisión cambia el saldo de todo el mes: la fija un dueño o administrador.
+    await requireLocationAccess(req.userId, location.id, setupRoles);
     const { percent } = z.object({ percent: z.coerce.number().min(0).max(20) }).parse(req.body);
     const saved = await prisma.location.update({ where: { id: location.id }, data: { posCardFeePct: percent.toFixed(3) } });
     await audit(req, location, 'COMISION_TARJETA', `Comisión del banco por cobro con tarjeta: ${percent.toFixed(3)}%`);
@@ -3628,7 +3709,7 @@ posRouter.get(
 
 // Crear y quitar cuentas comunes es de la administración, sin PIN.
 async function requireAccountAdmin(req) {
-  const { location } = await requireLocationAccess(req.userId, req.params.locationId, managerRoles);
+  const { location } = await requireLocationAccess(req.userId, req.params.locationId, setupRoles);
   if (await staffFrom(req, location.businessId)) throw new HttpError(403, 'Esto se hace desde la cuenta de administración, sin PIN');
   return location;
 }
@@ -4211,7 +4292,7 @@ posRouter.post(
   '/locations/:locationId/pos/web-key',
   posAuth,
   handler(async (req, res) => {
-    const { location } = await requireLocationAccess(req.userId, req.params.locationId, managerRoles);
+    const { location } = await requireLocationAccess(req.userId, req.params.locationId, setupRoles);
     const key = `web_${crypto.randomBytes(12).toString('base64url')}`;
     await prisma.location.update({ where: { id: location.id }, data: { webOrderKey: key } });
     res.json({ ok: true, key });
@@ -4308,7 +4389,7 @@ posRouter.put(
   posAuth,
   handler(async (req, res) => {
     const { businessId, productId } = req.params;
-    await requireBusinessAccess(req.userId, businessId, managerRoles);
+    await requireBusinessAccess(req.userId, businessId, setupRoles);
     const data = recipeSchema.parse(req.body);
     const optionId = data.optionId || null;
     const product = await prisma.menuProduct.findFirst({ where: { id: productId, businessId }, include: { modifierGroups: { include: { group: { include: { options: true } } } } } });
@@ -4333,7 +4414,7 @@ posRouter.post(
   posAuth,
   handler(async (req, res) => {
     const { businessId } = req.params;
-    await requireBusinessAccess(req.userId, businessId, managerRoles);
+    await requireBusinessAccess(req.userId, businessId, setupRoles);
     const data = supplySchema.parse(req.body);
     const item = await prisma.item.create({ data: { businessId, name: data.name, unit: data.unit, lastPrice: data.cost } });
     res.status(201).json({ ok: true, item: { id: item.id, name: item.name, unit: item.unit, cost: Number(item.lastPrice || 0) } });
@@ -4346,7 +4427,7 @@ posRouter.patch(
   posAuth,
   handler(async (req, res) => {
     const { businessId, itemId } = req.params;
-    await requireBusinessAccess(req.userId, businessId, managerRoles);
+    await requireBusinessAccess(req.userId, businessId, setupRoles);
     const data = supplySchema.partial().refine((value) => Object.keys(value).length > 0, atLeastOne).parse(req.body);
     const current = await prisma.item.findFirst({ where: { id: itemId, businessId } });
     if (!current) throw new HttpError(404, 'Insumo no encontrado');
@@ -4738,7 +4819,7 @@ posRouter.put(
   '/locations/:locationId/pos/tip-share',
   posAuth,
   handler(async (req, res) => {
-    const { location } = await requireLocationAccess(req.userId, req.params.locationId, managerRoles);
+    const { location } = await requireLocationAccess(req.userId, req.params.locationId, setupRoles);
     if (await staffFrom(req, location.businessId)) throw new HttpError(403, 'Esto se cambia desde la cuenta de administración, sin PIN');
     const { days } = z.object({ days: z.array(z.coerce.number().int().min(0).max(100)).length(7) }).parse(req.body);
     await prisma.location.update({ where: { id: location.id }, data: { posTipShare: days } });

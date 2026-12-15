@@ -3954,3 +3954,10 @@ a.pos-link {
   max-width: 100%;
   overflow-x: auto;
 }
+
+/* Repetir ronda: a la mano, sin competir con el paso que sigue. */
+.pos-btn-round {
+  min-height: 48px;
+  margin-bottom: 8px;
+  border-style: dashed;
+}

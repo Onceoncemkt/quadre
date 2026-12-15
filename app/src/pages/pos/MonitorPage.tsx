@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { posApi } from '../../lib/posApi'
 import type { Station, Ticket } from '../../lib/posApi'
 import { useAuth } from '../../state/auth'
+import { usePosLocationId } from '../../lib/posLocation'
 import './pos.css'
 
 const typeLabels = { MESA: '', MOSTRADOR: 'Mostrador', PARA_LLEVAR: 'Para llevar', ENTREGA: 'Entrega' }
@@ -68,7 +69,7 @@ export function MonitorPage({ session }: { session?: MonitorSession }) {
       ),
     [memberships, sessionLocation],
   )
-  const [locationId, setLocationId] = useState('')
+  const [locationId, setLocationId] = usePosLocationId()
   const location = locations.find((item) => item.id === locationId) || locations[0]
 
   const [stations, setStations] = useState<Station[]>([])

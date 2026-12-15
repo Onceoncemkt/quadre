@@ -244,7 +244,7 @@ export type Printing = {
   billPrinterId: string | null
   recent: Array<{ id: string; title: string; status: 'PENDIENTE' | 'IMPRESO' | 'ERROR' | 'VENCIDO'; error: string | null; createdAt: string; printer: string }>
 }
-export type AdminConfig = { businessId: string; stations: AdminStation[]; categories: AdminCategory[]; modifierGroups: ModifierGroup[]; print: PrintSettings }
+export type AdminConfig = { businessId: string; stations: AdminStation[]; categories: AdminCategory[]; modifierGroups: ModifierGroup[]; print: PrintSettings; staffDiscountPct?: number }
 
 export type PosCustomer = { id: string; name: string; phone: string | null; email: string | null; address: string | null; notes: string | null; orders?: number }
 export type CustomerHistory = {
@@ -627,7 +627,7 @@ export const posApi = {
   closeTurn: (token: string, locationId: string, countedCash: number, notes: string, carryOpen = false, loan: LoanSource = {}) =>
     request<{ turn: TurnRecord }>(token, 'POST', `/locations/${locationId}/pos/turn/close`, { countedCash, ...(notes ? { notes } : {}), ...(carryOpen ? { carryOpen: true } : {}), ...loan }),
   config: (token: string, locationId: string) =>
-    request<{ categories: MenuCategory[]; modifierGroups: ModifierGroup[]; print: PrintSettings; billPrinter: boolean; frequent?: string[] }>(token, 'GET', `/locations/${locationId}/pos/config`),
+    request<{ categories: MenuCategory[]; modifierGroups: ModifierGroup[]; print: PrintSettings; billPrinter: boolean; frequent?: string[]; staffDiscountPct?: number }>(token, 'GET', `/locations/${locationId}/pos/config`),
   printing: (token: string, locationId: string) => request<Printing>(token, 'GET', `/locations/${locationId}/pos/printing`),
   newAgentKey: (token: string, locationId: string) => request<{ key: string }>(token, 'POST', `/locations/${locationId}/pos/agent-key`),
   createPrinter: (token: string, locationId: string, payload: { name: string; systemName: string; paper: 80 | 58 }) =>
@@ -702,6 +702,10 @@ export const posApi = {
     orderId: string,
     items: Array<{ productId: string; quantity: number; notes?: string; seat?: number; course?: number; modifierOptionIds?: string[] }>,
   ) => request<{ order: Order }>(token, 'POST', `/pos/orders/${orderId}/items`, { items }),
+  // Descuento al personal si paga su cuenta en la semana.
+  setStaffDiscount: (token: string, locationId: string, percent: number) => request<{ staffDiscountPct: number }>(token, 'PUT', `/locations/${locationId}/pos/staff-discount`, { percent }),
+  // Vuelve a capturar lo último que se envió de la cuenta; queda pendiente de enviar.
+  repeatRound: (token: string, orderId: string) => request<{ order: Order; repeated: number }>(token, 'POST', `/pos/orders/${orderId}/repeat-round`),
   send: (token: string, orderId: string, course?: number) =>
     request<{ order: Order; sent: number; withoutStation: string[] }>(token, 'POST', `/pos/orders/${orderId}/send`, course ? { course } : {}),
   courseItem: (token: string, itemId: string, course: number) =>
