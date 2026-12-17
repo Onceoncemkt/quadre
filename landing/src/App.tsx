@@ -1,561 +1,505 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useState } from 'react'
 
 // ============================================================
-// QUADRE — Landing de waitlist v2
-// Identidad: Tinta #101613 · Verde #0E8A57 · Cuadró #C1FF72
-// Papel #F7F7F2 · Faltante #E4573D
-// Tipos: Archivo (display) + Spline Sans Mono (dinero)
+// QUADRE — Landing del punto de venta
+// Identidad: Tinta #22333D · Cuadró #C1FF72 · Papel #F7F7F2
+// Tipos: Archivo (títulos y texto) + Spline Sans Mono (dinero)
+// La pieza central es una mesa que se puede operar: comandar, enviar y cobrar.
 // ============================================================
+
+const APP = 'https://app.quadre.mx'
+const signup = (plan?: string) => `${APP}/registro${plan ? `?plan=${plan}` : ''}`
 
 const css = `
 @import url('https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=Spline+Sans+Mono:wght@400;500;700&display=swap');
 
 .q-root{
-  --tinta:#22333D;--tinta2:#2C4150;--verde:#3E5866;--verdeh:#324A57;
-  --cuadro:#C1FF72;--papel:#F7F7F2;--blanco:#fff;--falt:#E4573D;
-  --gris:#5C6660;--linea:#E3E4DC;--lineaD:#3A505E;
+  --tinta:#22333D;--tinta2:#2C4150;--cuadro:#C1FF72;--papel:#F7F7F2;--blanco:#fff;
+  --gris:#55656E;--linea:#DCDED4;--lineaD:#40545F;--aviso:#F2B84B;
   background:var(--papel);color:var(--tinta);
-  font-family:'Archivo',sans-serif;font-size:17px;line-height:1.6;
+  font-family:'Archivo',system-ui,sans-serif;font-size:17px;line-height:1.55;
   -webkit-font-smoothing:antialiased;overflow-x:hidden;
 }
 .q-root *{margin:0;padding:0;box-sizing:border-box;}
-.q-mono{font-family:'Spline Sans Mono',monospace;font-variant-numeric:tabular-nums;}
-.q-wrap{max-width:1080px;margin:0 auto;padding:0 24px;}
+.q-root a{color:inherit;}
+.q-root :focus-visible{outline:3px solid var(--tinta);outline-offset:3px;border-radius:6px;}
+.q-mono{font-family:'Spline Sans Mono',ui-monospace,monospace;font-variant-numeric:tabular-nums;}
+.q-wrap{max-width:1120px;margin:0 auto;padding:0 24px;}
+.q-display{font-variation-settings:'wdth' 118;font-weight:900;letter-spacing:-.025em;line-height:1.04;}
 
-/* ---------- nav ---------- */
-.q-nav{display:flex;align-items:center;justify-content:space-between;padding:20px 0;}
-.q-logo{display:flex;align-items:center;gap:10px;}
+/* ---------- navegación ---------- */
+.q-nav{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:20px 0;}
+.q-logo{display:flex;align-items:center;gap:10px;text-decoration:none;}
 .q-logo svg{width:34px;height:34px;}
-.q-logo .w{font-variation-settings:'wdth' 118;font-weight:900;font-size:24px;letter-spacing:-.02em;}
+.q-logo span{font-variation-settings:'wdth' 118;font-weight:900;font-size:24px;letter-spacing:-.02em;}
+.q-links{display:flex;align-items:center;gap:26px;font-weight:600;font-size:15px;}
+.q-links a{text-decoration:none;}
+.q-links a:hover{text-decoration:underline;text-underline-offset:4px;}
+@media(max-width:760px){.q-links .q-hide{display:none;}}
 .q-btn{
-  display:inline-flex;align-items:center;gap:8px;background:var(--verde);color:#fff;
-  border:none;cursor:pointer;font-family:inherit;font-weight:700;font-size:15px;
-  padding:12px 22px;border-radius:10px;text-decoration:none;
+  display:inline-flex;align-items:center;justify-content:center;background:var(--tinta);color:#fff !important;
+  border:2px solid var(--tinta);cursor:pointer;font-family:inherit;font-weight:700;font-size:15px;
+  padding:11px 20px;border-radius:10px;text-decoration:none;
 }
-.q-btn:hover{background:var(--verdeh);}
-.q-btn.big{font-size:17px;padding:15px 28px;}
-.q-btn:disabled{opacity:.6;cursor:wait;}
+.q-btn:hover{background:var(--tinta2);}
+.q-btn.big{font-size:18px;padding:16px 28px;}
+.q-btn.lime{background:var(--cuadro);border-color:var(--cuadro);color:var(--tinta) !important;}
+.q-btn.lime:hover{filter:brightness(.95);}
+.q-btn.line{background:transparent;color:var(--tinta) !important;}
+.q-btn.line:hover{background:rgba(34,51,61,.07);}
 
-/* ---------- hero ---------- */
-.q-hero{display:grid;grid-template-columns:1.1fr .9fr;gap:48px;align-items:center;padding:56px 0 72px;}
-@media(max-width:880px){.q-hero{grid-template-columns:1fr;padding:32px 0 56px;}}
-.q-eyebrow{
-  font-family:'Spline Sans Mono',monospace;font-size:12px;font-weight:500;
-  letter-spacing:.2em;text-transform:uppercase;color:var(--verde);margin-bottom:16px;
-}
-.q-h1{
-  font-variation-settings:'wdth' 118;font-weight:900;
-  font-size:clamp(38px,6vw,58px);line-height:1.04;letter-spacing:-.025em;
-}
-.q-h1 em{
-  font-style:normal;color:var(--tinta);
-  background:linear-gradient(transparent 8%, var(--cuadro) 8%, var(--cuadro) 94%, transparent 94%);
-  padding:0 .14em;border-radius:.08em;
-  -webkit-box-decoration-break:clone;box-decoration-break:clone;
-}
-.q-hero p{font-size:18px;color:var(--gris);margin:22px 0 30px;max-width:480px;}
-.q-trust{font-family:'Spline Sans Mono',monospace;font-size:12.5px;color:var(--gris);margin-top:16px;letter-spacing:.04em;}
+/* ---------- inicio ---------- */
+.q-hero{display:grid;grid-template-columns:1fr 1.05fr;gap:52px;align-items:center;padding:44px 0 80px;}
+@media(max-width:960px){.q-hero{grid-template-columns:1fr;gap:36px;padding:24px 0 56px;}}
+.q-h1{font-size:clamp(40px,5.6vw,64px);}
+.q-h1 mark{background:var(--cuadro);color:var(--tinta);padding:0 .12em;border-radius:.08em;-webkit-box-decoration-break:clone;box-decoration-break:clone;}
+.q-lead{font-size:19px;color:var(--gris);margin:22px 0 30px;max-width:520px;}
+.q-cta{display:flex;flex-wrap:wrap;gap:12px;align-items:center;}
+.q-note{font-size:14.5px;color:var(--gris);margin-top:16px;}
 
-/* ---------- ticket ---------- */
-.q-ticket{
-  width:min(330px,100%);margin:0 auto;background:var(--tinta);color:var(--papel);
-  padding:26px 24px 30px;font-family:'Spline Sans Mono',monospace;font-size:13px;
-  font-variant-numeric:tabular-nums;line-height:1.5;
-  box-shadow:0 24px 60px rgba(16,22,19,.28);
-  --zz:10px;
-  clip-path:polygon(0% var(--zz),4% 0%,8% var(--zz),12% 0%,16% var(--zz),20% 0%,24% var(--zz),28% 0%,32% var(--zz),36% 0%,40% var(--zz),44% 0%,48% var(--zz),52% 0%,56% var(--zz),60% 0%,64% var(--zz),68% 0%,72% var(--zz),76% 0%,80% var(--zz),84% 0%,88% var(--zz),92% 0%,96% var(--zz),100% 0%,100% calc(100% - var(--zz)),96% 100%,92% calc(100% - var(--zz)),88% 100%,84% calc(100% - var(--zz)),80% 100%,76% calc(100% - var(--zz)),72% 100%,68% calc(100% - var(--zz)),64% 100%,60% calc(100% - var(--zz)),56% 100%,52% calc(100% - var(--zz)),48% 100%,44% calc(100% - var(--zz)),40% 100%,36% calc(100% - var(--zz)),32% 100%,28% calc(100% - var(--zz)),24% 100%,20% calc(100% - var(--zz)),16% 100%,12% calc(100% - var(--zz)),8% 100%,4% calc(100% - var(--zz)),0% 100%);
+/* ---------- la mesa que se opera ---------- */
+.q-demo{background:var(--tinta);color:var(--papel);border-radius:18px;padding:18px;box-shadow:0 30px 70px rgba(34,51,61,.28);}
+.q-demo-top{display:flex;justify-content:space-between;align-items:center;font-size:14px;color:#B3C0C7;padding:2px 4px 14px;}
+.q-demo-top strong{color:#fff;font-size:15px;}
+.q-demo-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;}
+@media(max-width:520px){.q-demo-grid{grid-template-columns:1fr;}}
+.q-menu{display:grid;gap:8px;align-content:start;}
+.q-menu button{
+  display:flex;justify-content:space-between;gap:10px;align-items:center;width:100%;
+  background:var(--tinta2);color:#fff;border:1px solid var(--lineaD);border-radius:10px;
+  padding:12px 14px;font-family:inherit;font-size:15px;font-weight:600;cursor:pointer;text-align:left;
 }
-.q-ticket .c{text-align:center;}
-.q-ticket .marca{font-weight:700;letter-spacing:.26em;font-size:13.5px;margin-top:10px;}
-.q-ticket .sub{font-size:10.5px;color:#8C968F;letter-spacing:.12em;margin-top:3px;}
-.q-ticket .div{border-top:1px dashed #3A453F;margin:14px 0;}
-.q-ticket .f{display:flex;justify-content:space-between;gap:10px;padding:2.5px 0;}
-.q-ticket .f .l{color:#B7BFB9;}
-.q-ticket .tot{font-weight:700;}
-.q-falt{
-  margin-top:14px;border:1.5px dashed var(--falt);border-radius:6px;
-  padding:12px 10px;text-align:center;color:var(--falt);
+.q-menu button:hover:not(:disabled){border-color:var(--cuadro);}
+.q-menu button:disabled{opacity:.45;cursor:default;}
+.q-menu small{font-size:13px;color:#B3C0C7;}
+.q-bill{background:var(--papel);color:var(--tinta);border-radius:10px;padding:16px 16px 14px;display:flex;flex-direction:column;min-height:286px;}
+.q-bill h3{font-size:17px;font-weight:800;display:flex;justify-content:space-between;align-items:baseline;}
+.q-bill h3 small{font-size:12.5px;font-weight:500;color:var(--gris);}
+.q-bill ul{list-style:none;margin:10px 0;flex:1;}
+.q-bill li{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px dotted var(--linea);font-size:14.5px;}
+.q-bill .vacio{color:var(--gris);font-size:14.5px;padding:18px 0;flex:1;}
+.q-chip{display:inline-block;font-size:11.5px;font-weight:700;padding:1px 8px;border-radius:99px;margin-left:8px;vertical-align:middle;}
+.q-chip.cocina{background:var(--aviso);}
+.q-chip.listo{background:var(--cuadro);}
+.q-total{display:flex;justify-content:space-between;align-items:baseline;border-top:2px dashed var(--tinta);padding-top:10px;font-weight:800;}
+.q-total .q-mono{font-size:24px;}
+.q-step{
+  margin-top:12px;width:100%;border:none;border-radius:10px;padding:13px;font-family:inherit;font-size:16px;font-weight:800;cursor:pointer;
+  background:var(--tinta);color:#fff;
 }
-.q-falt .s{font-weight:700;font-size:14px;letter-spacing:.1em;}
-.q-falt .m{font-weight:700;font-size:23px;margin-top:2px;}
-.q-falt .n{font-size:10px;color:#8C968F;margin-top:6px;letter-spacing:.05em;}
-.q-ticket .pie{margin-top:16px;text-align:center;font-size:10.5px;color:#5E6B64;letter-spacing:.12em;}
-.q-ticket .pie b{color:var(--cuadro);font-weight:700;}
+.q-step.go{background:var(--cuadro);color:var(--tinta);}
+.q-step:disabled{opacity:.4;cursor:default;}
+.q-demo-foot{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:14px 4px 2px;font-size:14px;color:#B3C0C7;}
+.q-demo-foot strong{color:var(--cuadro);font-size:17px;}
 
 /* ---------- secciones ---------- */
-.q-perfora{border:none;border-top:2px dashed var(--linea);margin:0;}
-.q-sec{padding:72px 0;}
-.q-h2{
-  font-variation-settings:'wdth' 115;font-weight:800;
-  font-size:clamp(28px,4.4vw,40px);letter-spacing:-.02em;line-height:1.12;margin-bottom:14px;
-}
-.q-lead{font-size:18px;color:var(--gris);max-width:600px;}
+.q-sec{padding:76px 0;}
+.q-sec.dark{background:var(--tinta);color:var(--papel);}
+.q-h2{font-size:clamp(30px,4vw,44px);max-width:760px;}
+.q-sub{font-size:18px;color:var(--gris);margin-top:14px;max-width:640px;}
+.q-sec.dark .q-sub{color:#B9C5CB;}
 
-/* dolores como líneas de corte */
-.q-dolores{margin-top:36px;border-top:2px dashed var(--linea);}
-.q-dolor{
-  display:grid;grid-template-columns:auto 1fr auto;gap:20px;align-items:baseline;
-  padding:22px 4px;border-bottom:2px dashed var(--linea);
-}
-@media(max-width:680px){.q-dolor{grid-template-columns:auto 1fr;}}
-.q-dolor .num{font-family:'Spline Sans Mono',monospace;font-weight:700;color:var(--falt);font-size:15px;}
-.q-dolor h3{font-variation-settings:'wdth' 112;font-weight:800;font-size:20px;margin-bottom:4px;}
-.q-dolor p{color:var(--gris);font-size:15.5px;max-width:560px;}
-.q-dolor .tag{font-family:'Spline Sans Mono',monospace;font-size:12px;color:var(--falt);font-weight:700;white-space:nowrap;}
-@media(max-width:680px){.q-dolor .tag{display:none;}}
+/* un turno, paso por paso */
+.q-turno{list-style:none;counter-reset:t;margin-top:40px;display:grid;grid-template-columns:repeat(5,1fr);gap:0;}
+@media(max-width:960px){.q-turno{grid-template-columns:1fr;}}
+.q-turno li{counter-increment:t;border-top:3px solid var(--cuadro);padding:18px 20px 0 0;}
+@media(max-width:960px){.q-turno li{padding:16px 0 20px;}}
+.q-turno li::before{content:counter(t);display:block;font-variation-settings:'wdth' 118;font-weight:900;font-size:38px;line-height:1;color:var(--cuadro);margin-bottom:10px;}
+.q-turno h3{font-size:18px;font-weight:800;margin-bottom:6px;}
+.q-turno p{font-size:15.5px;color:#C9D3D8;}
 
-/* módulos */
-.q-mods{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;margin-top:36px;}
-.q-mod{background:var(--blanco);border:1px solid var(--linea);border-radius:14px;padding:24px;}
-.q-mod .chip{
-  display:inline-block;font-family:'Spline Sans Mono',monospace;font-size:11px;font-weight:700;
-  letter-spacing:.1em;padding:4px 11px;border-radius:999px;margin-bottom:14px;
-  background:rgba(14,138,87,.09);color:var(--verde);
-}
-.q-mod h3{font-variation-settings:'wdth' 112;font-weight:800;font-size:19px;margin-bottom:8px;}
-.q-mod p{color:var(--gris);font-size:14.5px;}
+/* quién usa qué */
+.q-roles{margin-top:40px;display:grid;grid-template-columns:repeat(4,1fr);gap:0 28px;}
+@media(max-width:960px){.q-roles{grid-template-columns:1fr 1fr;gap:32px 28px;}}
+@media(max-width:560px){.q-roles{grid-template-columns:1fr;}}
+.q-roles h3{font-size:21px;font-weight:800;padding-bottom:10px;border-bottom:3px solid var(--tinta);}
+.q-roles ul{list-style:none;}
+.q-roles li{padding:11px 0;border-bottom:1px solid var(--linea);font-size:15.5px;}
+.q-roles li b{display:block;font-weight:700;}
+.q-roles li span{color:var(--gris);}
 
-/* banda diferenciador */
-.q-dark{background:var(--tinta);color:var(--papel);}
-.q-dark .q-h2{color:var(--papel);}
-.q-dark .q-h2 em{font-style:normal;color:var(--cuadro);}
-.q-dark .q-lead{color:#9AA49D;}
-.q-cuadre{margin-top:34px;border-top:1px dashed var(--lineaD);max-width:640px;}
-.q-crow{
-  display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;
-  padding:14px 0;border-bottom:1px dashed var(--lineaD);
-}
-.q-crow .who{font-weight:600;font-size:15px;}
-.q-crow .who span{display:block;font-family:'Spline Sans Mono',monospace;font-size:11.5px;color:#7B857E;font-weight:400;}
-.q-crow .amt{font-family:'Spline Sans Mono',monospace;font-size:15px;}
-.q-crow .st{font-family:'Spline Sans Mono',monospace;font-size:12.5px;font-weight:700;}
-.q-crow .st.ok{color:var(--cuadro);}
-.q-crow .st.bad{color:var(--falt);}
+/* incluido */
+.q-incl{margin-top:36px;display:grid;grid-template-columns:repeat(3,1fr);gap:18px;}
+@media(max-width:860px){.q-incl{grid-template-columns:1fr;}}
+.q-incl div{background:var(--blanco);border:1px solid var(--linea);border-radius:14px;padding:24px;}
+.q-incl .n{font-variation-settings:'wdth' 118;font-weight:900;font-size:34px;line-height:1.05;letter-spacing:-.02em;}
+.q-incl p{color:var(--gris);font-size:15.5px;margin-top:8px;}
+.q-incl p.n{color:var(--tinta);margin-top:0;}
 
-/* founding */
-.q-found{display:grid;grid-template-columns:1fr 1fr;gap:44px;align-items:center;}
-@media(max-width:880px){.q-found{grid-template-columns:1fr;}}
-.q-benef{list-style:none;margin-top:24px;}
-.q-benef li{padding:9px 0 9px 32px;position:relative;color:var(--gris);font-size:16px;}
-.q-benef li::before{content:"✓";position:absolute;left:0;color:var(--verde);font-weight:800;}
-.q-benef li strong{color:var(--tinta);}
-.q-price{
-  background:var(--blanco);border:1px solid var(--linea);border-radius:18px;
-  padding:34px 32px;text-align:center;box-shadow:0 16px 44px rgba(16,22,19,.08);
-}
-.q-price .lab{
-  font-family:'Spline Sans Mono',monospace;font-size:11.5px;letter-spacing:.2em;
-  text-transform:uppercase;color:var(--verde);font-weight:700;
-}
-.q-price .old{
-  font-family:'Spline Sans Mono',monospace;color:var(--gris);
-  text-decoration:line-through;font-size:17px;margin-top:18px;
-}
-.q-price .now{
-  font-family:'Spline Sans Mono',monospace;font-variant-numeric:tabular-nums;
-  font-weight:700;font-size:52px;letter-spacing:-.02em;line-height:1;margin-top:2px;
-}
-.q-price .now small{font-size:17px;font-weight:500;color:var(--gris);letter-spacing:0;}
-.q-price .lock{font-size:14px;color:var(--gris);margin:10px 0 22px;}
-.q-price .cupo{
-  font-family:'Spline Sans Mono',monospace;font-size:12px;color:var(--falt);
-  font-weight:700;letter-spacing:.08em;margin-top:14px;
-}
+/* planes */
+.q-planes{margin-top:40px;display:grid;grid-template-columns:repeat(3,1fr);gap:18px;align-items:stretch;}
+@media(max-width:920px){.q-planes{grid-template-columns:1fr;}}
+.q-plan{background:var(--blanco);border:1px solid var(--linea);border-radius:16px;padding:28px 26px;display:flex;flex-direction:column;}
+.q-plan.top{border:3px solid var(--tinta);background:var(--tinta);color:var(--papel);}
+.q-plan h3{font-variation-settings:'wdth' 118;font-weight:900;font-size:30px;letter-spacing:-.02em;}
+.q-plan .para{color:var(--gris);font-size:15.5px;margin-top:2px;}
+.q-plan.top .para{color:#B9C5CB;}
+.q-precio{margin:18px 0 4px;display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;}
+.q-precio .q-mono{font-size:44px;font-weight:700;letter-spacing:-.03em;line-height:1;}
+.q-precio span{font-size:15px;}
+.q-antes{font-size:14.5px;color:var(--gris);}
+.q-plan.top .q-antes{color:#B9C5CB;}
+.q-antes s{text-decoration-thickness:2px;}
+.q-plan ul{list-style:none;margin:18px 0 22px;flex:1;}
+.q-plan li{padding:8px 0 8px 22px;position:relative;font-size:15.5px;border-top:1px solid var(--linea);}
+.q-plan.top li{border-top-color:var(--lineaD);}
+.q-plan li::before{content:'';position:absolute;left:0;top:16px;width:10px;height:10px;background:var(--cuadro);border:1px solid var(--tinta);}
+.q-plan .q-btn{width:100%;}
+.q-letra{margin-top:20px;font-size:14.5px;color:var(--gris);max-width:760px;}
 
-/* form */
-.q-form{max-width:640px;margin:36px auto 0;}
-.q-grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px;}
-@media(max-width:640px){.q-grid2{grid-template-columns:1fr;}}
-.q-field{display:block;font-size:13.5px;font-weight:700;}
-.q-field input{
-  width:100%;margin-top:7px;background:var(--blanco);border:1px solid var(--linea);
-  border-radius:10px;padding:13px 14px;font-family:inherit;font-size:15.5px;color:var(--tinta);
-}
-.q-field input:focus{outline:2px solid var(--verde);outline-offset:1px;border-color:var(--verde);}
-.q-msg{margin-top:16px;font-size:15px;font-weight:600;text-align:center;}
-.q-msg.ok{color:var(--verde);}
-.q-msg.err{color:var(--falt);}
+/* origen */
+.q-origen{display:grid;grid-template-columns:1.1fr .9fr;gap:48px;align-items:center;}
+@media(max-width:900px){.q-origen{grid-template-columns:1fr;gap:28px;}}
+.q-origen p{font-size:18px;color:#C9D3D8;margin-top:16px;}
+.q-lugares{display:grid;gap:14px;}
+.q-lugares div{border:1px solid var(--lineaD);border-radius:14px;padding:20px 22px;}
+.q-lugares b{font-variation-settings:'wdth' 118;font-weight:900;font-size:24px;display:block;}
+.q-lugares span{color:#B9C5CB;font-size:15.5px;}
 
-/* faq */
-.q-faq{max-width:680px;margin-top:32px;}
-.q-faq details{border-bottom:2px dashed var(--linea);padding:18px 4px;}
-.q-faq summary{font-weight:700;font-size:17px;cursor:pointer;list-style:none;display:flex;justify-content:space-between;gap:12px;}
-.q-faq summary::after{content:"+";font-family:'Spline Sans Mono',monospace;color:var(--verde);font-weight:700;}
-.q-faq details[open] summary::after{content:"−";}
-.q-faq details p{color:var(--gris);font-size:15.5px;margin-top:10px;max-width:600px;}
+/* preguntas */
+.q-faq{margin-top:32px;max-width:820px;}
+.q-faq details{border-top:1px solid var(--linea);padding:18px 0;}
+.q-faq details:last-child{border-bottom:1px solid var(--linea);}
+.q-faq summary{cursor:pointer;font-weight:800;font-size:18px;list-style:none;display:flex;justify-content:space-between;gap:16px;}
+.q-faq summary::-webkit-details-marker{display:none;}
+.q-faq summary::after{content:'+';font-weight:500;font-size:24px;line-height:1;}
+.q-faq details[open] summary::after{content:'–';}
+.q-faq p{color:var(--gris);margin-top:10px;max-width:700px;}
 
-/* footer */
-.q-footer{
-  padding:36px 0 52px;border-top:2px dashed var(--linea);
-  display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;
-  font-family:'Spline Sans Mono',monospace;font-size:12.5px;color:var(--gris);
-}
-.q-footer b{color:var(--verde);}
-
-/* reveal */
-.q-rev{opacity:0;transform:translateY(16px);transition:opacity .6s ease,transform .6s ease;}
-.q-rev.in{opacity:1;transform:none;}
-@media (prefers-reduced-motion:reduce){.q-rev{opacity:1;transform:none;transition:none;}}
+/* cierre y pie */
+.q-fin{background:var(--cuadro);padding:68px 0;}
+.q-fin .q-wrap{display:flex;justify-content:space-between;align-items:center;gap:28px;flex-wrap:wrap;}
+.q-fin h2{font-size:clamp(28px,4vw,42px);max-width:640px;}
+.q-pie{padding:30px 0 40px;font-size:14.5px;color:var(--gris);}
+.q-pie .q-wrap{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;}
+.q-pie a{text-underline-offset:3px;}
 `
 
-function LogoQ({ size = 34, ink = '#101613', check = '#0E8A57' }: { size?: number; ink?: string; check?: string }) {
+function Mark({ size = 34, ink = '#22333D', check = '#C1FF72' }: { size?: number; ink?: string; check?: string }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 120 120" fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="Quadre">
+    <svg width={size} height={size} viewBox="0 0 120 120" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
       <circle cx="56" cy="52" r="38" stroke={ink} strokeWidth="13" />
       <path d="M62 74 L78 92 L112 44" stroke={check} strokeWidth="14" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   )
 }
 
-function Ticket() {
+const money = (value: number) => `$${value.toLocaleString('es-MX')}`
+
+const menu = [
+  { name: 'Alitas BBQ', price: 135 },
+  { name: 'Hamburguesa clásica', price: 159 },
+  { name: 'Cerveza de barril', price: 55 },
+  { name: 'Limonada mineral', price: 45 },
+]
+
+type Stage = 'tomando' | 'cocina' | 'listo'
+
+// Una mesa que se opera de verdad: comandar, enviar a cocina y cobrar, como en el punto de venta.
+function TableDemo() {
+  const [items, setItems] = useState<Array<{ name: string; price: number; qty: number }>>([{ name: 'Alitas BBQ', price: 135, qty: 1 }])
+  const [stage, setStage] = useState<Stage>('tomando')
+  const [table, setTable] = useState(4)
+  const [sold, setSold] = useState(2380)
+  const [closed, setClosed] = useState(7)
+  const total = items.reduce((sum, item) => sum + item.price * item.qty, 0)
+
+  function add(product: { name: string; price: number }) {
+    setItems((current) => {
+      const found = current.find((item) => item.name === product.name)
+      return found ? current.map((item) => (item === found ? { ...item, qty: item.qty + 1 } : item)) : [...current, { ...product, qty: 1 }]
+    })
+  }
+
+  function next() {
+    if (stage === 'tomando') setStage('cocina')
+    else if (stage === 'cocina') setStage('listo')
+    else {
+      setSold((value) => value + total)
+      setClosed((value) => value + 1)
+      setItems([])
+      setTable((value) => (value >= 12 ? 1 : value + 1))
+      setStage('tomando')
+    }
+  }
+
+  const label = stage === 'tomando' ? 'Enviar a cocina' : stage === 'cocina' ? 'Cocina marca listo' : `Cobrar ${money(total)}`
   return (
-    <div className="q-ticket" aria-hidden="true">
-      <div className="c">
-        <div className="marca">CORTE DE CAJA</div>
-        <div className="sub">TU BAR · TURNO VESPERTINO · HOY</div>
+    <div className="q-demo" aria-label="Demostración: opera una mesa">
+      <div className="q-demo-top">
+        <strong>Pruébalo: atiende la mesa {table}</strong>
+        <span>Toca un platillo</span>
       </div>
-      <div className="div" />
-      <div className="f"><span className="l">Efectivo</span><span>$6,420.00</span></div>
-      <div className="f"><span className="l">Tarjeta</span><span>$9,830.00</span></div>
-      <div className="f"><span className="l">Apps (neto)</span><span>$1,990.00</span></div>
-      <div className="f tot"><span>TOTAL</span><span>$18,240.00</span></div>
-      <div className="div" />
-      <div className="f"><span className="l">Esperado en caja</span><span>$7,920.00</span></div>
-      <div className="f"><span className="l">Contado en caja</span><span>$7,690.00</span></div>
-      <div className="q-falt">
-        <div className="s">✗ FALTANTE</div>
-        <div className="m">−$230.00</div>
-        <div className="n">RESPONSABLE: SIN ASIGNAR</div>
+      <div className="q-demo-grid">
+        <div className="q-menu">
+          {menu.map((product) => (
+            <button key={product.name} type="button" disabled={stage !== 'tomando'} onClick={() => add(product)}>
+              <span>{product.name}</span>
+              <small className="q-mono">{money(product.price)}</small>
+            </button>
+          ))}
+        </div>
+        <div className="q-bill" aria-live="polite">
+          <h3>
+            Mesa {table}
+            <small>{stage === 'tomando' ? 'Tomando la orden' : stage === 'cocina' ? 'En cocina' : 'Lista para cobrar'}</small>
+          </h3>
+          {items.length === 0 ? (
+            <p className="vacio">Mesa libre. Agrega el primer platillo.</p>
+          ) : (
+            <ul>
+              {items.map((item) => (
+                <li key={item.name}>
+                  <span>
+                    {item.qty} {item.name}
+                    {stage === 'cocina' && <span className="q-chip cocina">En cocina</span>}
+                    {stage === 'listo' && <span className="q-chip listo">Listo</span>}
+                  </span>
+                  <span className="q-mono">{money(item.price * item.qty)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="q-total">
+            <span>Total</span>
+            <span className="q-mono">{money(total)}</span>
+          </div>
+          <button type="button" className={`q-step${stage === 'listo' ? ' go' : ''}`} disabled={items.length === 0} onClick={next}>
+            {label}
+          </button>
+        </div>
       </div>
-      <div className="div" />
-      <div className="pie">ESTO PASA TODAS LAS SEMANAS.<br /><b>quadre.mx ✓</b></div>
+      <div className="q-demo-foot">
+        <span>Turno de hoy: {closed} cuentas cobradas</span>
+        <strong className="q-mono">{money(sold)}</strong>
+      </div>
     </div>
   )
 }
 
-function App() {
-  const [formData, setFormData] = useState({
-    name: '',
-    businessName: '',
-    businessType: '',
-    email: '',
-    whatsapp: '',
-  })
-  const [status, setStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle')
-  const [message, setMessage] = useState('')
+const plans = [
+  {
+    tier: 'BASICO',
+    name: 'Comanda',
+    para: 'Mostrador, cafetería y local pequeño',
+    price: 249,
+    list: 390,
+    features: ['Caja, turnos y arqueo', 'Mesas con mapa del salón', 'Comandas impresas', 'Para llevar y a domicilio', 'Descuentos y cortesías con autorización', 'Gastos de caja y reporte del día'],
+  },
+  {
+    tier: 'PRO',
+    name: 'Salón',
+    para: 'Restaurantes con meseros',
+    price: 449,
+    list: 690,
+    top: true,
+    features: ['Todo lo de Comanda', 'Meseros con PIN desde su celular', 'Monitor de cocina y barra', 'Reservaciones y pedidos programados', 'Cuentas separadas, abonos y propinas', 'Clientes, proveedores y menú en línea con pedidos'],
+  },
+  {
+    tier: 'TOTAL',
+    name: 'Dueño',
+    para: 'Control completo del dinero',
+    price: 699,
+    list: 1090,
+    features: ['Todo lo de Salón', 'Sobres y saldo de tarjeta', 'Cuentas con socios', 'Nómina con checador', 'Recetas y costeo', 'Bitácora, alertas, rol de gerente e histórico'],
+  },
+]
 
-  const endpoint = useMemo(() => import.meta.env.VITE_WAITLIST_ENDPOINT || '', [])
-  const source = useMemo(() => {
-    const params = new URLSearchParams(window.location.search)
-    const utmSource = params.get('utm_source')
-    const utmCampaign = params.get('utm_campaign')
-    if (!utmSource && !utmCampaign) return 'direct'
-    return [utmSource ? `utm_source=${utmSource}` : '', utmCampaign ? `utm_campaign=${utmCampaign}` : '']
-      .filter(Boolean)
-      .join('|')
-  }, [])
-
-  useEffect(() => {
-    const els = document.querySelectorAll('.q-rev')
-    const obs = new IntersectionObserver(
-      (entries) =>
-        entries.forEach((e) => {
-          if (e.isIntersecting) {
-            e.target.classList.add('in')
-            obs.unobserve(e.target)
-          }
-        }),
-      { threshold: 0.12 },
-    )
-    els.forEach((el) => obs.observe(el))
-    return () => obs.disconnect()
-  }, [])
-
-  function handleChange(field: keyof typeof formData, value: string) {
-    setFormData((prev) => ({ ...prev, [field]: value }))
-  }
-
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault()
-    if (!endpoint) {
-      setStatus('error')
-      setMessage('El formulario no está configurado todavía. Escríbenos a hola@quadre.mx')
-      return
-    }
-    setStatus('loading')
-    setMessage('')
-    try {
-      const response = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...formData, source }),
-      })
-      if (!response.ok) throw new Error('request failed')
-      const data = await response.json()
-      setStatus('success')
-      setMessage(
-        data.idempotent
-          ? 'Ya estabas en la lista — tu lugar sigue apartado ✓'
-          : 'Listo, quedaste en la lista ✓ Te escribimos por WhatsApp antes del lanzamiento.',
-      )
-      setFormData({ name: '', businessName: '', businessType: '', email: '', whatsapp: '' })
-    } catch {
-      setStatus('error')
-      setMessage('Algo falló al enviar. Intenta de nuevo o escríbenos a hola@quadre.mx')
-    }
-  }
-
+export default function App() {
   return (
     <div className="q-root">
       <style>{css}</style>
 
-      <div className="q-wrap">
-        <nav className="q-nav">
-          <div className="q-logo">
-            <img src="/logo.png" alt="Quadre" style={{height:38, width:'auto'}} />
+      <header className="q-wrap">
+        <nav className="q-nav" aria-label="Principal">
+          <a className="q-logo" href="#inicio">
+            <Mark />
+            <span>quadre</span>
+          </a>
+          <div className="q-links">
+            <a className="q-hide" href="#funciones">Funciones</a>
+            <a className="q-hide" href="#planes">Planes</a>
+            <a className="q-hide" href="#preguntas">Preguntas</a>
+            <a href={`${APP}/login?cuenta=1`}>Entrar</a>
+            <a className="q-btn" href={signup()}>Prueba gratis</a>
           </div>
-          <a className="q-btn" href="#waitlist">Unirme a la lista</a>
         </nav>
+      </header>
 
-        {/* ================= HERO ================= */}
-        <header className="q-hero">
+      <main id="inicio">
+        <section className="q-wrap q-hero">
           <div>
-            <div className="q-eyebrow">Control de dinero para restaurantes, bares y cafeterías</div>
-            <h1 className="q-h1">La caja no se cuadra sola. <em>Cuádrala.</em></h1>
-            <p>
-              Cierres de turno con arqueo, requisiciones costeadas, adeudos con proveedores y nómina
-              desde tu checador. Quadre te dice cuánto ganaste de verdad — y quién responde cuando falta.
+            <h1 className="q-display q-h1">
+              De la mesa al corte de caja, <mark>todo cuadra</mark>.
+            </h1>
+            <p className="q-lead">
+              Quadre es el punto de venta para restaurantes, bares y cafeterías. Tus meseros comandan desde su celular, cocina lo recibe al instante y tú cierras el día sabiendo cuánto entró, por dónde y quién lo cobró.
             </p>
-            <a className="q-btn big" href="#waitlist">Quiero mi lugar de founding member</a>
-            <div className="q-trust">CONSTRUIDO POR OPERADORES · VALIDADO EN UN BAR Y UN RESTAURANTE REALES</div>
+            <div className="q-cta">
+              <a className="q-btn big" href={signup()}>Empieza gratis 14 días</a>
+              <a className="q-btn big line" href="#planes">Ver planes</a>
+            </div>
+            <p className="q-note">Sin tarjeta para empezar. Usuarios y dispositivos ilimitados en todos los planes.</p>
           </div>
-          <Ticket />
-        </header>
-      </div>
+          <TableDemo />
+        </section>
 
-      <hr className="q-perfora" />
+        <section className="q-sec dark">
+          <div className="q-wrap">
+            <h2 className="q-display q-h2">Un turno completo, de principio a fin</h2>
+            <p className="q-sub">Cada paso del servicio queda registrado con nombre y hora, para que el cierre sea contar y confirmar.</p>
+            <ol className="q-turno">
+              <li><h3>Abres el turno</h3><p>Con el fondo de caja contado y el nombre de quien abre.</p></li>
+              <li><h3>Los meseros comandan</h3><p>Cada uno entra con su PIN desde su propio celular.</p></li>
+              <li><h3>Cocina y barra reciben</h3><p>En monitor y en impresora, cada estación con lo suyo.</p></li>
+              <li><h3>Cobras como venga</h3><p>Cuentas separadas, abonos, pago mixto y propina.</p></li>
+              <li><h3>Cierras y cuadra</h3><p>Lo contado contra lo esperado, con cada gasto y retiro a la vista.</p></li>
+            </ol>
+          </div>
+        </section>
 
-      {/* ================= DOLORES ================= */}
-      <section className="q-sec">
-        <div className="q-wrap q-rev">
-          <div className="q-eyebrow">El agujero por donde se va tu utilidad</div>
-          <h2 className="q-h2">Tu punto de venta te dice cuánto vendiste.<br />Nadie te dice si el dinero llegó a la caja.</h2>
-          <div className="q-dolores">
-            <div className="q-dolor">
-              <span className="num q-mono">−$</span>
+        <section className="q-sec" id="funciones">
+          <div className="q-wrap">
+            <h2 className="q-display q-h2">Hecho para cada persona del restaurante</h2>
+            <p className="q-sub">Cada quien ve lo que necesita para hacer bien su parte.</p>
+            <div className="q-roles">
               <div>
-                <h3>Faltantes sin responsable</h3>
-                <p>Cada corte "más o menos cuadra". Al mes son miles de pesos que nadie vio salir y nadie firmó.</p>
+                <h3>Meseros</h3>
+                <ul>
+                  <li><b>Comandan desde su celular</b><span>Con un enlace y su PIN, usando el equipo que ya tienen.</span></li>
+                  <li><b>Repiten la ronda con un toque</b><span>La misma orden, lista para enviar.</span></li>
+                  <li><b>Reciben el aviso de "listo"</b><span>Saben qué platillo ya salió y de qué mesa.</span></li>
+                  <li><b>Ven sus ventas y propinas</b><span>Al momento, durante su turno.</span></li>
+                </ul>
               </div>
-              <span className="tag">TODAS LAS SEMANAS</span>
-            </div>
-            <div className="q-dolor">
-              <span className="num q-mono">+%</span>
               <div>
-                <h3>Precios que suben callados</h3>
-                <p>El proveedor te sube el aguacate 18% y te enteras tres semanas después — si te enteras.</p>
+                <h3>Cocina y barra</h3>
+                <ul>
+                  <li><b>Monitor por estación</b><span>Cada área ve solo lo que prepara.</span></li>
+                  <li><b>Tiempos a la vista</b><span>El ticket avisa cuando una orden se retrasa.</span></li>
+                  <li><b>Entradas, fuertes y postres</b><span>Cada tiempo sale cuando el mesero lo pide.</span></li>
+                  <li><b>Reimpresión marcada</b><span>La copia dice que es copia, para preparar una sola vez.</span></li>
+                </ul>
               </div>
-              <span className="tag">SIN AVISO</span>
-            </div>
-            <div className="q-dolor">
-              <span className="num q-mono">2AM</span>
               <div>
-                <h3>La nómina en Excel de madrugada</h3>
-                <p>Descargar el checador, corregir horarios, calcular retardos y extras a mano. Cada quincena.</p>
+                <h3>Caja</h3>
+                <ul>
+                  <li><b>Cuentas separadas y abonos</b><span>Cada comensal paga lo suyo; el resto queda en la mesa.</span></li>
+                  <li><b>Descuentos con autorización</b><span>Con motivo y con el nombre de quien lo aprobó.</span></li>
+                  <li><b>Reservaciones y pedidos programados</b><span>Con anticipo, y salen a cocina el día que toca.</span></li>
+                  <li><b>Corte de caja guiado</b><span>Efectivo esperado, gastos, retiros e ingresos en una pantalla.</span></li>
+                </ul>
               </div>
-              <span className="tag">CADA QUINCENA</span>
+              <div>
+                <h3>Dueños</h3>
+                <ul>
+                  <li><b>Ventas en vivo</b><span>Lo cobrado y lo que sigue abierto, desde donde estés.</span></li>
+                  <li><b>Sobres y saldo de tarjeta</b><span>Renta, luz y nómina apartadas día con día.</span></li>
+                  <li><b>Nómina con checador</b><span>Horas, retardos y pago, con el archivo de tu reloj.</span></li>
+                  <li><b>Bitácora y alertas</b><span>Cada cancelación y cortesía, con quién y por qué.</span></li>
+                </ul>
+              </div>
             </div>
           </div>
-        </div>
-      </section>
+        </section>
 
-      <hr className="q-perfora" />
-
-      {/* ================= MÓDULOS ================= */}
-      <section className="q-sec">
-        <div className="q-wrap q-rev">
-          <div className="q-eyebrow">Qué hace Quadre</div>
-          <h2 className="q-h2">Cinco módulos, una sola cadena de dinero</h2>
-          <p className="q-lead">Todo alimenta tu estado de resultados sin capturar nada dos veces.</p>
-          <div className="q-mods">
-            <div className="q-mod">
-              <span className="chip">CIERRES DE TURNO</span>
-              <h3>Arqueo con responsable</h3>
-              <p>Ventas por método y canal, efectivo esperado vs contado, evidencia en foto y nombre de quien cerró. Faltante detectado esa noche, no en el estado de cuenta.</p>
-            </div>
-            <div className="q-mod">
-              <span className="chip">P&amp;L AUTOMÁTICO</span>
-              <h3>Utilidad real, sin contador</h3>
-              <p>Ingresos netos (comisiones de apps ya descontadas), costos y gastos por sucursal. Sabes cuánto ganaste por día, turno y mes.</p>
-            </div>
-            <div className="q-mod">
-              <span className="chip">REQUISICIONES</span>
-              <h3>Pedidos costeados antes de gastar</h3>
-              <p>Tu equipo pide del catálogo con el último precio real. Apruebas sabiendo cuánto va a costar, y al recibir se compara contra lo cobrado.</p>
-            </div>
-            <div className="q-mod">
-              <span className="chip">PROVEEDORES Y ADEUDOS</span>
-              <h3>A quién le debes y para cuándo</h3>
-              <p>Saldos vivos, vencimientos, pagos parciales e historial de precios por insumo — con alerta cuando algo sube. Incluye préstamos de socios.</p>
-            </div>
-            <div className="q-mod">
-              <span className="chip">NÓMINA</span>
-              <h3>Del checador al pago en minutos</h3>
-              <p>Importa el archivo del biométrico y Quadre calcula días, retardos, extras y bonos con tus reglas. La quincena lista en minutos, no de madrugada.</p>
+        <section className="q-sec" style={{ paddingTop: 0 }}>
+          <div className="q-wrap">
+            <h2 className="q-display q-h2">Incluido desde el primer plan</h2>
+            <div className="q-incl">
+              <div><p className="n">Mesas con mapa</p><p>Dibuja tu salón tal como es, con áreas, formas y número de lugares.</p></div>
+              <div><p className="n">Usuarios ilimitados</p><p>Todo tu equipo entra con su propio PIN, en los dispositivos que necesites.</p></div>
+              <div><p className="n">Menú en línea</p><p>Tus clientes piden desde su celular y el pedido llega directo a tu caja, con cero comisión por pedido.</p></div>
             </div>
           </div>
-        </div>
-      </section>
+        </section>
 
-      {/* ================= DIFERENCIADOR ================= */}
-      <section className="q-sec q-dark">
-        <div className="q-wrap q-rev">
-          <div className="q-eyebrow">Por qué Quadre y no otro sistema</div>
-          <h2 className="q-h2">Otros sistemas registran ventas por día.<br />Quadre cierra <em>por turno, con nombre</em>.</h2>
-          <p className="q-lead">
-            La diferencia entre "vendimos $19,390" y "faltaron $230 en el vespertino y lo cerró Heidy"
-            es la diferencia entre un reporte y el control real de tu negocio.
-          </p>
-          <div className="q-cuadre q-mono">
-            <div className="q-crow">
-              <div className="who">Matutino · Donde Siempre<span>Cerró Luisa C. · 4:12 pm</span></div>
-              <div className="amt">$8,340.00</div>
-              <div className="st ok">CUADRÓ ✓</div>
+        <section className="q-sec" id="planes" style={{ paddingTop: 0 }}>
+          <div className="q-wrap">
+            <h2 className="q-display q-h2">Planes con precio de lanzamiento</h2>
+            <p className="q-sub">Para los primeros 50 restaurantes, con el precio congelado durante 12 meses.</p>
+            <div className="q-planes">
+              {plans.map((plan) => (
+                <article key={plan.tier} className={`q-plan${plan.top ? ' top' : ''}`}>
+                  <h3>{plan.name}</h3>
+                  <p className="para">{plan.para}</p>
+                  <p className="q-precio">
+                    <span className="q-mono">{money(plan.price)}</span>
+                    <span>al mes + IVA</span>
+                  </p>
+                  <p className="q-antes">Precio regular: <s>{money(plan.list)}</s></p>
+                  <ul>
+                    {plan.features.map((feature) => <li key={feature}>{feature}</li>)}
+                  </ul>
+                  <a className={`q-btn${plan.top ? ' lime' : ''}`} href={signup(plan.tier)}>Probar {plan.name} gratis</a>
+                </article>
+              ))}
             </div>
-            <div className="q-crow">
-              <div className="who">Matutino · Tulanyork<span>Cerró Xiomara V. · 4:35 pm</span></div>
-              <div className="amt">$11,020.00</div>
-              <div className="st ok">CUADRÓ ✓</div>
-            </div>
-            <div className="q-crow">
-              <div className="who">Vespertino · Tulanyork<span>Cerró Heidy T. · 11:58 pm</span></div>
-              <div className="amt">$19,390.00</div>
-              <div className="st bad">FALTANTE −$230.00</div>
-            </div>
+            <p className="q-letra">Precio por sucursal, en pesos mexicanos. La prueba de 14 días incluye todas las funciones y empieza sin tarjeta. Sin plazo forzoso: cancelas cuando quieras desde tu cuenta.</p>
           </div>
-        </div>
-      </section>
+        </section>
 
-      {/* ================= FOUNDING ================= */}
-      <section className="q-sec">
-        <div className="q-wrap q-rev">
-          <div className="q-found">
+        <section className="q-sec dark">
+          <div className="q-wrap q-origen">
             <div>
-              <div className="q-eyebrow">Founding members</div>
-              <h2 className="q-h2">Precio bloqueado de por vida para los primeros 30</h2>
-              <ul className="q-benef">
-                <li><strong>$299/mes para siempre</strong> — aunque el precio público suba, el tuyo no.</li>
-                <li><strong>Onboarding personal por WhatsApp</strong> — te ayudamos a configurar tu operación.</li>
-                <li><strong>Voz directa en el producto</strong> — lo que te duela a ti se construye primero.</li>
-                <li><strong>Sin tarjeta hoy</strong> — apartas tu lugar y pagas hasta que Quadre esté en tus manos.</li>
-              </ul>
+              <h2 className="q-display q-h2">Nació dentro de dos restaurantes</h2>
+              <p>Quadre se construyó sobre el servicio diario de un sports bar y un restaurante de comfort food en Tulancingo, Hidalgo. Cada función resolvió antes un problema real de un turno real.</p>
             </div>
-            <div className="q-price">
-              <div className="lab">Precio Founding Member</div>
-              <div className="old q-mono">$499/mes</div>
-              <div className="now">$299<small>/mes MXN</small></div>
-              <div className="lock">Bloqueado de por vida · incluye 1 sucursal</div>
-              <a className="q-btn big" href="#waitlist">Apartar mi lugar</a>
-              <div className="cupo">SOLO 30 LUGARES · SE ASIGNAN EN ORDEN DE REGISTRO</div>
+            <div className="q-lugares">
+              <div><b>Donde Siempre</b><span>Comfort food, con salón, para llevar y pedidos a domicilio.</span></div>
+              <div><b>Tulanyork</b><span>Sports bar, con barra, cocina y noches de alto volumen.</span></div>
             </div>
           </div>
-        </div>
-      </section>
+        </section>
 
-      <hr className="q-perfora" />
-
-      {/* ================= FORM ================= */}
-      <section className="q-sec" id="waitlist">
-        <div className="q-wrap q-rev">
-          <div style={{ textAlign: 'center' }}>
-            <div className="q-eyebrow">Lista de espera</div>
-            <h2 className="q-h2">Aparta tu lugar</h2>
-            <p className="q-lead" style={{ margin: '0 auto' }}>
-              Sin costo y sin compromiso. Te contactamos por WhatsApp cuando abramos los primeros accesos.
-            </p>
-          </div>
-          <form className="q-form" onSubmit={handleSubmit}>
-            <div className="q-grid2">
-              <label className="q-field">
-                Nombre
-                <input required value={formData.name} onChange={(e) => handleChange('name', e.target.value)} />
-              </label>
-              <label className="q-field">
-                Nombre de tu negocio
-                <input required value={formData.businessName} onChange={(e) => handleChange('businessName', e.target.value)} />
-              </label>
-              <label className="q-field">
-                Tipo de negocio
-                <input
-                  value={formData.businessType}
-                  onChange={(e) => handleChange('businessType', e.target.value)}
-                  placeholder="Restaurante, bar, cafetería..."
-                />
-              </label>
-              <label className="q-field">
-                Email
-                <input type="email" required value={formData.email} onChange={(e) => handleChange('email', e.target.value)} />
-              </label>
-              <label className="q-field" style={{ gridColumn: '1 / -1' }}>
-                WhatsApp
-                <input
-                  required
-                  value={formData.whatsapp}
-                  onChange={(e) => handleChange('whatsapp', e.target.value)}
-                  placeholder="10 dígitos"
-                  inputMode="tel"
-                />
-              </label>
+        <section className="q-sec" id="preguntas">
+          <div className="q-wrap">
+            <h2 className="q-display q-h2">Preguntas frecuentes</h2>
+            <div className="q-faq">
+              <details>
+                <summary>¿Qué equipo necesito?</summary>
+                <p>Quadre funciona en el navegador de cualquier computadora, tablet o celular con internet. Para imprimir comandas y cuentas usas tus impresoras de tickets conectadas a una computadora con Windows.</p>
+              </details>
+              <details>
+                <summary>¿Cómo cargo mi menú?</summary>
+                <p>Desde Configuración, por categorías, con opciones, extras y promociones por día. Si lo prefieres, escríbenos y lo vemos contigo.</p>
+              </details>
+              <details>
+                <summary>¿Cuántas personas pueden usarlo?</summary>
+                <p>Todas las que necesites. Cada mesero, cajero y gerente entra con su propio PIN, y el precio se mantiene igual.</p>
+              </details>
+              <details>
+                <summary>¿Qué pasa cuando termina la prueba?</summary>
+                <p>Eliges el plan que te acomode y pagas con tarjeta, mes a mes. Tu menú, tus mesas y tus ventas quedan guardados.</p>
+              </details>
+              <details>
+                <summary>¿Tiene facturación electrónica?</summary>
+                <p>La autofactura con QR en el ticket está en desarrollo y se sumará como módulo. Hoy Quadre te entrega el detalle de ventas por día y por forma de pago para tu contabilidad.</p>
+              </details>
+              <details>
+                <summary>¿Puedo tener varias sucursales?</summary>
+                <p>Sí. Cada sucursal lleva su propio menú, sus mesas y su caja, y tú las ves todas desde una sola cuenta.</p>
+              </details>
             </div>
-            <div style={{ textAlign: 'center', marginTop: 22 }}>
-              <button className="q-btn big" type="submit" disabled={status === 'loading'}>
-                {status === 'loading' ? 'Enviando…' : 'Apartar mi lugar ✓'}
-              </button>
-            </div>
-            {message && <div className={`q-msg ${status === 'success' ? 'ok' : 'err'}`}>{message}</div>}
-          </form>
-        </div>
-      </section>
-
-      <hr className="q-perfora" />
-
-      {/* ================= FAQ ================= */}
-      <section className="q-sec">
-        <div className="q-wrap q-rev">
-          <div className="q-eyebrow">Preguntas frecuentes</div>
-          <h2 className="q-h2">Lo que todos preguntan</h2>
-          <div className="q-faq">
-            <details>
-              <summary>¿Quadre reemplaza mi punto de venta?</summary>
-              <p>No, y esa es la idea: Quadre convive con el POS que ya usas. Tu POS cobra; Quadre controla el dinero — cierres, arqueos, adeudos, nómina y utilidad real.</p>
-            </details>
-            <details>
-              <summary>¿Necesito saber de contabilidad?</summary>
-              <p>Cero. Quadre habla como se habla en un restaurante: corte, arqueo, faltante, quincena. Si tu gerente sabe cerrar caja, sabe usar Quadre.</p>
-            </details>
-            <details>
-              <summary>¿Cuándo lanza?</summary>
-              <p>Los primeros accesos se abren en las próximas semanas, en orden de registro. Los founding members entran primero y con onboarding personal.</p>
-            </details>
-            <details>
-              <summary>¿Registrarme me compromete a pagar?</summary>
-              <p>No. Apartar tu lugar es gratis. El precio de founding member ($299/mes de por vida) solo aplica si decides entrar cuando te toque acceso.</p>
-            </details>
           </div>
-        </div>
-      </section>
+        </section>
 
-      <footer className="q-footer">
-        <div className="q-wrap" style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, padding: 0 }}>
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-            <LogoQ size={16} ink="#22333D" check="#3E5866" />
-            quadre.mx · hecho en Hidalgo, México
+        <section className="q-fin">
+          <div className="q-wrap">
+            <h2 className="q-display">Abre tu próximo turno con Quadre</h2>
+            <a className="q-btn big" href={signup()}>Empieza gratis 14 días</a>
+          </div>
+        </section>
+      </main>
+
+      <footer className="q-pie">
+        <div className="q-wrap">
+          <span>Quadre, punto de venta para restaurantes. Hecho en Tulancingo, Hidalgo.</span>
+          <span>
+            <a href="mailto:hola@quadre.mx">hola@quadre.mx</a>
           </span>
-          <span>donde todo cuadra <b>✓</b></span>
         </div>
       </footer>
     </div>
   )
 }
-
-export default App
