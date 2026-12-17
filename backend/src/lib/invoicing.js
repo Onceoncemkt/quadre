@@ -84,7 +84,8 @@ async function call(method, path, body) {
     json = text;
   }
   if (response.status === 401) throw new InvoicingError(503, 'El servicio de timbrado rechazó las credenciales de Quadre');
-  if (!response.ok) throw new InvoicingError(422, reason(json, 'El servicio de timbrado rechazó la solicitud'));
+  // Cuando no explica el motivo, al menos se muestra el código de respuesta para poder diagnosticarlo.
+  if (!response.ok) throw new InvoicingError(422, reason(json, `El servicio de timbrado rechazó la solicitud (respuesta ${response.status})`));
   return json;
 }
 
@@ -95,8 +96,19 @@ async function uploadCsd({ rfc, certificate, privateKey, password }) {
     return await call('POST', '/api-lite/csds', body);
   } catch (error) {
     if (error.status !== 422) throw error;
-    // Ya había sellos de ese RFC: se reemplazan. Si esto falla, su motivo es el que importa.
-    return call('PUT', `/api-lite/csds/${encodeURIComponent(rfc)}`, body);
+    // Ya había sellos de ese RFC: se reemplazan. Si no se dejan reemplazar, se quitan y se cargan de nuevo.
+    try {
+      return await call('PUT', `/api-lite/csds/${encodeURIComponent(rfc)}`, body);
+    } catch (second) {
+      if (second.status !== 422) throw second;
+      try {
+        await call('DELETE', `/api-lite/csds/${encodeURIComponent(rfc)}`);
+        return await call('POST', '/api-lite/csds', body);
+      } catch (third) {
+        if (third.status !== 422) throw third;
+        throw new InvoicingError(422, `${error.message}. Al reemplazarlos: ${second.message}. Al quitarlos y cargarlos de nuevo: ${third.message}`);
+      }
+    }
   }
 }
 const removeCsd = (rfc) => call('DELETE', `/api-lite/csds/${encodeURIComponent(rfc)}`);
