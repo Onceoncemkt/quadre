@@ -130,11 +130,30 @@ const css = `
 
 /* incluido */
 .q-incl{margin-top:36px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(12px,1.8vw,18px);}
-@media(max-width:700px){.q-incl{grid-template-columns:minmax(0,1fr);margin-top:28px;}}
+@media(max-width:960px){.q-incl{grid-template-columns:repeat(2,minmax(0,1fr));}}
+@media(max-width:560px){.q-incl{grid-template-columns:minmax(0,1fr);margin-top:28px;}}
 .q-incl div{background:var(--blanco);border:1px solid var(--linea);border-radius:14px;padding:clamp(18px,2.4vw,24px);}
-.q-incl .n{font-variation-settings:'wdth' 118;font-weight:900;font-size:clamp(24px,1.6vw + 15px,34px);line-height:1.05;letter-spacing:-.02em;}
+.q-incl .n{font-variation-settings:'wdth' 118;font-weight:900;font-size:clamp(21px,1vw + 15px,27px);line-height:1.05;letter-spacing:-.02em;}
 .q-incl p{color:var(--gris);font-size:15.5px;margin-top:8px;}
 .q-incl p.n{color:var(--tinta);margin-top:0;}
+
+/* forma de pago y comparativa */
+.q-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;}
+.q-ciclo{margin-top:28px;display:inline-flex;flex-wrap:wrap;gap:6px;padding:6px;border:1px solid var(--linea);border-radius:14px;background:var(--blanco);}
+.q-ciclo button{min-height:44px;padding:0 18px;border:0;border-radius:9px;background:transparent;color:var(--tinta);font-family:inherit;font-size:15px;font-weight:700;cursor:pointer;}
+.q-ciclo button.on{background:var(--tinta);color:#fff;}
+.q-ciclo + .q-planes{margin-top:20px;}
+@media(max-width:520px){.q-ciclo{display:flex;}.q-ciclo button{flex:1 1 100%;}}
+.q-h3{font-size:clamp(24px,1.6vw + 17px,32px);margin-top:clamp(44px,6vw,64px);}
+.q-cmp{margin-top:22px;background:var(--blanco);border:1px solid var(--linea);border-radius:16px;padding:6px clamp(14px,2.4vw,26px) 12px;}
+.q-cmp-head,.q-cmp-row{display:grid;grid-template-columns:minmax(0,1fr) repeat(3,clamp(62px,13vw,128px));align-items:center;column-gap:6px;}
+.q-cmp-head{position:sticky;top:0;background:var(--blanco);padding:14px 0 12px;border-bottom:3px solid var(--tinta);font-weight:800;font-size:clamp(13.5px,.5vw + 12px,16px);z-index:1;}
+.q-cmp-head span + span,.q-cmp-row span + span{text-align:center;}
+.q-cmp-group{font-weight:800;font-size:15px;color:var(--gris);padding:20px 0 6px;}
+.q-cmp-row{padding:11px 0;border-top:1px solid var(--linea);font-size:clamp(14.5px,.4vw + 13px,15.5px);}
+.q-cmp-si{display:inline-block;width:14px;height:14px;background:var(--cuadro);border:1.5px solid var(--tinta);}
+.q-cmp-no{display:inline-block;width:14px;height:2px;background:var(--linea);vertical-align:middle;}
+.q-cmp-text{font-size:clamp(12px,.4vw + 10.5px,14px);font-weight:700;line-height:1.2;display:inline-block;}
 
 /* planes */
 .q-planes{margin-top:40px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;align-items:stretch;}
@@ -304,7 +323,7 @@ const plans = [
     para: 'Mostrador, cafetería y local pequeño',
     price: 249,
     list: 390,
-    features: ['Caja, turnos y arqueo', 'Mesas con mapa del salón', 'Comandas impresas', 'Para llevar y a domicilio', 'Descuentos y cortesías con autorización', 'Gastos de caja y reporte del día'],
+    features: ['Caja, turnos y corte', 'Mesas con mapa del salón', 'Meseros con PIN desde su celular', 'Comandas impresas por estación', 'Cuentas separadas, abonos y propinas', 'Para llevar y a domicilio', 'Descuentos y cortesías con autorización', 'Encuestas en cada cuenta'],
   },
   {
     tier: 'PRO',
@@ -313,7 +332,7 @@ const plans = [
     price: 449,
     list: 690,
     top: true,
-    features: ['Todo lo de Comanda', 'Meseros con PIN desde su celular', 'Monitor de cocina y barra', 'Reservaciones y pedidos programados', 'Cuentas separadas, abonos y propinas', 'Clientes, proveedores y menú en línea con pedidos', 'Facturación electrónica con 100 folios al mes'],
+    features: ['Todo lo de Comanda', 'Monitor de cocina y barra', 'Reservaciones y pedidos programados', 'Clientes y proveedores', 'Menú en línea con pedidos', 'Recetas y costeo', 'Facturación electrónica con 100 folios al mes'],
   },
   {
     tier: 'TOTAL',
@@ -321,9 +340,93 @@ const plans = [
     para: 'Control completo del dinero',
     price: 699,
     list: 1090,
-    features: ['Todo lo de Salón', 'Sobres y saldo de tarjeta', 'Cuentas con socios', 'Nómina con checador', 'Recetas y costeo', 'Bitácora, alertas, rol de gerente e histórico', 'Facturación electrónica con 300 folios al mes'],
+    features: ['Todo lo de Salón', 'Sobres y saldo de tarjeta', 'Cuentas con socios', 'Nómina con checador', 'Bitácora y alertas', 'Histórico de ventas', 'Facturación electrónica con 300 folios al mes'],
   },
 ]
+
+// Pago anual: se cobran 10 meses y se usan 12.
+const YEAR_MONTHS = 10
+
+const included = [
+  ['Meseros en su celular', 'Cada mesero comanda con su PIN desde el equipo que ya tiene.'],
+  ['Usuarios y dispositivos ilimitados', 'Todo tu equipo entra, en las tabletas y celulares que necesites.'],
+  ['Mesas con mapa', 'Tu salón dibujado como es, con áreas, formas y lugares.'],
+  ['Cuentas por comensal', 'Cada quien paga lo suyo, con abonos, pago mixto y propina.'],
+  ['Encuestas en cada cuenta', 'Tu cliente califica desde el código del ticket y ves cómo atendió cada mesero.'],
+  ['Para llevar y a domicilio', 'Los pedidos de mostrador y de reparto entran a la misma caja.'],
+]
+
+type Cell = boolean | string
+const compare: Array<{ group: string; rows: Array<[string, Cell, Cell, Cell]> }> = [
+  {
+    group: 'Servicio',
+    rows: [
+      ['Mesas con mapa del salón', true, true, true],
+      ['Meseros con PIN desde su celular', true, true, true],
+      ['Cuentas separadas, abonos y propinas', true, true, true],
+      ['Para llevar y a domicilio', true, true, true],
+      ['Encuestas en cada cuenta', true, true, true],
+      ['Monitor de cocina y barra', false, true, true],
+      ['Reservaciones y pedidos programados', false, true, true],
+      ['Menú en línea con pedidos', false, true, true],
+    ],
+  },
+  {
+    group: 'Caja y control',
+    rows: [
+      ['Turnos y corte de caja', true, true, true],
+      ['Descuentos y cortesías con autorización', true, true, true],
+      ['Usuarios y dispositivos ilimitados', true, true, true],
+      ['Clientes y proveedores', false, true, true],
+      ['Recetas y costeo', false, true, true],
+      ['Facturación electrónica', 'Módulo, $99', '100 folios', '300 folios'],
+    ],
+  },
+  {
+    group: 'Dinero del negocio',
+    rows: [
+      ['Sobres y saldo de tarjeta', false, false, true],
+      ['Cuentas con socios', false, false, true],
+      ['Nómina con checador', false, false, true],
+      ['Bitácora y alertas', false, false, true],
+      ['Histórico de ventas', false, false, true],
+    ],
+  },
+]
+
+function Mark3({ value }: { value: Cell }) {
+  if (typeof value === 'string') return <span className="q-cmp-text">{value}</span>
+  return value ? <span className="q-cmp-si"><span className="q-sr">Incluido</span></span> : <span className="q-cmp-no"><span className="q-sr">No incluido</span></span>
+}
+
+function Plans() {
+  const [yearly, setYearly] = useState(false)
+  return (
+    <>
+      <div className="q-ciclo" role="group" aria-label="Forma de pago">
+        <button type="button" className={yearly ? '' : 'on'} aria-pressed={!yearly} onClick={() => setYearly(false)}>Pago mensual</button>
+        <button type="button" className={yearly ? 'on' : ''} aria-pressed={yearly} onClick={() => setYearly(true)}>Pago anual, 2 meses gratis</button>
+      </div>
+      <div className="q-planes">
+        {plans.map((plan) => (
+          <article key={plan.tier} className={`q-plan${plan.top ? ' top' : ''}`}>
+            <h3>{plan.name}</h3>
+            <p className="para">{plan.para}</p>
+            <p className="q-precio">
+              <span className="q-mono">{money(yearly ? plan.price * YEAR_MONTHS : plan.price)}</span>
+              <span>{yearly ? 'al año + IVA' : 'al mes + IVA'}</span>
+            </p>
+            <p className="q-antes">{yearly ? `Pagas 10 meses y usas 12: ahorras ${money(plan.price * 2)}.` : <>Precio regular: <s>{money(plan.list)}</s></>}</p>
+            <ul>
+              {plan.features.map((feature) => <li key={feature}>{feature}</li>)}
+            </ul>
+            <a className={`q-btn${plan.top ? ' lime' : ''}`} href={signup(plan.tier)}>Probar {plan.name} gratis</a>
+          </article>
+        ))}
+      </div>
+    </>
+  )
+}
 
 export default function App() {
   return (
@@ -428,11 +531,10 @@ export default function App() {
 
         <section className="q-sec" style={{ paddingTop: 0 }}>
           <div className="q-wrap">
-            <h2 className="q-display q-h2">Incluido desde el primer plan</h2>
+            <h2 className="q-display q-h2">Incluido en todos los planes</h2>
+            <p className="q-sub">Lo que en otros sistemas se cobra como módulo aparte, aquí viene desde Comanda.</p>
             <div className="q-incl">
-              <div><p className="n">Mesas con mapa</p><p>Dibuja tu salón tal como es, con áreas, formas y número de lugares.</p></div>
-              <div><p className="n">Usuarios ilimitados</p><p>Todo tu equipo entra con su propio PIN, en los dispositivos que necesites.</p></div>
-              <div><p className="n">Encuestas en cada cuenta</p><p>Un código al final del ticket: tu cliente califica su visita en un minuto y la respuesta llega ligada a su mesa y a su mesero.</p></div>
+              {included.map(([title, text]) => <div key={title}><p className="n">{title}</p><p>{text}</p></div>)}
             </div>
           </div>
         </section>
@@ -441,24 +543,29 @@ export default function App() {
           <div className="q-wrap">
             <h2 className="q-display q-h2">Planes con precio de lanzamiento</h2>
             <p className="q-sub">Para los primeros 50 restaurantes, con el precio congelado durante 12 meses.</p>
-            <div className="q-planes">
-              {plans.map((plan) => (
-                <article key={plan.tier} className={`q-plan${plan.top ? ' top' : ''}`}>
-                  <h3>{plan.name}</h3>
-                  <p className="para">{plan.para}</p>
-                  <p className="q-precio">
-                    <span className="q-mono">{money(plan.price)}</span>
-                    <span>al mes + IVA</span>
-                  </p>
-                  <p className="q-antes">Precio regular: <s>{money(plan.list)}</s></p>
-                  <ul>
-                    {plan.features.map((feature) => <li key={feature}>{feature}</li>)}
-                  </ul>
-                  <a className={`q-btn${plan.top ? ' lime' : ''}`} href={signup(plan.tier)}>Probar {plan.name} gratis</a>
-                </article>
+            <Plans />
+            <p className="q-letra">Precio por sucursal, en pesos mexicanos. La prueba de 14 días incluye todas las funciones y empieza sin tarjeta. Sin plazo forzoso: cancelas cuando quieras desde tu cuenta.</p>
+
+            <h3 className="q-display q-h3" id="comparativa">Qué incluye cada plan</h3>
+            <div className="q-cmp" role="table" aria-label="Comparativa de planes">
+              <div className="q-cmp-head" role="row">
+                <span role="columnheader">Función</span>
+                {plans.map((plan) => <span key={plan.tier} role="columnheader">{plan.name}</span>)}
+              </div>
+              {compare.map((block) => (
+                <div key={block.group} role="rowgroup">
+                  <p className="q-cmp-group">{block.group}</p>
+                  {block.rows.map(([label, a, b, c]) => (
+                    <div key={label} className="q-cmp-row" role="row">
+                      <span role="cell">{label}</span>
+                      <span role="cell"><Mark3 value={a} /></span>
+                      <span role="cell"><Mark3 value={b} /></span>
+                      <span role="cell"><Mark3 value={c} /></span>
+                    </div>
+                  ))}
+                </div>
               ))}
             </div>
-            <p className="q-letra">Precio por sucursal, en pesos mexicanos. La prueba de 14 días incluye todas las funciones y empieza sin tarjeta. Sin plazo forzoso: cancelas cuando quieras desde tu cuenta.</p>
           </div>
         </section>
 

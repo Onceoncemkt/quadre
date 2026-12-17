@@ -7,7 +7,7 @@ const PLANS = {
     list: 390,
     launch: 249,
     tagline: 'Para mostrador, cafetería y local pequeño.',
-    features: ['Caja, turnos y arqueo', 'Mesas con mapa del salón', 'Comandas impresas', 'Para llevar y a domicilio', 'Descuentos y cortesías con autorización', 'Gastos de caja y reporte del día'],
+    features: ['Caja, turnos y corte', 'Mesas con mapa del salón', 'Meseros con PIN desde su celular', 'Comandas impresas por estación', 'Cuentas separadas, abonos y propinas', 'Para llevar y a domicilio', 'Descuentos y cortesías con autorización', 'Encuestas en cada cuenta'],
   },
   PRO: {
     tier: 'PRO',
@@ -15,7 +15,7 @@ const PLANS = {
     list: 690,
     launch: 449,
     tagline: 'Para restaurantes con meseros.',
-    features: ['Todo lo de Comanda', 'Meseros con PIN desde su celular', 'Monitor de cocina y barra', 'Reservaciones y pedidos programados', 'Cuentas separadas, abonos y propinas', 'Clientes, proveedores y menú en línea con pedidos'],
+    features: ['Todo lo de Comanda', 'Monitor de cocina y barra', 'Reservaciones y pedidos programados', 'Clientes y proveedores', 'Menú en línea con pedidos', 'Recetas y costeo', 'Facturación electrónica con 100 folios al mes'],
   },
   TOTAL: {
     tier: 'TOTAL',
@@ -23,7 +23,7 @@ const PLANS = {
     list: 1090,
     launch: 699,
     tagline: 'Para llevar el control completo del dinero.',
-    features: ['Todo lo de Salón', 'Sobres y saldo de tarjeta', 'Cuentas con socios', 'Nómina con checador', 'Recetas y costeo', 'Bitácora, alertas, rol de gerente e histórico'],
+    features: ['Todo lo de Salón', 'Sobres y saldo de tarjeta', 'Cuentas con socios', 'Nómina con checador', 'Bitácora y alertas', 'Histórico de ventas', 'Facturación electrónica con 300 folios al mes'],
   },
 };
 const TIERS = Object.keys(PLANS);
@@ -32,28 +32,31 @@ const TRIAL_DAYS = 14;
 // Precio de lanzamiento activo salvo que se apague con QUADRE_PRECIO_LANZAMIENTO=0.
 const launchOn = () => process.env.QUADRE_PRECIO_LANZAMIENTO !== '0';
 const priceOf = (tier) => (launchOn() ? PLANS[tier].launch : PLANS[tier].list);
+// Pago anual: se cobran 10 meses y se usan 12.
+const YEAR_MONTHS = 10;
+const CYCLES = ['MES', 'ANUAL'];
+const yearlyOf = (tier) => priceOf(tier) * YEAR_MONTHS;
 // Cada precio de Stripe se reconoce por esta clave, así no hay que copiar identificadores a mano.
-const lookupKey = (tier) => `quadre_${tier.toLowerCase()}_mxn_${priceOf(tier)}`;
+const lookupKey = (tier, cycle = 'MES') => (cycle === 'ANUAL' ? `quadre_${tier.toLowerCase()}_anual_mxn_${yearlyOf(tier)}` : `quadre_${tier.toLowerCase()}_mxn_${priceOf(tier)}`);
 const tierOfLookup = (key) => TIERS.find((tier) => String(key || '').startsWith(`quadre_${tier.toLowerCase()}_`)) || null;
 
 function catalog() {
-  return TIERS.map((tier) => ({ tier, name: PLANS[tier].name, tagline: PLANS[tier].tagline, features: PLANS[tier].features, list: PLANS[tier].list, price: priceOf(tier), launch: launchOn() }));
+  return TIERS.map((tier) => ({ tier, name: PLANS[tier].name, tagline: PLANS[tier].tagline, features: PLANS[tier].features, list: PLANS[tier].list, price: priceOf(tier), yearly: yearlyOf(tier), launch: launchOn() }));
 }
 
 // Desde qué plan está cada función. Lo que no aparece aquí viene en todos.
 const FEATURES = {
   monitor: 'PRO',
-  enlaceMeseros: 'PRO',
   reservaciones: 'PRO',
   clientes: 'PRO',
   proveedores: 'PRO',
   menuWeb: 'PRO',
   facturacion: 'PRO',
+  costeo: 'PRO',
   sobres: 'TOTAL',
   tarjeta: 'TOTAL',
   socios: 'TOTAL',
   nomina: 'TOTAL',
-  costeo: 'TOTAL',
   bitacora: 'TOTAL',
   historico: 'TOTAL',
 };
@@ -108,4 +111,4 @@ function billingState(business, now = new Date()) {
 }
 
 module.exports = {
-  FEATURES, gatesOn, effectiveTier, allows, lockedFor, PLANS, TIERS, IVA, TRIAL_DAYS, catalog, priceOf, lookupKey, tierOfLookup, billingState, launchOn };
+  FEATURES, gatesOn, effectiveTier, allows, lockedFor, PLANS, TIERS, IVA, TRIAL_DAYS, catalog, priceOf, yearlyOf, CYCLES, lookupKey, tierOfLookup, billingState, launchOn };

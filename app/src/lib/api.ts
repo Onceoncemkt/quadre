@@ -1227,7 +1227,7 @@ export async function updateBusinessMember({ token, businessId, memberId, role }
 }
 
 // Plan y pago del negocio.
-export type PlanOption = { tier: 'BASICO' | 'PRO' | 'TOTAL'; name: string; tagline: string; features: string[]; list: number; price: number; launch: boolean }
+export type PlanOption = { tier: 'BASICO' | 'PRO' | 'TOTAL'; name: string; tagline: string; features: string[]; list: number; price: number; yearly: number; launch: boolean }
 export type Billing = {
   plan: PlanOption['tier']
   planName: string
@@ -1247,8 +1247,8 @@ export type Billing = {
 export async function getBilling({ token, businessId }: { token: string; businessId: string }) {
   return request<Billing>(`/businesses/${businessId}/billing`, { token })
 }
-export async function startCheckout({ token, businessId, plan }: { token: string; businessId: string; plan: PlanOption['tier'] }) {
-  return request<{ url: string }>(`/businesses/${businessId}/billing/checkout`, { method: 'POST', token, body: { plan } })
+export async function startCheckout({ token, businessId, plan, cycle = 'MES' }: { token: string; businessId: string; plan: PlanOption['tier']; cycle?: 'MES' | 'ANUAL' }) {
+  return request<{ url: string }>(`/businesses/${businessId}/billing/checkout`, { method: 'POST', token, body: { plan, cycle } })
 }
 export async function openBillingPortal({ token, businessId }: { token: string; businessId: string }) {
   return request<{ url: string }>(`/businesses/${businessId}/billing/portal`, { method: 'POST', token })
