@@ -2098,6 +2098,7 @@ async function main() {
           req.on('end', () => {
             received.push({ method: req.method, url: req.url, body: raw ? JSON.parse(raw) : null, auth: req.headers.authorization });
             res.setHeader('Content-Type', 'application/json');
+            if (req.method === 'DELETE' && req.url.startsWith('/api-lite/cfdis/')) return res.end(JSON.stringify({ Status: req.url.includes('motive=03') ? 'pending' : 'canceled', Message: '' }));
             if (req.url.startsWith('/api-lite/csds/')) return res.end(JSON.stringify({ Rfc: 'EKU9003173C9' }));
             if (req.url === '/api-lite/csds') return res.end(JSON.stringify({ Rfc: 'EKU9003173C9', CsdExpirationDate: '2030-01-01T00:00:00' }));
             if (req.url === '/api-lite/3/cfdis') return res.end(JSON.stringify({ Id: 'fact-1', Complement: { TaxStamp: { Uuid: '11111111-2222-3333-4444-555555555555' } } }));
@@ -2184,6 +2185,20 @@ async function main() {
           'dos sucursales con el mismo RFC comparten los sellos: la segunda queda activa sin subirlos, con otro RFC no, y al retirarlos o reponerlos cambia en las dos',
           sharedFiscal.json.ready === true && otherFiscal.json.ready === false && removedShared.status === 200 && firstAfter.json.ready === false && secondAfter.json.ready === true,
           `${why(sharedFiscal)} ${otherFiscal.json.ready} ${removedShared.status} ${firstAfter.json.ready} ${secondAfter.json.ready}`,
+        );
+        const issued = (await call('GET', `/locations/${location.id}/pos/invoices`)).json.invoices?.[0];
+        const cancelNoMotive = await call('POST', `/locations/${location.id}/pos/invoices/${issued?.id}/cancel`, {});
+        const cancelPending = await call('POST', `/locations/${location.id}/pos/invoices/${issued?.id}/cancel`, { motive: '03' });
+        const stillInvoiced = await call('GET', link(paidOrder), null, null);
+        const cancelled = await call('POST', `/locations/${location.id}/pos/invoices/${issued?.id}/cancel`, { motive: '02' });
+        const cancelTwice = await call('POST', `/locations/${location.id}/pos/invoices/${issued?.id}/cancel`, { motive: '02' });
+        const freed = await call('GET', link(paidOrder), null, null);
+        const afterCancel = (await call('GET', `/locations/${location.id}/pos/invoices`)).json.invoices?.[0];
+        check(
+          'cancelar una factura: pide motivo, si falta la aceptación queda en espera y la cuenta sigue facturada; ya cancelada no se cancela dos veces, conserva el folio de su cuenta y la cuenta vuelve a poder facturarse',
+          cancelNoMotive.status === 400 && cancelPending.json.status === 'CANCELACION_PENDIENTE' && stillInvoiced.json.state === 'FACTURADA' && cancelled.status === 200 && cancelled.json.status === 'CANCELADA' &&
+            cancelTwice.status === 409 && freed.json.state === 'DISPONIBLE' && afterCancel?.status === 'CANCELADA' && afterCancel?.orderFolio === 990001,
+          `${cancelNoMotive.status} ${why(cancelPending)} ${stillInvoiced.json.state} ${why(cancelled)} ${cancelTwice.status} ${freed.json.state} ${JSON.stringify(afterCancel)}`,
         );
         const withQr = Buffer.from(billTicket({ paper: 80 }, { place: 'Prueba', settings: { tips: [] }, table: 'Mesa 1', folio: 1, guests: 1, items: [], discount: 0, total: 10, invoiceUrl: invoicing.invoiceUrl(paidOrder.id) }), 'base64').toString('latin1');
         const withoutQr = Buffer.from(billTicket({ paper: 80 }, { place: 'Prueba', settings: { tips: [] }, table: 'Mesa 1', folio: 1, guests: 1, items: [], discount: 0, total: 10 }), 'base64').toString('latin1');

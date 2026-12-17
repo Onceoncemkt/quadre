@@ -182,10 +182,16 @@ async function file(externalId, format) {
   return Buffer.from(json.Content, 'base64');
 }
 
+// Pide la cancelación ante el SAT. Motivo 02: emitida con errores; 03: la operación no se llevó a cabo.
+async function cancel(externalId, motive) {
+  const json = await call('DELETE', `/api-lite/cfdis/${encodeURIComponent(externalId)}?motive=${encodeURIComponent(motive)}`);
+  return { status: String((json && json.Status) || '').toLowerCase(), message: (json && json.Message) || '' };
+}
+
 const sendEmail = (externalId, email) =>
   call('POST', `/cfdi?cfdiType=issuedLite&cfdiId=${encodeURIComponent(externalId)}&email=${encodeURIComponent(email)}`);
 
 module.exports = {
   InvoicingError, REGIMES, USES, RFC, FOLIOS, configured, foliosFor, orderCode, invoiceUrl, validCode, fiscalOf, fiscalReady,
-  uploadCsd, removeCsd, cfdiBody, stamp, file, sendEmail, monthStart, paymentForm,
+  uploadCsd, removeCsd, cfdiBody, stamp, file, cancel, sendEmail, monthStart, paymentForm,
 };

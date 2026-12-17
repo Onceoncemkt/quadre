@@ -25,6 +25,8 @@ export function FiscalPanel({ token, locationId }: { token: string; locationId: 
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  // Factura que se está por cancelar y con qué motivo.
+  const [cancelling, setCancelling] = useState<{ id: string; motive: '02' | '03' } | null>(null)
 
   function apply(data: FiscalView) {
     setView(data)
@@ -63,6 +65,16 @@ export function FiscalPanel({ token, locationId }: { token: string; locationId: 
     } finally {
       setBusy(false)
     }
+  }
+
+  function cancelInvoice() {
+    if (!cancelling) return
+    void act(async () => {
+      const result = await posApi.cancelInvoice(token, locationId, cancelling.id, cancelling.motive)
+      setCancelling(null)
+      setNotice(result.message)
+      setInvoices((await posApi.invoices(token, locationId)).invoices)
+    })
   }
 
   function saveFiscal(event: FormEvent) {
@@ -184,7 +196,7 @@ export function FiscalPanel({ token, locationId }: { token: string; locationId: 
           <h3>Facturas emitidas</h3>
           <table className="pos-report-table">
             <thead>
-              <tr><th>Factura</th><th>Fecha</th><th>Cuenta</th><th>Cliente</th><th>Total</th><th>Archivos</th></tr>
+              <tr><th>Factura</th><th>Fecha</th><th>Cuenta</th><th>Cliente</th><th>Total</th><th>Estado</th><th>Acciones</th></tr>
             </thead>
             <tbody>
               {invoices.map((invoice) => (
@@ -194,11 +206,33 @@ export function FiscalPanel({ token, locationId }: { token: string; locationId: 
                   <td>{invoice.orderFolio ?? ''}</td>
                   <td>{invoice.rfc}</td>
                   <td>${Number(invoice.total).toLocaleString('es-MX', { minimumFractionDigits: 2 })}</td>
-                  <td>{invoice.url ? <a href={invoice.url} target="_blank" rel="noreferrer">Abrir</a> : ''}</td>
+                  <td>{invoice.status === 'CANCELADA' ? 'Cancelada' : invoice.status === 'CANCELACION_PENDIENTE' ? 'Cancelación en espera' : 'Vigente'}</td>
+                  <td>
+                    {invoice.url && invoice.status !== 'CANCELADA' && <a href={invoice.url} target="_blank" rel="noreferrer">Abrir</a>}
+                    {invoice.status !== 'CANCELADA' && (
+                      <button type="button" className="pos-link" disabled={busy} onClick={() => setCancelling({ id: invoice.id, motive: '02' })}>
+                        {invoice.status === 'CANCELACION_PENDIENTE' ? 'Revisar cancelación' : 'Cancelar'}
+                      </button>
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
+          {cancelling && (
+            <div className="pos-inline-form" role="group" aria-label="Cancelar factura">
+              <label className="pos-field">
+                Motivo de la cancelación
+                <select value={cancelling.motive} onChange={(event) => setCancelling({ ...cancelling, motive: event.target.value as '02' | '03' })}>
+                  <option value="02">La factura tiene un error en los datos</option>
+                  <option value="03">La venta no se llevó a cabo</option>
+                </select>
+              </label>
+              <button type="button" className="pos-btn pos-btn-danger" disabled={busy} onClick={cancelInvoice}>Cancelar la factura {invoices.find((invoice) => invoice.id === cancelling.id)?.serie}{invoices.find((invoice) => invoice.id === cancelling.id)?.folio} ante el SAT</button>
+              <button type="button" className="pos-btn" disabled={busy} onClick={() => setCancelling(null)}>Conservarla</button>
+            </div>
+          )}
+          <p className="pos-hint">Al cancelar una factura, su cuenta queda libre para facturarse de nuevo con el QR del mismo ticket. El folio usado no se recupera.</p>
         </section>
       )}
     </>
