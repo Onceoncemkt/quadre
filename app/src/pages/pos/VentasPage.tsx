@@ -15,6 +15,7 @@ import { Toast } from './Toast'
 import { usePosLocationId } from '../../lib/posLocation'
 import type { SalesHistory } from '../../lib/posApi'
 import { PartnersView } from './Partners'
+import { PlanLock } from './PlanLock'
 import './pos.css'
 
 const managerRoles = ['OWNER', 'ADMIN', 'MANAGER']
@@ -192,7 +193,7 @@ export function VentasPage() {
       {view === 'day' && !day && !error && <p className="pos-hint">Cargando…</p>}
       {view === 'products' && token && <ProductStats token={token} locationId={location.id} />}
 
-      {view === 'history' && token && <SalesHistoryView token={token} locationId={currentLocationId} />}
+      {view === 'history' && token && <PlanLock feature="historico" name="El histórico de ventas"><SalesHistoryView token={token} locationId={currentLocationId} /></PlanLock>}
       {view === 'report' && token && <DayReportView token={token} locationId={currentLocationId} date={date} />}
 
       {cutNotice && <p className="pos-alert" role="status">{cutNotice}</p>}
@@ -211,13 +212,13 @@ export function VentasPage() {
       )}
       {view === 'cuts' && token && <LoanList token={token} locationId={currentLocationId} refreshKey={cutKey} onChanged={() => setCutKey((value) => value + 1)} />}
       {view === 'cuts' && token && <TurnHistory key={cutKey} token={token} locationId={currentLocationId} />}
-      {view === 'partners' && token && <PartnersView token={token} locationId={currentLocationId} />}
-      {view === 'card' && token && <CardBalanceView token={token} locationId={currentLocationId} />}
-      {view === 'envelopes' && token && <EnvelopesView token={token} locationId={currentLocationId} />}
+      {view === 'partners' && token && <PlanLock feature="socios" name="Cuentas con socios"><PartnersView token={token} locationId={currentLocationId} /></PlanLock>}
+      {view === 'card' && token && <PlanLock feature="tarjeta" name="El saldo de tarjeta"><CardBalanceView token={token} locationId={currentLocationId} /></PlanLock>}
+      {view === 'envelopes' && token && <PlanLock feature="sobres" name="Los sobres"><EnvelopesView token={token} locationId={currentLocationId} /></PlanLock>}
 
       {view === 'tips' && token && <TipsView token={token} locationId={currentLocationId} date={date} />}
 
-      {view === 'log' && token && <DayLog token={token} locationId={currentLocationId} date={date} />}
+      {view === 'log' && token && <PlanLock feature="bitacora" name="La bitácora"><DayLog token={token} locationId={currentLocationId} date={date} /></PlanLock>}
 
       {view === 'alerts' && day && (
         <section aria-label="Alertas del día">

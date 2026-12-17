@@ -3,7 +3,7 @@ const { z } = require('zod');
 const { prisma } = require('../lib/prisma');
 const { authMiddleware } = require('../middleware/auth');
 const { requireRole } = require('../middleware/requireRole');
-const { PLANS, TIERS, IVA, catalog, priceOf, lookupKey, tierOfLookup, billingState } = require('../lib/plans');
+const { PLANS, TIERS, IVA, catalog, priceOf, lookupKey, tierOfLookup, billingState, lockedFor } = require('../lib/plans');
 
 const billingRouter = express.Router();
 
@@ -34,6 +34,8 @@ function present(business, role) {
     ready: Boolean(stripe()),
     iva: IVA,
     plans: catalog(),
+    // Funciones fuera de su plan, con el nombre del plan que las incluye. Vacío mientras los candados estén apagados.
+    locked: lockedFor(business),
   };
 }
 

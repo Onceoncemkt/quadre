@@ -6,6 +6,7 @@ import { changePassword } from '../../lib/api'
 import type { AdminCategory, AdminConfig, AdminProduct, AdminStation, ModifierGroup, PrintSettings, StaffMember } from '../../lib/posApi'
 import { TicketFooter, TicketHeader, TicketStyle } from './ticket'
 import { PrintersPanel } from './PrintersPanel'
+import { PlanLock } from './PlanLock'
 import { FiscalPanel } from './FiscalPanel'
 import { CustomersPanel } from './CustomersPanel'
 import { PosNav } from './PosNav'
@@ -1087,17 +1088,17 @@ export function ConfigPage({ section = 'config' }: { section?: 'menu' | 'cliente
       {tab === 'team' && canSetup && token && location && <AccountsCard token={token} locationId={location.id} />}
       {tab === 'team' && canSetup && token && location && <TipShareCard token={token} locationId={location.id} />}
       {!canSetup && section === 'menu' && <p className="pos-alert" role="status">El menú y los precios los cambia un dueño o administrador.</p>}
-      {tab === 'fiscal' && canSetup && token && location && <FiscalPanel key={location.id} token={token} locationId={location.id} />}
-      {tab === 'print' && token && location && <TableQrCard token={token} locationId={location.id} place={location.name} />}
+      {tab === 'fiscal' && canSetup && token && location && <PlanLock feature="facturacion" name="La facturación electrónica"><FiscalPanel key={location.id} token={token} locationId={location.id} /></PlanLock>}
+      {tab === 'print' && token && location && <PlanLock feature="menuWeb" name="El pedido desde la mesa"><TableQrCard token={token} locationId={location.id} place={location.name} /></PlanLock>}
       {tab === 'print' && token && location && <SummaryCard token={token} locationId={location.id} />}
 
       {canSetup && tab === 'options' && (
         <ModifiersPanel token={token} businessId={businessId} groups={config?.modifierGroups || []} categories={categories} busy={busy} save={save} />
       )}
 
-      {canSetup && tab === 'costing' && businessId && <CostingPanel token={token} businessId={businessId} />}
+      {canSetup && tab === 'costing' && businessId && <PlanLock feature="costeo" name="Recetas y costeo"><CostingPanel token={token} businessId={businessId} /></PlanLock>}
 
-      {tab === 'customers' && token && location && <CustomersPanel token={token} locationId={location.id} />}
+      {tab === 'customers' && token && location && <PlanLock feature="clientes" name="El directorio de clientes"><CustomersPanel token={token} locationId={location.id} /></PlanLock>}
 
       {tab === 'print' && print && (
         <section className="pos-cfg-print">

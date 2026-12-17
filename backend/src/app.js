@@ -17,6 +17,7 @@ const { payrollRouter } = require('./routes/payroll');
 const { posRouter } = require('./routes/pos');
 const { billingRouter, billingWebhook } = require('./routes/billing');
 const { invoicingRouter } = require('./routes/invoicing');
+const { planGate } = require('./lib/planGate');
 
 const app = express();
 
@@ -53,6 +54,9 @@ const appCors =
   });
 // Todo lo demás solo se abre a los dominios de Quadre.
 app.use((req, res, next) => (req.path.startsWith('/pos/web/') ? next() : appCors(req, res, next)));
+
+// Funciones fuera del plan del negocio (solo con los candados encendidos).
+app.use(planGate);
 
 app.use(healthRouter);
 app.use(waitlistRouter);
