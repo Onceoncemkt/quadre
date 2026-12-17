@@ -16,6 +16,7 @@ const { employeesRouter } = require('./routes/employees');
 const { payrollRouter } = require('./routes/payroll');
 const { posRouter } = require('./routes/pos');
 const { billingRouter, billingWebhook } = require('./routes/billing');
+const { invoicingRouter } = require('./routes/invoicing');
 
 const app = express();
 
@@ -68,6 +69,7 @@ app.use(moneyAccountsRouter);
 app.use(employeesRouter);
 app.use(payrollRouter);
 app.use(billingRouter);
+app.use(invoicingRouter);
 app.use(posRouter);
 
 app.use((err, _req, res, _next) => {

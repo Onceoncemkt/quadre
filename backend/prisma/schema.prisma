@@ -178,6 +178,12 @@ model Location {
   posCardFeePct     Decimal  @default(0) @db.Decimal(6, 3)
   // Descuento al personal si paga su cuenta en la semana (porcentaje entero).
   posStaffDiscountPct Int    @default(50)
+  // Datos fiscales con los que factura la sucursal: RFC, razón social, régimen, código postal y serie.
+  fiscal           Json?
+  // Cuándo se cargaron sus sellos digitales en el servicio de timbrado y cuándo vencen. Los sellos no se guardan aquí.
+  fiscalCsdAt      DateTime?
+  fiscalCsdExpires DateTime?
+  posInvoices      PosInvoice[]
   posWebOrders     PosWebOrder[]
   posReservations  PosReservation[]
   posTipHandovers  PosTipHandover[]
@@ -1239,12 +1245,35 @@ model PosOrder {
   customer    PosCustomer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
   items       PosOrderItem[]
   payments    PosPayment[]
+  invoice     PosInvoice?
 
   @@unique([locationId, folio])
   @@index([customerId])
   @@index([locationId, status])
   @@index([tableId, status])
   @@index([shiftId])
+}
+
+// Factura electrónica de una cuenta, timbrada con los sellos del restaurante.
+model PosInvoice {
+  id         String   @id @default(cuid())
+  locationId String
+  orderId    String?  @unique
+  externalId String   // identificador en el servicio de timbrado, para descargar PDF y XML
+  uuid       String   // folio fiscal del SAT
+  serie      String
+  folio      Int      // consecutivo por sucursal
+  total      Decimal  @db.Decimal(12, 2)
+  rfc        String
+  name       String
+  email      String?
+  createdAt  DateTime @default(now())
+
+  location   Location  @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  order      PosOrder? @relation(fields: [orderId], references: [id], onDelete: SetNull)
+
+  @@unique([locationId, serie, folio])
+  @@index([locationId, createdAt])
 }
 
 enum PosOrderType {

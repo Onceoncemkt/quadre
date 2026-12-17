@@ -118,6 +118,17 @@ class Ticket {
     return this.raw(ESC, 0x64, lines);
   }
 
+  // Código QR (modelo 2). Las impresoras que no lo manejan lo ignoran; por eso el enlace va también escrito.
+  qr(text, size = 6) {
+    const data = Array.from(Buffer.from(String(text), 'latin1'));
+    const length = data.length + 3;
+    return this.raw(GS, 0x28, 0x6b, 4, 0, 49, 65, 50, 0)
+      .raw(GS, 0x28, 0x6b, 3, 0, 49, 67, size)
+      .raw(GS, 0x28, 0x6b, 3, 0, 49, 69, 48)
+      .raw(GS, 0x28, 0x6b, length & 0xff, length >> 8, 49, 80, 48, ...data)
+      .raw(GS, 0x28, 0x6b, 3, 0, 49, 81, 48);
+  }
+
   // Avanza el papel y corta (las que no tienen cuchilla lo ignoran).
   cut() {
     return this.feed(4).raw(GS, 0x56, 0x42, 0x00);
@@ -159,7 +170,7 @@ function kitchenTicket(printer, { station, table, folio, waiter, items, at = new
 }
 
 // Cuenta para el cliente, con la configuración de impresión de la sucursal.
-function billTicket(printer, { place, settings, table, folio, guests, waiter, items, discount, total, paid = 0, at = new Date() }) {
+function billTicket(printer, { place, settings, table, folio, guests, waiter, items, discount, total, paid = 0, at = new Date(), invoiceUrl = null }) {
   const ticket = new Ticket(printer);
   const big = settings.textSize === 'GRANDE';
   ticket.align('center').bold(true).size(2).line(settings.title || place).size(1).bold(false);
@@ -194,6 +205,11 @@ function billTicket(printer, { place, settings, table, folio, guests, waiter, it
   }
   ticket.align('center');
   String(settings.footer || '').split('\n').map((line) => line.trim()).filter(Boolean).forEach((line) => ticket.line(line));
+  if (invoiceUrl) {
+    ticket.rule().bold(true).line('Factura tu consumo').bold(false);
+    ticket.line('Escanea el codigo cuando hayas pagado. Disponible durante este mes.');
+    ticket.qr(invoiceUrl).line(invoiceUrl.replace(/^https?:\/\//, ''));
+  }
   return ticket.cut().toBase64();
 }
 
