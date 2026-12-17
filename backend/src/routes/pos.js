@@ -2936,6 +2936,36 @@ posRouter.get(
   }),
 );
 
+// Quiénes cumplen años en un mes, entre quienes aceptaron que el restaurante los contacte.
+posRouter.get(
+  '/locations/:locationId/pos/customers-birthdays',
+  posAuth,
+  handler(async (req, res) => {
+    const { location, membership } = await requireLocationAccess(req.userId, req.params.locationId, managerRoles);
+    if (await staffFrom(req, location.businessId)) throw new HttpError(403, 'Esto se ve con la cuenta de gerencia o administración');
+    const { month } = z.object({ month: z.coerce.number().int().min(1).max(12) }).parse(req.query);
+    const customers = await prisma.posCustomer.findMany({
+      where: { businessId: location.businessId, birthMonth: month, contactOkAt: { not: null } },
+      orderBy: [{ birthDay: 'asc' }, { name: 'asc' }],
+      take: 500,
+    });
+    res.json({ ok: true, month, role: membership.role, customers: customers.map(presentCustomer) });
+  }),
+);
+
+// La base completa de clientes, para descargarla. Solo la administración, y queda en la bitácora.
+posRouter.get(
+  '/locations/:locationId/pos/customers-export',
+  posAuth,
+  handler(async (req, res) => {
+    const { location } = await requireLocationAccess(req.userId, req.params.locationId, setupRoles);
+    if (await staffFrom(req, location.businessId)) throw new HttpError(403, 'Esto se hace desde la cuenta de administración, sin PIN');
+    const customers = await prisma.posCustomer.findMany({ where: { businessId: location.businessId }, orderBy: { name: 'asc' }, include: { _count: { select: { orders: true } } } });
+    await audit(req, location, 'CLIENTES_DESCARGADOS', `Base de clientes descargada (${customers.length})`);
+    res.json({ ok: true, customers: customers.map((customer) => ({ ...presentCustomer(customer), source: customer.source })) });
+  }),
+);
+
 const customerSchema = z.object({
   name: z.string().trim().min(1).max(80),
   phone: z.string().trim().max(30).nullable().optional(),
@@ -3128,7 +3158,12 @@ posRouter.post(
     }
     // Resumen para la dueña: sale en segundo plano para no frenar el cierre.
     if (location.posSummaryWebhook) {
-      sendDigest(location.posSummaryWebhook, turnDigest(location, closed, summary))
+      surveyDigest(location, closed)
+        .catch((error) => {
+          console.error('No se pudieron sumar las encuestas al resumen', error);
+          return null;
+        })
+        .then((extra) => sendDigest(location.posSummaryWebhook, turnDigest(location, closed, summary, extra)))
         .then((result) => {
           if (!result.ok) console.error('No se pudo mandar el resumen del turno', result);
         })
@@ -3194,7 +3229,41 @@ function summaryUrl(value) {
 const peso = (value) => `$${Number(value || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 // Arma el resumen del turno: los números y un texto listo para WhatsApp.
-function turnDigest(location, turn, summary) {
+// Encuestas para el resumen del turno: las del turno y, los lunes, las de los últimos 7 días.
+async function surveyDigest(location, turn) {
+  const closedAt = new Date(turn.closedAt || Date.now());
+  const overall = (row) => (row.service + row.food + row.wait + row.recommend) / 4;
+  const mean = (rows) => (rows.reduce((sum, row) => sum + overall(row), 0) / rows.length).toFixed(1);
+  const isLow = (row) => Math.min(row.service, row.food, row.wait, row.recommend) <= 2;
+  const lines = [];
+  const mine = await prisma.posSurvey.findMany({ where: { locationId: location.id, createdAt: { gte: turn.openedAt, lte: closedAt } }, orderBy: { createdAt: 'asc' } });
+  if (mine.length) {
+    const low = mine.filter(isLow);
+    lines.push('', `Encuestas del turno: ${mine.length}, calificación ${mean(mine)} de 5`);
+    if (low.length) lines.push(`CALIFICACIONES BAJAS: ${low.length}`);
+    low.slice(0, 8).forEach((row) => {
+      lines.push(`  ${[row.place, row.staffName].filter(Boolean).join(', ') || `Cuenta ${row.orderFolio}`}: atención ${row.service}, comida ${row.food}, espera ${row.wait}, recomienda ${row.recommend}${row.comment ? `. "${row.comment.slice(0, 160)}"` : ''}`);
+    });
+  }
+  const weekday = closedAt.toLocaleDateString('en-US', { weekday: 'short', timeZone: 'America/Mexico_City' });
+  let week = null;
+  if (weekday === 'Mon') {
+    const rows = await prisma.posSurvey.findMany({ where: { locationId: location.id, createdAt: { gte: new Date(closedAt.getTime() - 7 * 86400000), lte: closedAt } } });
+    if (rows.length) {
+      const groups = new Map();
+      rows.forEach((row) => {
+        const name = row.staffName || 'Sin mesero asignado';
+        groups.set(name, [...(groups.get(name) || []), row]);
+      });
+      lines.push('', `Encuestas de los últimos 7 días: ${rows.length}, calificación ${mean(rows)} de 5, ${rows.filter(isLow).length} bajas`);
+      [...groups.entries()].sort((a, b) => b[1].length - a[1].length).forEach(([name, list]) => lines.push(`  ${name}: ${mean(list)} en ${list.length}`));
+      week = { count: rows.length, average: Number(mean(rows)), low: rows.filter(isLow).length };
+    }
+  }
+  return { lines, surveys: mine.length ? { count: mine.length, average: Number(mean(mine)), low: mine.filter(isLow).length } : null, surveysWeek: week };
+}
+
+function turnDigest(location, turn, summary, extra = null) {
   const hour = (value) => new Date(value).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Mexico_City' });
   const day = new Date(turn.closedAt || Date.now()).toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'America/Mexico_City' });
   const difference = toCents(turn.difference);
@@ -3219,6 +3288,7 @@ function turnDigest(location, turn, summary) {
     `Efectivo contado: ${peso(turn.countedCash)}`,
     difference === 0 ? 'La caja cuadró.' : difference < 0 ? `FALTAN ${peso(Math.abs(difference) / 100)} en caja.` : `Sobran ${peso(difference / 100)} en caja.`,
     ...(turn.notes ? ['', `Nota del cierre: ${turn.notes}`] : []),
+    ...(extra ? extra.lines : []),
   ];
   return {
     place: location.name,
@@ -3241,6 +3311,8 @@ function turnDigest(location, turn, summary) {
     countedCash: money2(turn.countedCash),
     difference: money2(turn.difference),
     notes: turn.notes || null,
+    surveys: extra ? extra.surveys : null,
+    surveysWeek: extra ? extra.surveysWeek : null,
     text: lines.join('\n'),
   };
 }
@@ -5823,4 +5895,4 @@ posRouter.post(
   }),
 );
 
-module.exports = { posRouter, HttpError, handler, posAuth, requireLocationAccess, staffFrom, audit, setupRoles, managerRoles };
+module.exports = { posRouter, surveyDigest, turnDigest, HttpError, handler, posAuth, requireLocationAccess, staffFrom, audit, setupRoles, managerRoles };
