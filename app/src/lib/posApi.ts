@@ -575,6 +575,10 @@ export type CostedProduct = {
   variants: Array<{ optionId: string; cost: string; lines: RecipeLine[] }>
 }
 export type Costing = { items: Supply[]; products: CostedProduct[] }
+export type StockRow = { itemId: string; name: string; unit: SupplyUnit; category: string | null; expected: number; used: number; minimum: number | null; low: boolean; cost: number; value: number; countedAt: string }
+export type Inventory = { rows: StockRow[]; untracked: Array<{ itemId: string; name: string; unit: SupplyUnit }>; lowCount: number; value: string }
+export type CountResult = { itemId: string; name: string; unit: SupplyUnit; expected: number | null; counted: number; difference: number | null; cost: number }
+export type StockMove = { id: string; kind: 'ENTRADA' | 'AJUSTE' | 'CONTEO'; quantity: number; expected: number | null; unitCost: number | null; note: string | null; byName: string | null; at: string }
 export type ProductStats = {
   from: string
   to: string
@@ -628,6 +632,16 @@ export const posApi = {
     },
   ) => request<{ cashStatus: 'CUADRO' | 'FALTANTE'; closing: { difference: string } }>(token, 'POST', `/locations/${locationId}/shift-closings`, payload),
   costing: (token: string, businessId: string) => request<Costing>(token, 'GET', `/businesses/${businessId}/pos/costing`),
+  inventory: (token: string, locationId: string) => request<Inventory>(token, 'GET', `/locations/${locationId}/pos/inventory`),
+  stockEntry: (token: string, locationId: string, payload: { itemId: string; quantity: number; unitCost?: number; note?: string }) =>
+    request<{ ok: true }>(token, 'POST', `/locations/${locationId}/pos/inventory/entries`, payload),
+  stockAdjust: (token: string, locationId: string, payload: { itemId: string; quantity: number; note: string }) =>
+    request<{ ok: true }>(token, 'POST', `/locations/${locationId}/pos/inventory/adjustments`, payload),
+  stockCount: (token: string, locationId: string, payload: { lines: Array<{ itemId: string; counted: number }>; note?: string }) =>
+    request<{ results: CountResult[]; differenceValue: string }>(token, 'POST', `/locations/${locationId}/pos/inventory/counts`, payload),
+  stockMinimum: (token: string, locationId: string, payload: { itemId: string; minimum: number | null }) =>
+    request<{ ok: true }>(token, 'PUT', `/locations/${locationId}/pos/inventory/minimum`, payload),
+  stockMoves: (token: string, locationId: string, itemId: string) => request<{ moves: StockMove[] }>(token, 'GET', `/locations/${locationId}/pos/inventory/moves?itemId=${itemId}`),
   saveRecipe: (token: string, businessId: string, productId: string, payload: { optionId: string | null; lines: RecipeLine[] }) =>
     request<{ ok: true }>(token, 'PUT', `/businesses/${businessId}/pos/recipes/${productId}`, payload),
   createSupply: (token: string, businessId: string, payload: { name: string; unit: SupplyUnit; cost: number }) =>

@@ -332,7 +332,7 @@ const plans = [
     price: 449,
     list: 690,
     top: true,
-    features: ['Todo lo de Comanda', 'Monitor de cocina y barra', 'Reservaciones y pedidos programados', 'Clientes y proveedores', 'Menú en línea con pedidos', 'Recetas y costeo', 'Facturación electrónica con 100 folios al mes'],
+    features: ['Todo lo de Comanda', 'Monitor de cocina y barra', 'Reservaciones y pedidos programados', 'Clientes y proveedores', 'Menú en línea con pedidos', 'Recetas, costeo e inventario', 'Facturación electrónica con 100 folios al mes'],
   },
   {
     tier: 'TOTAL',
@@ -379,6 +379,7 @@ const compare: Array<{ group: string; rows: Array<[string, Cell, Cell, Cell]> }>
       ['Usuarios y dispositivos ilimitados', true, true, true],
       ['Clientes y proveedores', false, true, true],
       ['Recetas y costeo', false, true, true],
+      ['Inventario con conteo y alertas de mínimo', false, true, true],
       ['Facturación electrónica', 'Módulo, $99', '100 folios', '300 folios'],
     ],
   },

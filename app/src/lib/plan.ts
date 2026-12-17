@@ -6,7 +6,7 @@ import { useAuth } from '../state/auth'
 
 export type PlanFeature =
   | 'monitor' | 'enlaceMeseros' | 'reservaciones' | 'clientes' | 'proveedores' | 'menuWeb' | 'facturacion'
-  | 'sobres' | 'tarjeta' | 'socios' | 'nomina' | 'costeo' | 'bitacora' | 'historico'
+  | 'sobres' | 'tarjeta' | 'socios' | 'nomina' | 'costeo' | 'inventario' | 'bitacora' | 'historico'
 
 // Se consulta una vez por negocio y se comparte entre pantallas.
 const cache = new Map<string, Promise<Record<string, string>>>()

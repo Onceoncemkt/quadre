@@ -686,6 +686,9 @@ async function main() {
       supply.status === 201 && recipeSaved.status === 200 && repeated.status === 400 && wingsCost?.cost === '30.00' && wingsCost?.lines?.length === 1 && recosted?.cost === '40.00',
       why(costing),
     );
+    // Inventario: entran 10 kg de alas; lo que se venda desde aquí baja la existencia y se revisa al final.
+    const stockEmpty = await call('GET', `/locations/${location.id}/pos/inventory`, undefined, token);
+    const stockIn = await call('POST', `/locations/${location.id}/pos/inventory/entries`, { itemId: supply.json.item?.id, quantity: 10, unitCost: 80 }, token);
     const profitStats = await call('GET', `/locations/${location.id}/pos/product-sales?from=${today}&to=${today}`);
     const wingsProfit = profitStats.json.products?.find((row) => row.name === 'Alitas BBQ');
     // 2 alitas a 204 = 408 con IVA (351.72 sin IVA) menos 80 de costo.
@@ -2250,6 +2253,38 @@ async function main() {
       }
     }
 
+    console.log('\nInventario');
+    {
+      const itemId = supply.json.item?.id;
+      const invUrl = `/locations/${location.id}/pos/inventory`;
+      const stock = await prisma.inventoryStock.findFirst({ where: { locationId: location.id, itemId } });
+      // Lo que las recetas dicen que se usó: medio kilo por cada alitas enviada después de la entrada.
+      const soldWings = await prisma.posOrderItem.aggregate({ _sum: { quantity: true }, where: { productId: alitas.json.product?.id, sentAt: { gte: stock?.baseAt || new Date() }, status: { not: 'CANCELADO' }, order: { locationId: location.id, status: { not: 'CANCELADA' } } } });
+      const used = (soldWings._sum.quantity || 0) * 0.5;
+      const before = await call('GET', invUrl, undefined, token);
+      const row = before.json.rows?.find((candidate) => candidate.itemId === itemId);
+      const noNote = await call('POST', `${invUrl}/adjustments`, { itemId, quantity: -1, note: '' }, token);
+      const waste = await call('POST', `${invUrl}/adjustments`, { itemId, quantity: -1, note: 'Se echó a perder' }, token);
+      const afterWaste = (await call('GET', invUrl, undefined, token)).json.rows?.find((candidate) => candidate.itemId === itemId);
+      const twice = await call('POST', `${invUrl}/counts`, { lines: [{ itemId, counted: 7 }, { itemId, counted: 8 }] }, token);
+      const counted = await call('POST', `${invUrl}/counts`, { lines: [{ itemId, counted: 7 }] }, token);
+      const minimum = await call('PUT', `${invUrl}/minimum`, { itemId, minimum: 8 }, token);
+      const low = await call('GET', invUrl, undefined, token);
+      const lowRow = low.json.rows?.find((candidate) => candidate.itemId === itemId);
+      const moves = await call('GET', `${invUrl}/moves?itemId=${itemId}`, undefined, token);
+      const { lowLines } = require('../src/routes/inventory');
+      const digest = await lowLines(location);
+      check(
+        'inventario: una entrada por compra sube la existencia, lo vendido la baja según la receta, la merma pide motivo, el conteo guarda la diferencia y deja lo contado, y con el mínimo sale el aviso en pantalla y en el resumen del turno',
+        stockEmpty.status === 200 && stockEmpty.json.rows?.length === 0 && stockEmpty.json.untracked?.some((candidate) => candidate.itemId === itemId) && stockIn.status === 201 &&
+          used > 0 && row?.expected === 10 - used && row?.low === false && noNote.status === 400 && waste.status === 201 && afterWaste?.expected === 9 - used &&
+          twice.status === 400 && counted.status === 201 && counted.json.results?.[0]?.expected === 9 - used && counted.json.results?.[0]?.difference === 7 - (9 - used) &&
+          minimum.status === 200 && lowRow?.expected === 7 && lowRow?.low === true && low.json.lowCount === 1 && low.json.value === '560.00' &&
+          moves.json.moves?.map((move) => move.kind).join(',') === 'CONTEO,AJUSTE,ENTRADA' && digest.some((line) => line.includes('Alas: 7 kg (mínimo 8)')),
+        `${stockEmpty.status} ${stockIn.status} usado ${used} ${JSON.stringify(row)} ${noNote.status} ${waste.status} ${twice.status} ${why(counted)} ${JSON.stringify(lowRow)} ${low.json.value} ${JSON.stringify(digest)}`,
+      );
+    }
+
     console.log('\nCandados por plan');
     {
       const keepGates = process.env.QUADRE_CANDADOS;
@@ -2273,7 +2308,7 @@ async function main() {
           'candados por plan: apagados no frenan nada; encendidos, Comanda no entra a socios ni reservaciones pero sigue operando la sala con su enlace de meseros, el costeo va desde Salón, Salón sí reserva y no ve socios, durante la prueba se usa todo, y el precio anual son 10 meses',
           offPartners.status === 200 && Object.keys(offBilling.json.locked || {}).length === 0 &&
             basicPartners.status === 402 && basicPartners.json.code === 'PLAN' && basicPartners.json.plan === 'Dueño' && basicBooking.status === 402 && basicBooking.json.plan === 'Salón' && basicFloor.status === 200 &&
-            basicBilling.json.locked?.sobres === 'Dueño' && basicBilling.json.locked?.monitor === 'Salón' && basicBilling.json.locked?.costeo === 'Salón' && !basicBilling.json.locked?.enlaceMeseros &&
+            basicBilling.json.locked?.sobres === 'Dueño' && basicBilling.json.locked?.monitor === 'Salón' && basicBilling.json.locked?.costeo === 'Salón' && basicBilling.json.locked?.inventario === 'Salón' && !basicBilling.json.locked?.enlaceMeseros &&
             basicBilling.json.plans?.length === 3 && basicBilling.json.plans.every((plan) => plan.yearly === plan.price * 10) &&
             proPartners.status === 402 && proBooking.status !== 402 && trialPartners.status === 200,
           `${why(offPartners)} ${why(basicPartners)} ${why(basicBooking)} ${basicFloor.status} ${JSON.stringify(basicBilling.json.locked)} ${proPartners.status} ${proBooking.status} ${trialPartners.status}`,
