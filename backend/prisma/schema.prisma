@@ -62,6 +62,8 @@ model Business {
   trialEndsAt      DateTime?
   currentPeriodEnd DateTime?
   defaultMoneyAccountId String?
+  // La gerencia puede dar de alta productos nuevos (no cambia ni borra los que ya existen).
+  managerAddsProducts Boolean @default(false)
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 

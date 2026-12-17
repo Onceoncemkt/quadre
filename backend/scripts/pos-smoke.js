@@ -1922,6 +1922,22 @@ async function main() {
     const ownerDiscount = await call('PUT', `/locations/${location.id}/pos/staff-discount`, { percent: 25 });
     const discountConfig = await call('GET', `/locations/${location.id}/pos/config`);
     await call('PUT', `/locations/${location.id}/pos/staff-discount`, { percent: 50 });
+    const mgrAddOff = await call('POST', `/businesses/${business.id}/menu/products`, { categoryId: catBebidas.json.category?.id, name: 'Capuccino de la gerente', price: 64 }, mgr);
+    const mgrSelfGrant = await call('PUT', `/businesses/${business.id}/pos/manager-products`, { enabled: true }, mgr);
+    const ownerGrant = await call('PUT', `/businesses/${business.id}/pos/manager-products`, { enabled: true });
+    const mgrAdd = await call('POST', `/businesses/${business.id}/menu/products`, { categoryId: catBebidas.json.category?.id, name: 'Capuccino de la gerente', price: 64, days: [1] }, mgr);
+    const mgrAddAgain = await call('POST', `/businesses/${business.id}/menu/products`, { categoryId: catBebidas.json.category?.id, name: 'capuccino de la gerente', price: 1 }, mgr);
+    const mgrPriceStill = await call('PATCH', `/businesses/${business.id}/menu/products/${mgrAdd.json.product?.id}`, { price: 1 }, mgr);
+    const grantConfig = await call('GET', `/locations/${location.id}/pos/config`, null, mgr);
+    const addLog = await prisma.posLog.findFirst({ where: { locationId: location.id, action: 'PRODUCTO_NUEVO' }, orderBy: { at: 'desc' } });
+    await call('PUT', `/businesses/${business.id}/pos/manager-products`, { enabled: false });
+    const mgrAddAfter = await call('POST', `/businesses/${business.id}/menu/products`, { categoryId: catBebidas.json.category?.id, name: 'Otro de la gerente', price: 10 }, mgr);
+    check(
+      'gerencia agrega productos: solo con el permiso que da la administración, con nombre, precio y categoría, sin repetir uno que ya existe ni cambiarle el precio después; queda en la bitácora y al quitar el permiso deja de poder',
+      mgrAddOff.status === 403 && mgrSelfGrant.status === 403 && ownerGrant.status === 200 && mgrAdd.status === 201 && Number(mgrAdd.json.product?.price) === 64 && !(mgrAdd.json.product?.days || []).length &&
+        mgrAddAgain.status === 409 && mgrPriceStill.status === 403 && grantConfig.json.managerAddsProducts === true && Boolean(addLog) && addLog.detail.includes('Capuccino de la gerente') && mgrAddAfter.status === 403,
+      `${why(mgrAddOff)} ${mgrSelfGrant.status} ${why(ownerGrant)} ${why(mgrAdd)} ${why(mgrAddAgain)} ${mgrPriceStill.status} ${grantConfig.json.managerAddsProducts} ${JSON.stringify(addLog)} ${mgrAddAfter.status}`,
+    );
     await call('DELETE', `/businesses/${business.id}/pos/staff/${mgrWaiter.json.staff?.id}`);
     const mgrUser = await prisma.user.findUnique({ where: { email: mgrEmail } });
     if (mgrUser) {
