@@ -10,6 +10,7 @@ import { TerminalPage } from './pages/pos/TerminalPage'
 import { VentasPage } from './pages/pos/VentasPage'
 import { GastosPage } from './pages/pos/GastosPage'
 import { NominaPage } from './pages/pos/NominaPage'
+import { PlanPage } from './pages/pos/PlanPage'
 import { RegisterPage } from './pages/RegisterPage'
 import { ProtectedRoute } from './router/ProtectedRoute'
 
@@ -81,6 +82,14 @@ function App() {
           element={
             <ProtectedRoute>
               <ConfigPage key="config" section="config" />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/pos/plan"
+          element={
+            <ProtectedRoute>
+              <PlanPage />
             </ProtectedRoute>
           }
         />

@@ -1,0 +1,190 @@
+const express = require('express');
+const { z } = require('zod');
+const { prisma } = require('../lib/prisma');
+const { authMiddleware } = require('../middleware/auth');
+const { requireRole } = require('../middleware/requireRole');
+const { PLANS, TIERS, IVA, catalog, priceOf, lookupKey, tierOfLookup, billingState } = require('../lib/plans');
+
+const billingRouter = express.Router();
+
+// Stripe solo se usa si el servidor tiene su llave. Sin ella, la pantalla de planes avisa.
+let stripeClient = null;
+function stripe() {
+  if (!process.env.STRIPE_SECRET_KEY) return null;
+  if (!stripeClient) stripeClient = new (require('stripe'))(process.env.STRIPE_SECRET_KEY);
+  return stripeClient;
+}
+const appUrl = () => (process.env.APP_URL || 'https://app.quadre.mx').replace(/\/$/, '');
+// El bloqueo por falta de pago se enciende a propósito, cuando las cuentas propias ya están marcadas.
+const enforce = () => process.env.QUADRE_COBRO_OBLIGATORIO === '1';
+
+function present(business, role) {
+  const state = billingState(business);
+  return {
+    plan: business.plan,
+    planName: PLANS[business.plan]?.name || business.plan,
+    status: business.status,
+    reason: state.reason,
+    daysLeft: state.daysLeft,
+    trialEndsAt: business.trialEndsAt,
+    currentPeriodEnd: business.currentPeriodEnd,
+    subscribed: Boolean(business.stripeSubId),
+    blocked: enforce() && !state.allowed,
+    canManage: role === 'OWNER',
+    ready: Boolean(stripe()),
+    iva: IVA,
+    plans: catalog(),
+  };
+}
+
+billingRouter.get('/businesses/:businessId/billing', authMiddleware, requireRole((req) => req.params.businessId), async (req, res, next) => {
+  try {
+    const business = await prisma.business.findUnique({ where: { id: req.params.businessId } });
+    res.json({ ok: true, ...present(business, req.membership.role) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// El precio y el IVA se crean en Stripe la primera vez que se necesitan y después se reutilizan.
+async function priceFor(client, tier) {
+  const key = lookupKey(tier);
+  const found = await client.prices.list({ lookup_keys: [key], active: true, limit: 1 });
+  if (found.data[0]) return found.data[0].id;
+  const created = await client.prices.create({
+    currency: 'mxn',
+    unit_amount: priceOf(tier) * 100,
+    recurring: { interval: 'month' },
+    lookup_key: key,
+    product_data: { name: `Quadre ${PLANS[tier].name}`, metadata: { quadre_plan: tier } },
+    metadata: { quadre_plan: tier },
+  });
+  return created.id;
+}
+
+async function ivaRate(client) {
+  const rates = await client.taxRates.list({ active: true, limit: 100 });
+  const found = rates.data.find((rate) => rate.metadata?.quadre === 'iva' && rate.percentage === IVA && !rate.inclusive);
+  if (found) return found.id;
+  const created = await client.taxRates.create({ display_name: 'IVA', percentage: IVA, inclusive: false, country: 'MX', metadata: { quadre: 'iva' } });
+  return created.id;
+}
+
+// Contratar o cambiar de plan: abre el cobro de Stripe. Solo un dueño.
+billingRouter.post('/businesses/:businessId/billing/checkout', authMiddleware, requireRole((req) => req.params.businessId, ['OWNER']), async (req, res, next) => {
+  try {
+    const parsed = z.object({ plan: z.enum(TIERS) }).safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ ok: false, error: 'Elige un plan' });
+      return;
+    }
+    const client = stripe();
+    if (!client) {
+      res.status(503).json({ ok: false, error: 'El cobro en línea todavía no está activo. Escríbenos para contratar.' });
+      return;
+    }
+    const business = await prisma.business.findUnique({ where: { id: req.params.businessId } });
+    if (business.stripeSubId && business.status !== 'CANCELLED') {
+      res.status(409).json({ ok: false, error: 'Este negocio ya tiene una suscripción. Cámbiala desde "Administrar pago".' });
+      return;
+    }
+    const user = await prisma.user.findUnique({ where: { id: req.userId }, select: { email: true, name: true } });
+    let customerId = business.stripeCustomerId;
+    if (!customerId) {
+      const customer = await client.customers.create({ email: user.email, name: business.name, metadata: { quadre_business: business.id } });
+      customerId = customer.id;
+      await prisma.business.update({ where: { id: business.id }, data: { stripeCustomerId: customerId } });
+    }
+    const session = await client.checkout.sessions.create({
+      mode: 'subscription',
+      customer: customerId,
+      client_reference_id: business.id,
+      line_items: [{ price: await priceFor(client, parsed.data.plan), quantity: 1 }],
+      subscription_data: { default_tax_rates: [await ivaRate(client)], metadata: { quadre_business: business.id, quadre_plan: parsed.data.plan } },
+      metadata: { quadre_business: business.id, quadre_plan: parsed.data.plan },
+      allow_promotion_codes: true,
+      locale: 'es-419',
+      success_url: `${appUrl()}/pos/plan?pago=listo`,
+      cancel_url: `${appUrl()}/pos/plan`,
+    });
+    res.json({ ok: true, url: session.url });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Cambiar tarjeta, cambiar de plan, ver recibos o cancelar: el portal de Stripe.
+billingRouter.post('/businesses/:businessId/billing/portal', authMiddleware, requireRole((req) => req.params.businessId, ['OWNER']), async (req, res, next) => {
+  try {
+    const client = stripe();
+    const business = await prisma.business.findUnique({ where: { id: req.params.businessId } });
+    if (!client || !business.stripeCustomerId) {
+      res.status(409).json({ ok: false, error: 'Este negocio todavía no tiene un pago registrado' });
+      return;
+    }
+    const session = await client.billingPortal.sessions.create({ customer: business.stripeCustomerId, return_url: `${appUrl()}/pos/plan` });
+    res.json({ ok: true, url: session.url });
+  } catch (error) {
+    next(error);
+  }
+});
+
+const statusOf = { active: 'ACTIVE', trialing: 'ACTIVE', past_due: 'PAST_DUE', unpaid: 'PAST_DUE', incomplete: 'INCOMPLETE', incomplete_expired: 'CANCELLED', canceled: 'CANCELLED', paused: 'PAST_DUE' };
+
+// Lo que cambia en la suscripción de Stripe se refleja en el negocio.
+async function applySubscription(subscription, businessId) {
+  const item = subscription.items?.data?.[0];
+  // La fecha de corte vive en la suscripción o, en versiones nuevas de Stripe, en su primer concepto.
+  const periodEnd = subscription.current_period_end || item?.current_period_end || null;
+  const tier = tierOfLookup(item?.price?.lookup_key) || (TIERS.includes(subscription.metadata?.quadre_plan) ? subscription.metadata.quadre_plan : null);
+  const where = businessId ? { id: businessId } : { stripeSubId: subscription.id };
+  const business = await prisma.business.findFirst({ where });
+  if (!business) return false;
+  await prisma.business.update({
+    where: { id: business.id },
+    data: {
+      stripeSubId: subscription.id,
+      status: statusOf[subscription.status] || business.status,
+      ...(tier ? { plan: tier } : {}),
+      ...(periodEnd ? { currentPeriodEnd: new Date(periodEnd * 1000) } : {}),
+    },
+  });
+  return true;
+}
+
+// Stripe avisa aquí. Va con el cuerpo sin interpretar para poder comprobar la firma.
+async function billingWebhook(req, res) {
+  const client = stripe();
+  if (!client || !process.env.STRIPE_WEBHOOK_SECRET) {
+    res.status(503).json({ ok: false, error: 'Cobro no configurado' });
+    return;
+  }
+  let event;
+  try {
+    event = client.webhooks.constructEvent(req.body, req.headers['stripe-signature'], process.env.STRIPE_WEBHOOK_SECRET);
+  } catch {
+    res.status(400).json({ ok: false, error: 'Firma inválida' });
+    return;
+  }
+  try {
+    const object = event.data.object;
+    if (event.type === 'checkout.session.completed' && object.mode === 'subscription' && object.subscription) {
+      const subscription = await client.subscriptions.retrieve(String(object.subscription));
+      const businessId = object.client_reference_id || object.metadata?.quadre_business;
+      if (object.customer && businessId) await prisma.business.updateMany({ where: { id: businessId, stripeCustomerId: null }, data: { stripeCustomerId: String(object.customer) } });
+      await applySubscription(subscription, businessId);
+    } else if (event.type === 'customer.subscription.created' || event.type === 'customer.subscription.updated') {
+      await applySubscription(object, object.metadata?.quadre_business || null);
+    } else if (event.type === 'customer.subscription.deleted') {
+      await prisma.business.updateMany({ where: { stripeSubId: object.id }, data: { status: 'CANCELLED' } });
+    } else if (event.type === 'invoice.payment_failed' && object.customer) {
+      await prisma.business.updateMany({ where: { stripeCustomerId: String(object.customer), status: 'ACTIVE', stripeSubId: { not: null } }, data: { status: 'PAST_DUE' } });
+    }
+    res.json({ ok: true });
+  } catch (error) {
+    console.error('Aviso de Stripe sin aplicar:', error.message);
+    res.status(500).json({ ok: false });
+  }
+}
+
+module.exports = { billingRouter, billingWebhook, applySubscription };

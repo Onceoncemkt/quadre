@@ -4077,3 +4077,73 @@ a.pos-link {
 .pos-schedule:empty {
   display: none;
 }
+
+/* Plan y pago. */
+.pos-plan {
+  width: min(1080px, 100%);
+  margin: 0 auto;
+  padding: 1.25rem 1rem 3rem;
+  display: grid;
+  gap: 1rem;
+}
+.pos-plan-status {
+  margin: 0;
+  padding: 0.9rem 1.1rem;
+  background: var(--sheet);
+  border: 1px solid var(--rule);
+  border-left: 6px solid var(--lime);
+  font-size: 1.05rem;
+}
+.pos-plan-status.is-blocked {
+  border-left-color: #c0392b;
+}
+.pos-plan-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 1rem;
+  align-items: stretch;
+}
+.pos-plan-card {
+  background: var(--sheet);
+  border: 1px solid var(--rule);
+  border-radius: 14px;
+  padding: 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+.pos-plan-card.is-picked {
+  border: 2px solid var(--ink);
+}
+.pos-plan-card h3 {
+  margin: 0;
+  font-size: 1.5rem;
+}
+.pos-plan-card .pos-hint {
+  margin: 0;
+}
+.pos-plan-price {
+  margin: 0.25rem 0;
+}
+.pos-plan-price strong {
+  font-size: 2rem;
+}
+.pos-plan-price small {
+  display: block;
+  color: var(--muted);
+  margin-top: 0.2rem;
+}
+.pos-plan-card ul {
+  margin: 0;
+  padding-left: 1.1rem;
+  display: grid;
+  gap: 0.3rem;
+  flex: 1;
+}
+.pos-plan-current {
+  margin: 0;
+  font-weight: 600;
+}

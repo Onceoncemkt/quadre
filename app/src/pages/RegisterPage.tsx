@@ -26,7 +26,14 @@ export function RegisterPage() {
       setToken(response.token)
       const meResponse = await me(response.token)
       setSessionData(meResponse.user, meResponse.memberships as MeMembership[])
-      navigate('/app')
+      // El plan que eligió en el sitio se recuerda para proponérselo al contratar.
+      const plan = new URLSearchParams(window.location.search).get('plan')
+      try {
+        if (plan) localStorage.setItem('quadre_plan_interes', plan.toUpperCase())
+      } catch {
+        // Sin almacenamiento, elige el plan al contratar.
+      }
+      navigate('/pos')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo completar el registro')
     } finally {
@@ -37,11 +44,11 @@ export function RegisterPage() {
   return (
     <main className="q-auth-page">
       <section className="q-auth-card">
-        <h1>Crear cuenta</h1>
-        <p>Registra tu negocio y empieza tu prueba de Quadre.</p>
+        <h1>Crea tu cuenta</h1>
+        <p>Registra tu restaurante y empieza tu prueba gratis de 14 días, con todas las funciones y sin tarjeta.</p>
         <form onSubmit={handleSubmit}>
           <label className="q-field">
-            Nombre
+            Tu nombre
             <input
               type="text"
               required
@@ -52,7 +59,7 @@ export function RegisterPage() {
             />
           </label>
           <label className="q-field">
-            Nombre del negocio
+            Nombre del restaurante
             <input
               type="text"
               required
@@ -63,7 +70,7 @@ export function RegisterPage() {
             />
           </label>
           <label className="q-field">
-            Email
+            Correo
             <input
               type="email"
               required
@@ -74,7 +81,7 @@ export function RegisterPage() {
             />
           </label>
           <label className="q-field">
-            Contraseña
+            Contraseña, 8 caracteres o más
             <input
               type="password"
               minLength={8}
@@ -86,7 +93,7 @@ export function RegisterPage() {
             />
           </label>
           <button className="q-btn" type="submit" disabled={loading}>
-            {loading ? 'Registrando...' : 'Registrarme'}
+            {loading ? 'Creando tu cuenta…' : 'Empezar prueba gratis'}
           </button>
           {error ? (
             <p style={{ color: 'var(--falt)', marginTop: 10, fontSize: 14 }}>{error}</p>

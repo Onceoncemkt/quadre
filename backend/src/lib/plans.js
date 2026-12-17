@@ -1,0 +1,75 @@
+// Planes de Quadre. En la base se guardan como BASICO, PRO y TOTAL; al cliente se le muestran
+// con su nombre comercial. Precios en pesos al mes, sin IVA, por sucursal.
+const PLANS = {
+  BASICO: {
+    tier: 'BASICO',
+    name: 'Comanda',
+    list: 390,
+    launch: 249,
+    tagline: 'Para mostrador, cafetería y local pequeño.',
+    features: ['Caja, turnos y arqueo', 'Mesas con mapa del salón', 'Comandas impresas', 'Para llevar y a domicilio', 'Descuentos y cortesías con autorización', 'Gastos de caja y reporte del día'],
+  },
+  PRO: {
+    tier: 'PRO',
+    name: 'Salón',
+    list: 690,
+    launch: 449,
+    tagline: 'Para restaurantes con meseros.',
+    features: ['Todo lo de Comanda', 'Meseros con PIN desde su celular', 'Monitor de cocina y barra', 'Reservaciones y pedidos programados', 'Cuentas separadas, abonos y propinas', 'Clientes, proveedores y menú en línea con pedidos'],
+  },
+  TOTAL: {
+    tier: 'TOTAL',
+    name: 'Dueño',
+    list: 1090,
+    launch: 699,
+    tagline: 'Para llevar el control completo del dinero.',
+    features: ['Todo lo de Salón', 'Sobres y saldo de tarjeta', 'Cuentas con socios', 'Nómina con checador', 'Recetas y costeo', 'Bitácora, alertas, rol de gerente e histórico'],
+  },
+};
+const TIERS = Object.keys(PLANS);
+const IVA = 16;
+const TRIAL_DAYS = 14;
+// Precio de lanzamiento activo salvo que se apague con QUADRE_PRECIO_LANZAMIENTO=0.
+const launchOn = () => process.env.QUADRE_PRECIO_LANZAMIENTO !== '0';
+const priceOf = (tier) => (launchOn() ? PLANS[tier].launch : PLANS[tier].list);
+// Cada precio de Stripe se reconoce por esta clave, así no hay que copiar identificadores a mano.
+const lookupKey = (tier) => `quadre_${tier.toLowerCase()}_mxn_${priceOf(tier)}`;
+const tierOfLookup = (key) => TIERS.find((tier) => String(key || '').startsWith(`quadre_${tier.toLowerCase()}_`)) || null;
+
+function catalog() {
+  return TIERS.map((tier) => ({ tier, name: PLANS[tier].name, tagline: PLANS[tier].tagline, features: PLANS[tier].features, list: PLANS[tier].list, price: priceOf(tier), launch: launchOn() }));
+}
+
+// Días de gracia después de vencido el periodo pagado, mientras se reintenta el cobro.
+const GRACE_DAYS = 5;
+
+// Estado de la cuenta de un negocio: si puede operar y por qué.
+function billingState(business, now = new Date()) {
+  const day = 86400000;
+  const trialEnd = business.trialEndsAt ? new Date(business.trialEndsAt).getTime() : 0;
+  const periodEnd = business.currentPeriodEnd ? new Date(business.currentPeriodEnd).getTime() : 0;
+  let allowed = false;
+  let reason = 'VENCIDA';
+  let daysLeft = null;
+  if (business.status === 'TRIAL') {
+    allowed = trialEnd > now.getTime();
+    reason = allowed ? 'PRUEBA' : 'PRUEBA_VENCIDA';
+    daysLeft = Math.max(0, Math.ceil((trialEnd - now.getTime()) / day));
+  } else if (business.status === 'ACTIVE') {
+    // Sin fecha de corte: cuenta de cortesía sin límite.
+    allowed = !periodEnd || periodEnd + GRACE_DAYS * day > now.getTime();
+    reason = allowed ? (business.stripeSubId ? 'ACTIVA' : 'CORTESIA') : 'VENCIDA';
+    daysLeft = periodEnd ? Math.max(0, Math.ceil((periodEnd - now.getTime()) / day)) : null;
+  } else if (business.status === 'PAST_DUE') {
+    allowed = periodEnd + GRACE_DAYS * day > now.getTime();
+    reason = 'PAGO_PENDIENTE';
+  } else if (business.status === 'INCOMPLETE') {
+    allowed = trialEnd > now.getTime();
+    reason = 'PAGO_INCOMPLETO';
+  } else {
+    reason = 'CANCELADA';
+  }
+  return { allowed, reason, daysLeft };
+}
+
+module.exports = { PLANS, TIERS, IVA, TRIAL_DAYS, catalog, priceOf, lookupKey, tierOfLookup, billingState, launchOn };
