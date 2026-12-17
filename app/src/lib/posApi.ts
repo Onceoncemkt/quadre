@@ -756,6 +756,8 @@ export const posApi = {
     request<{ table: FloorTable }>(token, 'PATCH', `/pos/tables/${tableId}`, payload),
   saveLayout: (token: string, areaId: string, tables: Array<{ id: string; posX: number; posY: number }>) =>
     request<{ saved: number }>(token, 'PUT', `/pos/areas/${areaId}/layout`, { tables }),
+  customerBirthdays: (token: string, locationId: string, month: number) => request<{ customers: PosCustomer[] }>(token, 'GET', `/locations/${locationId}/pos/customers-birthdays?month=${month}`),
+  customersExport: (token: string, locationId: string) => request<{ customers: Array<PosCustomer & { source: string | null }> }>(token, 'GET', `/locations/${locationId}/pos/customers-export`),
   customers: (token: string, locationId: string, q: string, all = false) =>
     request<{ customers: PosCustomer[]; total: number }>(token, 'GET', `/locations/${locationId}/pos/customers?q=${encodeURIComponent(q)}${all ? '&all=1' : ''}`),
   updateCustomer: (token: string, customerId: string, payload: { name?: string; phone?: string; address?: string; notes?: string }) =>

@@ -2219,6 +2219,19 @@ async function main() {
             surveyNoConsent.status === 400 && savedContact?.source === 'ENCUESTA' && savedContact?.birthDay === 11 && savedContact?.birthMonth === 8 && Boolean(savedContact?.contactOkAt) && results.json.answers?.[0]?.contact === 'Cliente Prueba',
           `${surveyWrong.status} ${surveyBad.status} ${JSON.stringify(surveyBefore.json.survey)} ${why(surveySent)} ${surveyAgain.status} ${why(results)} ${Boolean(lowLog)}`,
         );
+        const { surveyDigest, turnDigest } = require('../src/routes/pos');
+        const digestExtra = await surveyDigest(location, { openedAt: new Date(Date.now() - 3600000), closedAt: new Date() });
+        const digestText = turnDigest(location, { openedAt: new Date(Date.now() - 3600000), closedAt: new Date(), openedByName: 'A', closedByName: 'B', expectedCash: '0', countedCash: '0', difference: '0', notes: null }, { orders: 1, cancelled: 0, methods: [], sales: '404.00', tips: '0', discounts: '0', cashExpenses: '0', cashWithdrawn: '0' }, digestExtra).text;
+        const birthdays = await call('GET', `/locations/${location.id}/pos/customers-birthdays?month=8`);
+        const otherMonth = await call('GET', `/locations/${location.id}/pos/customers-birthdays?month=9`);
+        const exported = await call('GET', `/locations/${location.id}/pos/customers-export`);
+        check(
+          'resumen y base de clientes: el resumen del turno lleva las encuestas con las calificaciones bajas y su comentario; la lista de cumpleaños trae a quien aceptó promociones en su mes, y la administración descarga la base completa',
+          digestExtra.surveys?.count === 1 && digestExtra.surveys?.low === 1 && digestText.includes('Encuestas del turno: 1, calificación 4.0 de 5') && digestText.includes('CALIFICACIONES BAJAS: 1') && digestText.includes('Tardaron en atender') &&
+            birthdays.json.customers?.length === 1 && birthdays.json.customers[0].birthDay === 11 && otherMonth.json.customers?.length === 0 &&
+            exported.status === 200 && exported.json.customers?.some((customer) => customer.phone === '7751234567' && customer.contactOk === true && customer.source === 'ENCUESTA'),
+          `${JSON.stringify(digestExtra.surveys)} ${digestText.split('\n').slice(-4).join(' / ')} ${why(birthdays)} ${otherMonth.json.customers?.length} ${exported.status}`,
+        );
         const ticketText = (extra) => Buffer.from(billTicket({ paper: 80 }, { place: 'Prueba', settings: { tips: [] }, table: 'Mesa 1', folio: 1, guests: 1, items: [], discount: 0, total: 10, ...extra }), 'base64').toString('latin1');
         const withBoth = ticketText({ invoiceUrl: invoicing.invoiceUrl(paidOrder.id), canInvoice: true });
         const surveyOnly = ticketText({ invoiceUrl: invoicing.invoiceUrl(paidOrder.id) });

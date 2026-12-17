@@ -1,12 +1,100 @@
 import { useEffect, useState } from 'react'
 import { posApi } from '../../lib/posApi'
 import type { CustomerHistory, PosCustomer } from '../../lib/posApi'
+import { usePosCanSetup } from '../../lib/posLocation'
 
 const money = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' })
 const day = new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'America/Mexico_City' })
 
 // Directorio de clientes: se llena solo con los pedidos para llevar y a domicilio.
 const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre']
+
+// Arma un archivo que Excel abre directo, con acentos.
+function downloadCsv(rows: string[][], name: string) {
+  const text = rows.map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(',')).join('\r\n')
+  const url = URL.createObjectURL(new Blob([`\ufeff${text}`], { type: 'text/csv;charset=utf-8' }))
+  const link = document.createElement('a')
+  link.href = url
+  link.download = name
+  link.click()
+  URL.revokeObjectURL(url)
+}
+
+// Cumpleaños del mes entre quienes aceptaron promociones, y la descarga de toda la base.
+function CustomerOutreach({ token, locationId }: { token: string; locationId: string }) {
+  const canSetup = usePosCanSetup()
+  const [month, setMonth] = useState(() => Number(new Date(Date.now() - 6 * 3600000).toISOString().slice(5, 7)))
+  const [list, setList] = useState<PosCustomer[] | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    let cancelled = false
+    posApi
+      .customerBirthdays(token, locationId, month)
+      .then((data) => {
+        if (!cancelled) setList(data.customers)
+      })
+      .catch((caught) => {
+        if (!cancelled) setError(caught instanceof Error ? caught.message : 'No se pudieron leer los cumpleaños')
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [token, locationId, month])
+
+  async function exportAll() {
+    setBusy(true)
+    setError('')
+    try {
+      const data = await posApi.customersExport(token, locationId)
+      downloadCsv(
+        [
+          ['Nombre', 'Teléfono', 'Correo', 'Dirección', 'Cumpleaños', 'Acepta promociones', 'Pedidos', 'Origen', 'Notas'],
+          ...data.customers.map((customer) => [
+            customer.name, customer.phone || '', customer.email || '', customer.address || '',
+            customer.birthDay && customer.birthMonth ? `${customer.birthDay} de ${MONTHS[customer.birthMonth - 1]}` : '',
+            customer.contactOk ? 'Sí' : 'No', String(customer.orders ?? 0), customer.source || '', customer.notes || '',
+          ]),
+        ],
+        'Clientes.csv',
+      )
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'No se pudo descargar')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="pos-cfg-card">
+      <h3>Cumpleaños y base de clientes</h3>
+      <p className="pos-hint">Quienes dejaron su cumpleaños en la encuesta y aceptaron recibir promociones.</p>
+      {error && <p className="pos-alert pos-alert-error" role="alert">{error}</p>}
+      <div className="pos-inline-form">
+        <label className="pos-field">
+          Mes
+          <select value={month} onChange={(event) => { setList(null); setMonth(Number(event.target.value)) }}>
+            {MONTHS.map((name, index) => <option key={name} value={index + 1}>{name.charAt(0).toUpperCase() + name.slice(1)}</option>)}
+          </select>
+        </label>
+        {canSetup && <button type="button" className="pos-btn" disabled={busy} onClick={() => void exportAll()}>Descargar todos los clientes</button>}
+      </div>
+      {list && list.length === 0 && <p className="pos-hint" role="status">Nadie registrado cumple en {MONTHS[month - 1]}.</p>}
+      {list && list.length > 0 && (
+        <ul className="pos-customer-list">
+          {list.map((customer) => (
+            <li key={customer.id}>
+              <span><strong>{customer.birthDay} de {MONTHS[month - 1]}</strong> {customer.name}</span>
+              {customer.phone && <a href={`https://wa.me/52${customer.phone}`} target="_blank" rel="noreferrer">WhatsApp {customer.phone}</a>}
+            </li>
+          ))}
+        </ul>
+      )}
+      {canSetup && <p className="pos-hint">La descarga incluye a todos los clientes, con una columna que dice quién aceptó promociones. Envía publicidad solo a quienes aceptaron.</p>}
+    </div>
+  )
+}
 
 export function CustomersPanel({ token, locationId }: { token: string; locationId: string }) {
   const [customers, setCustomers] = useState<PosCustomer[]>([])
@@ -56,6 +144,8 @@ export function CustomersPanel({ token, locationId }: { token: string; locationI
   }
 
   return (
+    <>
+    <CustomerOutreach token={token} locationId={locationId} />
     <div className="pos-cfg-card">
       <h3>Clientes{total !== null ? ` (${total})` : ''}</h3>
       <p className="pos-hint">Se guardan solos al tomar un pedido para llevar o a domicilio con teléfono. La próxima vez, al escribir su teléfono o nombre salen sus datos.</p>
@@ -147,5 +237,6 @@ export function CustomersPanel({ token, locationId }: { token: string; locationI
       </ul>
       {total !== null && customers.length >= 500 && <p className="pos-hint">Se muestran los primeros 500. Busca para encontrar a alguien más.</p>}
     </div>
+    </>
   )
 }
