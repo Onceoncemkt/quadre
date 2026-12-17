@@ -186,6 +186,7 @@ model Location {
   fiscalCsdAt      DateTime?
   fiscalCsdExpires DateTime?
   posInvoices      PosInvoice[]
+  posSurveys       PosSurvey[]
   posWebOrders     PosWebOrder[]
   posReservations  PosReservation[]
   posTipHandovers  PosTipHandover[]
@@ -1248,12 +1249,35 @@ model PosOrder {
   items       PosOrderItem[]
   payments    PosPayment[]
   invoice     PosInvoice?
+  survey      PosSurvey?
 
   @@unique([locationId, folio])
   @@index([customerId])
   @@index([locationId, status])
   @@index([tableId, status])
   @@index([shiftId])
+}
+
+// Encuesta que el cliente contesta desde el QR de su cuenta. Una por cuenta, del 1 al 5.
+model PosSurvey {
+  id         String   @id @default(cuid())
+  locationId String
+  orderId    String?  @unique
+  staffId    String?  // quien atendió la cuenta
+  staffName  String?
+  place      String?  // mesa o tipo de pedido, como estaba al contestar
+  orderFolio Int?
+  service    Int
+  food       Int
+  wait       Int
+  recommend  Int
+  comment    String?
+  createdAt  DateTime @default(now())
+
+  location   Location  @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  order      PosOrder? @relation(fields: [orderId], references: [id], onDelete: SetNull)
+
+  @@index([locationId, createdAt])
 }
 
 // Factura electrónica de una cuenta, timbrada con los sellos del restaurante.

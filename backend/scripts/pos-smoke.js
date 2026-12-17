@@ -2200,9 +2200,30 @@ async function main() {
             cancelTwice.status === 409 && freed.json.state === 'DISPONIBLE' && afterCancel?.status === 'CANCELADA' && afterCancel?.orderFolio === 990001,
           `${cancelNoMotive.status} ${why(cancelPending)} ${stillInvoiced.json.state} ${why(cancelled)} ${cancelTwice.status} ${freed.json.state} ${JSON.stringify(afterCancel)}`,
         );
-        const withQr = Buffer.from(billTicket({ paper: 80 }, { place: 'Prueba', settings: { tips: [] }, table: 'Mesa 1', folio: 1, guests: 1, items: [], discount: 0, total: 10, invoiceUrl: invoicing.invoiceUrl(paidOrder.id) }), 'base64').toString('latin1');
-        const withoutQr = Buffer.from(billTicket({ paper: 80 }, { place: 'Prueba', settings: { tips: [] }, table: 'Mesa 1', folio: 1, guests: 1, items: [], discount: 0, total: 10 }), 'base64').toString('latin1');
-        check('la cuenta impresa lleva el enlace de factura solo cuando la sucursal ya factura', withQr.includes(`/factura/${paidOrder.id}?c=`) && withQr.includes('Factura tu consumo') && !withoutQr.includes('Factura tu consumo'));
+        const surveyLink = `/factura/${paidOrder.id}/encuesta?c=${invoicing.orderCode(paidOrder.id)}`;
+        const surveyWrong = await call('POST', `/factura/${paidOrder.id}/encuesta?c=0000000000`, { service: 5, food: 5, wait: 5, recommend: 5 }, null);
+        const surveyBad = await call('POST', surveyLink, { service: 6, food: 5, wait: 5, recommend: 5 }, null);
+        const surveyBefore = await call('GET', link(paidOrder), null, null);
+        const surveySent = await call('POST', surveyLink, { service: 2, food: 5, wait: 4, recommend: 5, comment: 'Tardaron en atender' }, null);
+        const surveyAgain = await call('POST', surveyLink, { service: 5, food: 5, wait: 5, recommend: 5 }, null);
+        const today = new Date(Date.now() - 6 * 3600000).toISOString().slice(0, 10);
+        const results = await call('GET', `/locations/${location.id}/pos/surveys?from=${today}&to=${today}`);
+        const lowLog = await prisma.posLog.findFirst({ where: { locationId: location.id, action: 'ENCUESTA_BAJA' } });
+        check(
+          'encuestas: el cliente califica su cuenta una sola vez con el código del ticket, del 1 al 5; la gerencia ve el promedio, las respuestas con su cuenta y las calificaciones bajas, que además quedan en la bitácora',
+          surveyWrong.status === 404 && surveyBad.status === 400 && surveyBefore.json.survey?.open === true && surveySent.status === 201 && surveySent.json.survey?.done === true && surveyAgain.status === 409 &&
+            results.json.count === 1 && results.json.average === 4 && results.json.questions?.service === 2 && results.json.answers?.[0]?.low === true && results.json.answers?.[0]?.folio === 990001 &&
+            results.json.answers?.[0]?.comment === 'Tardaron en atender' && Boolean(lowLog),
+          `${surveyWrong.status} ${surveyBad.status} ${JSON.stringify(surveyBefore.json.survey)} ${why(surveySent)} ${surveyAgain.status} ${why(results)} ${Boolean(lowLog)}`,
+        );
+        const ticketText = (extra) => Buffer.from(billTicket({ paper: 80 }, { place: 'Prueba', settings: { tips: [] }, table: 'Mesa 1', folio: 1, guests: 1, items: [], discount: 0, total: 10, ...extra }), 'base64').toString('latin1');
+        const withBoth = ticketText({ invoiceUrl: invoicing.invoiceUrl(paidOrder.id), canInvoice: true });
+        const surveyOnly = ticketText({ invoiceUrl: invoicing.invoiceUrl(paidOrder.id) });
+        const partialTicket = ticketText({});
+        check(
+          'la cuenta impresa lleva el código para calificar la visita, menciona la factura solo si la sucursal factura, y una cuenta parcial no lo lleva',
+          withBoth.includes(`/factura/${paidOrder.id}?c=`) && withBoth.includes('Califica tu visita y factura tu consumo') && surveyOnly.includes('Califica tu visita') && !surveyOnly.includes('factura tu consumo') && !partialTicket.includes('Califica tu visita'),
+        );
       } finally {
         stub.close();
         ['USER', 'PASSWORD', 'URL'].forEach((key) => {

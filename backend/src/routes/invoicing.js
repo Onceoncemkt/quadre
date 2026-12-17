@@ -186,7 +186,7 @@ const stampLimiter = rateLimit({ windowMs: 10 * 60 * 1000, limit: 10, standardHe
 async function publicOrder(req) {
   const code = req.query.c || (req.body && req.body.code);
   if (!invoicing.validCode(req.params.orderId, code)) throw new HttpError(404, 'No encontramos esta cuenta. Revisa el enlace de tu ticket.');
-  const order = await prisma.posOrder.findUnique({ where: { id: req.params.orderId }, include: { location: true, payments: true, invoice: true } });
+  const order = await prisma.posOrder.findUnique({ where: { id: req.params.orderId }, include: { location: true, payments: true, invoice: true, survey: true, table: true, staff: { select: { name: true } } } });
   if (!order) throw new HttpError(404, 'No encontramos esta cuenta. Revisa el enlace de tu ticket.');
   return order;
 }
@@ -211,7 +211,75 @@ const publicView = (order) => ({
   invoice: order.invoice ? { uuid: order.invoice.uuid, serie: order.invoice.serie, folio: order.invoice.folio, name: order.invoice.name } : null,
   regimes: invoicing.REGIMES,
   uses: invoicing.USES,
+  table: order.table ? order.table.name : null,
+  waiter: order.staff ? order.staff.name.split(' ')[0] : null,
+  // La encuesta se contesta una vez por cuenta, mientras no esté cancelada.
+  survey: { open: order.status !== 'CANCELADA' && !order.survey, done: Boolean(order.survey) },
 });
+
+const score = z.coerce.number().int().min(1).max(5);
+const surveySchema = z.object({ service: score, food: score, wait: score, recommend: score, comment: z.string().trim().max(600).optional() });
+
+invoicingRouter.post(
+  '/factura/:orderId/encuesta',
+  stampLimiter,
+  guard(async (req, res) => {
+    const order = await publicOrder(req);
+    if (order.status === 'CANCELADA') throw new HttpError(409, 'Esta cuenta se canceló.');
+    if (order.survey) throw new HttpError(409, 'Esta cuenta ya tiene su encuesta. Gracias por contestarla.');
+    const data = surveySchema.parse(req.body);
+    const survey = await prisma.posSurvey.create({
+      data: {
+        locationId: order.locationId, orderId: order.id, staffId: order.staffId, staffName: order.staff ? order.staff.name : null,
+        place: order.table ? order.table.name : order.type === 'ENTREGA' ? 'A domicilio' : order.type === 'PARA_LLEVAR' ? 'Para llevar' : null,
+        orderFolio: order.folio, service: data.service, food: data.food, wait: data.wait, recommend: data.recommend, comment: data.comment || null,
+      },
+    });
+    // Una calificación de 1 o 2 queda en la bitácora del día para que la gerencia la vea.
+    if (Math.min(data.service, data.food, data.wait, data.recommend) <= 2) {
+      await prisma.posLog
+        .create({ data: { locationId: order.locationId, byName: 'Cliente', action: 'ENCUESTA_BAJA', detail: `Calificación baja en la cuenta ${order.folio}${order.staff ? `, atendida por ${order.staff.name}` : ''}${data.comment ? `: ${data.comment.slice(0, 200)}` : ''}`, orderId: order.id } })
+        .catch(() => undefined);
+    }
+    res.status(201).json({ ok: true, ...publicView({ ...order, survey }) });
+  }),
+);
+
+// Resultados de las encuestas de un periodo. Los ve la gerencia y la administración, con su cuenta.
+invoicingRouter.get(
+  '/locations/:locationId/pos/surveys',
+  posAuth,
+  guard(async (req, res) => {
+    const { location } = await requireLocationAccess(req.userId, req.params.locationId, managerRoles);
+    if (await staffFrom(req, location.businessId)) throw new HttpError(403, 'Las encuestas se ven con la cuenta de gerencia o administración');
+    const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+    const { from, to } = z.object({ from: day, to: day }).parse(req.query);
+    const surveys = await prisma.posSurvey.findMany({
+      where: { locationId: location.id, createdAt: { gte: new Date(`${from}T00:00:00-06:00`), lt: new Date(new Date(`${to}T00:00:00-06:00`).getTime() + 86400000) } },
+      orderBy: { createdAt: 'desc' },
+    });
+    const avg = (rows, key) => (rows.length ? Number((rows.reduce((sum, row) => sum + row[key], 0) / rows.length).toFixed(2)) : null);
+    const overall = (row) => (row.service + row.food + row.wait + row.recommend) / 4;
+    const mean = (rows) => (rows.length ? Number((rows.reduce((sum, row) => sum + overall(row), 0) / rows.length).toFixed(2)) : null);
+    const groups = new Map();
+    surveys.forEach((row) => {
+      const key = row.staffId || row.staffName || '';
+      if (!groups.has(key)) groups.set(key, { name: row.staffName || 'Sin mesero asignado', rows: [] });
+      groups.get(key).rows.push(row);
+    });
+    res.json({
+      ok: true,
+      count: surveys.length,
+      average: mean(surveys),
+      questions: { service: avg(surveys, 'service'), food: avg(surveys, 'food'), wait: avg(surveys, 'wait'), recommend: avg(surveys, 'recommend') },
+      waiters: [...groups.values()].map((group) => ({ name: group.name, count: group.rows.length, service: avg(group.rows, 'service'), average: mean(group.rows) })).sort((a, b) => b.count - a.count),
+      answers: surveys.slice(0, 200).map((row) => ({
+        id: row.id, at: row.createdAt, place: row.place, folio: row.orderFolio, waiter: row.staffName, service: row.service, food: row.food, wait: row.wait, recommend: row.recommend,
+        comment: row.comment, low: Math.min(row.service, row.food, row.wait, row.recommend) <= 2,
+      })),
+    });
+  }),
+);
 
 invoicingRouter.get(
   '/factura/:orderId',

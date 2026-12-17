@@ -1626,8 +1626,9 @@ posRouter.post(
         discount: fromCents(discount),
         total: fromCents(total),
         paid: fromCents(paid),
-        // La cuenta completa lleva el enlace para que el cliente se facture solo.
-        invoiceUrl: !partial && invoicing.fiscalReady(location) ? invoicing.invoiceUrl(full.id) : null,
+        // La cuenta completa lleva el código para calificar la visita y, si la sucursal factura, facturarse.
+        invoiceUrl: !partial ? invoicing.invoiceUrl(full.id) : null,
+        canInvoice: invoicing.fiscalReady(location),
       }),
     );
     // La cuenta completa ya está en manos del cliente: desde aquí no se le mueve el descuento.
