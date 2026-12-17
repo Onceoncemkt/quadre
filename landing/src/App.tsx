@@ -293,7 +293,7 @@ const plans = [
     price: 449,
     list: 690,
     top: true,
-    features: ['Todo lo de Comanda', 'Meseros con PIN desde su celular', 'Monitor de cocina y barra', 'Reservaciones y pedidos programados', 'Cuentas separadas, abonos y propinas', 'Clientes, proveedores y menú en línea con pedidos'],
+    features: ['Todo lo de Comanda', 'Meseros con PIN desde su celular', 'Monitor de cocina y barra', 'Reservaciones y pedidos programados', 'Cuentas separadas, abonos y propinas', 'Clientes, proveedores y menú en línea con pedidos', 'Facturación electrónica con 100 folios al mes'],
   },
   {
     tier: 'TOTAL',
@@ -301,7 +301,7 @@ const plans = [
     para: 'Control completo del dinero',
     price: 699,
     list: 1090,
-    features: ['Todo lo de Salón', 'Sobres y saldo de tarjeta', 'Cuentas con socios', 'Nómina con checador', 'Recetas y costeo', 'Bitácora, alertas, rol de gerente e histórico'],
+    features: ['Todo lo de Salón', 'Sobres y saldo de tarjeta', 'Cuentas con socios', 'Nómina con checador', 'Recetas y costeo', 'Bitácora, alertas, rol de gerente e histórico', 'Facturación electrónica con 300 folios al mes'],
   },
 ]
 
@@ -476,7 +476,7 @@ export default function App() {
               </details>
               <details>
                 <summary>¿Tiene facturación electrónica?</summary>
-                <p>Sí. Cada ticket lleva un QR para que tu cliente genere su factura por su cuenta, y tú tienes el detalle de ventas por día y por forma de pago para tu contabilidad.</p>
+                <p>Sí. Cada ticket lleva un QR para que tu cliente genere su factura por su cuenta, y tú tienes el detalle de ventas por día y por forma de pago para tu contabilidad. Salón incluye 100 folios al mes y Dueño 300; en Comanda se agrega como módulo por $99 al mes con 50 folios. Cada folio adicional cuesta $1.</p>
               </details>
               <details>
                 <summary>¿Se conecta con Rappi?</summary>
