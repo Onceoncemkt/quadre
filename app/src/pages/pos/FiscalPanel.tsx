@@ -88,6 +88,8 @@ export function FiscalPanel({ token, locationId }: { token: string; locationId: 
   if (!view) return error ? <p className="pos-alert pos-alert-error" role="alert">{error}</p> : null
 
   const hasFiscal = Boolean(view.fiscal.rfc)
+  // Los sellos se cargan para el RFC guardado: con cambios sin guardar se mandarían al RFC anterior.
+  const unsaved = form.rfc !== view.fiscal.rfc || form.name !== view.fiscal.name || form.regime !== view.fiscal.regime || form.zip !== view.fiscal.zip
   return (
     <>
       <section className="pos-card" aria-label="Facturación electrónica">
@@ -129,8 +131,9 @@ export function FiscalPanel({ token, locationId }: { token: string; locationId: 
             <input aria-label="Código postal fiscal" value={form.zip} maxLength={5} inputMode="numeric" onChange={(event) => setForm({ ...form, zip: event.target.value.replace(/\D/g, '') })} required />
           </label>
           <div className="pos-inline-form">
-            <button type="submit" className="pos-btn pos-btn-primary" disabled={busy}>Guardar datos fiscales</button>
+            <button type="submit" className="pos-btn pos-btn-primary" disabled={busy || !unsaved}>Guardar datos fiscales</button>
           </div>
+          {unsaved && hasFiscal && <p className="pos-hint is-warn">Tienes cambios sin guardar. Guárdalos antes de cargar los sellos.</p>}
         </form>
       </section>
 
@@ -138,7 +141,7 @@ export function FiscalPanel({ token, locationId }: { token: string; locationId: 
         <section className="pos-card" aria-label="Sellos digitales">
           <h3>Sellos digitales (CSD)</h3>
           <p className="pos-hint">
-            Son los dos archivos que entrega el SAT para facturar, con su contraseña. No es tu e.firma. Se envían al servicio de timbrado y Quadre no los guarda.
+            Son los dos archivos que entrega el SAT para facturar, con su contraseña. No es tu e.firma. Se cargan para el RFC {view.fiscal.rfc}, se envían al servicio de timbrado y Quadre no los guarda.
             {view.csdAt ? ` Cargados el ${day(view.csdAt)}${view.csdExpires ? `; vencen el ${day(view.csdExpires)}` : ''}.` : ''}
           </p>
           <form onSubmit={uploadCsd}>
@@ -155,7 +158,7 @@ export function FiscalPanel({ token, locationId }: { token: string; locationId: 
               <input aria-label="Contraseña de la llave" type="password" autoComplete="off" value={password} onChange={(event) => setPassword(event.target.value)} required />
             </label>
             <div className="pos-inline-form">
-              <button type="submit" className="pos-btn pos-btn-primary" disabled={busy || !cer || !key || !password}>{view.csdAt ? 'Reemplazar sellos' : 'Cargar sellos'}</button>
+              <button type="submit" className="pos-btn pos-btn-primary" disabled={busy || unsaved || !cer || !key || !password}>{view.csdAt ? 'Reemplazar sellos' : 'Cargar sellos'}</button>
               {view.csdAt && (
                 <button
                   type="button"
