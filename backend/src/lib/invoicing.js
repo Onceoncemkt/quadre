@@ -95,11 +95,8 @@ async function uploadCsd({ rfc, certificate, privateKey, password }) {
     return await call('POST', '/api-lite/csds', body);
   } catch (error) {
     if (error.status !== 422) throw error;
-    try {
-      return await call('PUT', `/api-lite/csds/${encodeURIComponent(rfc)}`, body);
-    } catch (second) {
-      throw second.status === 422 ? error : second;
-    }
+    // Ya había sellos de ese RFC: se reemplazan. Si esto falla, su motivo es el que importa.
+    return call('PUT', `/api-lite/csds/${encodeURIComponent(rfc)}`, body);
   }
 }
 const removeCsd = (rfc) => call('DELETE', `/api-lite/csds/${encodeURIComponent(rfc)}`);

@@ -33,6 +33,22 @@ async function usage(business) {
   return { used, included, extra: Math.max(0, used - included) };
 }
 
+// Sucursales del mismo negocio que facturan con el mismo RFC: comparten los sellos.
+async function siblingsOf(location) {
+  const rfc = invoicing.fiscalOf(location).rfc;
+  if (!rfc) return [];
+  const others = await prisma.location.findMany({ where: { businessId: location.businessId, id: { not: location.id } } });
+  return others.filter((other) => invoicing.fiscalOf(other).rfc === rfc);
+}
+
+// Si otra sucursal del negocio ya cargó los sellos de este RFC, esta los usa sin volver a subirlos.
+async function adoptCsd(location) {
+  if (location.fiscalCsdAt) return location;
+  const source = (await siblingsOf(location)).find((other) => other.fiscalCsdAt);
+  if (!source) return location;
+  return prisma.location.update({ where: { id: location.id }, data: { fiscalCsdAt: source.fiscalCsdAt, fiscalCsdExpires: source.fiscalCsdExpires } });
+}
+
 async function fiscalView(location) {
   const business = await prisma.business.findUnique({ where: { id: location.businessId } });
   return {
@@ -51,7 +67,7 @@ invoicingRouter.get(
   posAuth,
   guard(async (req, res) => {
     const { location } = await requireLocationAccess(req.userId, req.params.locationId, setupRoles);
-    res.json({ ok: true, ...(await fiscalView(location)) });
+    res.json({ ok: true, ...(await fiscalView(await adoptCsd(location))) });
   }),
 );
 
@@ -69,7 +85,7 @@ invoicingRouter.put(
       data: { fiscal: { ...data, serie: data.serie || before.serie }, ...(sameRfc ? {} : { fiscalCsdAt: null, fiscalCsdExpires: null }) },
     });
     await audit(req, location, 'DATOS_FISCALES', `Datos fiscales guardados para ${data.rfc}`);
-    res.json({ ok: true, ...(await fiscalView(updated)) });
+    res.json({ ok: true, ...(await fiscalView(await adoptCsd(updated))) });
   }),
 );
 
@@ -85,10 +101,11 @@ invoicingRouter.post(
     const data = z.object({ certificate: base64, privateKey: base64, password: z.string().min(1).max(200) }).parse(req.body);
     const result = await invoicing.uploadCsd({ rfc: fiscal.rfc, certificate: data.certificate.replace(/\s/g, ''), privateKey: data.privateKey.replace(/\s/g, ''), password: data.password });
     const expires = result && result.CsdExpirationDate ? new Date(result.CsdExpirationDate) : null;
-    const updated = await prisma.location.update({
-      where: { id: location.id },
-      data: { fiscalCsdAt: new Date(), fiscalCsdExpires: expires && !Number.isNaN(expires.getTime()) ? expires : null },
-    });
+    const stamp = { fiscalCsdAt: new Date(), fiscalCsdExpires: expires && !Number.isNaN(expires.getTime()) ? expires : null };
+    const updated = await prisma.location.update({ where: { id: location.id }, data: stamp });
+    // Las demás sucursales con el mismo RFC quedan con los sellos nuevos.
+    const siblings = await siblingsOf(location);
+    if (siblings.length) await prisma.location.updateMany({ where: { id: { in: siblings.map((other) => other.id) } }, data: stamp });
     await audit(req, location, 'SELLOS_FISCALES', `Sellos digitales cargados para ${fiscal.rfc}`);
     res.status(201).json({ ok: true, ...(await fiscalView(updated)) });
   }),
@@ -100,7 +117,10 @@ invoicingRouter.delete(
   guard(async (req, res) => {
     const { location } = await requireLocationAccess(req.userId, req.params.locationId, setupRoles);
     const fiscal = invoicing.fiscalOf(location);
-    if (location.fiscalCsdAt && fiscal.rfc) await invoicing.removeCsd(fiscal.rfc);
+    // Los sellos son del RFC: al retirarlos dejan de facturar todas las sucursales que lo usan.
+    const siblings = await siblingsOf(location);
+    if (fiscal.rfc && (location.fiscalCsdAt || siblings.some((other) => other.fiscalCsdAt))) await invoicing.removeCsd(fiscal.rfc);
+    if (siblings.length) await prisma.location.updateMany({ where: { id: { in: siblings.map((other) => other.id) } }, data: { fiscalCsdAt: null, fiscalCsdExpires: null } });
     const updated = await prisma.location.update({ where: { id: location.id }, data: { fiscalCsdAt: null, fiscalCsdExpires: null } });
     await audit(req, location, 'SELLOS_FISCALES', `Sellos digitales retirados de ${fiscal.rfc}`);
     res.json({ ok: true, ...(await fiscalView(updated)) });

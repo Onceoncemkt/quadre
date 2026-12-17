@@ -2098,6 +2098,7 @@ async function main() {
           req.on('end', () => {
             received.push({ method: req.method, url: req.url, body: raw ? JSON.parse(raw) : null, auth: req.headers.authorization });
             res.setHeader('Content-Type', 'application/json');
+            if (req.url.startsWith('/api-lite/csds/')) return res.end(JSON.stringify({ Rfc: 'EKU9003173C9' }));
             if (req.url === '/api-lite/csds') return res.end(JSON.stringify({ Rfc: 'EKU9003173C9', CsdExpirationDate: '2030-01-01T00:00:00' }));
             if (req.url === '/api-lite/3/cfdis') return res.end(JSON.stringify({ Id: 'fact-1', Complement: { TaxStamp: { Uuid: '11111111-2222-3333-4444-555555555555' } } }));
             if (req.url.startsWith('/cfdi/pdf/issuedLite/')) return res.end(JSON.stringify({ Content: Buffer.from('%PDF-prueba').toString('base64') }));
@@ -2168,6 +2169,21 @@ async function main() {
           'descargar el PDF y ver la factura y el folio usado en la configuración',
           pdf.status === 200 && pdfText === '%PDF-prueba' && list.json.invoices?.length === 1 && list.json.invoices[0].orderFolio === 990001 && fiscalAfter.json.usage?.used === 1 && fiscalAfter.json.usage?.included === 10,
           `${pdf.status} ${why(list)} ${why(fiscalAfter)}`,
+        );
+        // Otra sucursal del mismo negocio con el mismo RFC usa los sellos sin volver a subirlos.
+        const second = await prisma.location.create({ data: { businessId: business.id, name: `Segunda ${stamp}` } });
+        const sharedFiscal = await call('PUT', `/locations/${second.id}/pos/fiscal`, { rfc: 'EKU9003173C9', name: 'Escuela Kemper Urgate', regime: '601', zip: '43600' });
+        const otherFiscal = await call('PUT', `/locations/${second.id}/pos/fiscal`, { rfc: 'URE180429TM6', name: 'Universidad Robotica', regime: '601', zip: '43600' });
+        await call('PUT', `/locations/${second.id}/pos/fiscal`, { rfc: 'EKU9003173C9', name: 'Escuela Kemper Urgate', regime: '601', zip: '43600' });
+        const removedShared = await call('DELETE', `/locations/${second.id}/pos/fiscal/csd`);
+        const firstAfter = await call('GET', `/locations/${location.id}/pos/fiscal`);
+        await call('POST', `/locations/${location.id}/pos/fiscal/csd`, { certificate: blob, privateKey: blob, password: '12345678a' });
+        const secondAfter = await call('GET', `/locations/${second.id}/pos/fiscal`);
+        await prisma.location.delete({ where: { id: second.id } });
+        check(
+          'dos sucursales con el mismo RFC comparten los sellos: la segunda queda activa sin subirlos, con otro RFC no, y al retirarlos o reponerlos cambia en las dos',
+          sharedFiscal.json.ready === true && otherFiscal.json.ready === false && removedShared.status === 200 && firstAfter.json.ready === false && secondAfter.json.ready === true,
+          `${why(sharedFiscal)} ${otherFiscal.json.ready} ${removedShared.status} ${firstAfter.json.ready} ${secondAfter.json.ready}`,
         );
         const withQr = Buffer.from(billTicket({ paper: 80 }, { place: 'Prueba', settings: { tips: [] }, table: 'Mesa 1', folio: 1, guests: 1, items: [], discount: 0, total: 10, invoiceUrl: invoicing.invoiceUrl(paidOrder.id) }), 'base64').toString('latin1');
         const withoutQr = Buffer.from(billTicket({ paper: 80 }, { place: 'Prueba', settings: { tips: [] }, table: 'Mesa 1', folio: 1, guests: 1, items: [], discount: 0, total: 10 }), 'base64').toString('latin1');
