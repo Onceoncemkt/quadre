@@ -2068,6 +2068,103 @@ async function main() {
     check('eliminar un área la quita del mapa', removed.status === 200 && afterRemoval.json.areas?.length === 0, why(afterRemoval));
     const again2 = await call('POST', `/locations/${location.id}/pos/areas`, { name: 'Salón principal' });
     check('poder crear otra área con el mismo nombre', again2.status === 201, why(again2));
+
+    console.log('\nFacturación');
+    {
+      const invoicing = require('../src/lib/invoicing');
+      const { billTicket } = require('../src/lib/escpos');
+      // Servicio de timbrado simulado: guarda lo que recibe y contesta como el real.
+      const received = [];
+      const stub = await new Promise((resolve) => {
+        const s = require('http').createServer((req, res) => {
+          let raw = '';
+          req.on('data', (chunk) => (raw += chunk));
+          req.on('end', () => {
+            received.push({ method: req.method, url: req.url, body: raw ? JSON.parse(raw) : null, auth: req.headers.authorization });
+            res.setHeader('Content-Type', 'application/json');
+            if (req.url === '/api-lite/csds') return res.end(JSON.stringify({ Rfc: 'EKU9003173C9', CsdExpirationDate: '2030-01-01T00:00:00' }));
+            if (req.url === '/api-lite/3/cfdis') return res.end(JSON.stringify({ Id: 'fact-1', Complement: { TaxStamp: { Uuid: '11111111-2222-3333-4444-555555555555' } } }));
+            if (req.url.startsWith('/cfdi/pdf/issuedLite/')) return res.end(JSON.stringify({ Content: Buffer.from('%PDF-prueba').toString('base64') }));
+            res.statusCode = 400;
+            res.end(JSON.stringify({ Message: 'No esperado' }));
+          });
+        });
+        s.listen(0, () => resolve(s));
+      });
+      const keep = { user: process.env.FACTURAMA_USER, password: process.env.FACTURAMA_PASSWORD, url: process.env.FACTURAMA_URL };
+      process.env.FACTURAMA_USER = 'prueba';
+      process.env.FACTURAMA_PASSWORD = 'secreta';
+      process.env.FACTURAMA_URL = `http://127.0.0.1:${stub.address().port}`;
+      try {
+        staffToken = '';
+        const badRfc = await call('PUT', `/locations/${location.id}/pos/fiscal`, { rfc: 'XX', name: 'Prueba', regime: '601', zip: '43600' });
+        const savedFiscal = await call('PUT', `/locations/${location.id}/pos/fiscal`, { rfc: 'eku9003173c9', name: 'Escuela Kemper Urgate', regime: '601', zip: '43600' });
+        check(
+          'guardar los datos fiscales, en mayúsculas y validando el RFC',
+          badRfc.status === 400 && savedFiscal.status === 200 && savedFiscal.json.fiscal?.rfc === 'EKU9003173C9' && savedFiscal.json.ready === false,
+          why(savedFiscal),
+        );
+        const blob = Buffer.alloc(900, 7).toString('base64');
+        const csd = await call('POST', `/locations/${location.id}/pos/fiscal/csd`, { certificate: blob, privateKey: blob, password: '12345678a' });
+        const storedLocation = await prisma.location.findUnique({ where: { id: location.id } });
+        const sentCsd = received.find((entry) => entry.url === '/api-lite/csds');
+        check(
+          'cargar los sellos: van al servicio de timbrado y Quadre no los guarda',
+          csd.status === 201 && csd.json.ready === true && sentCsd?.body?.PrivateKeyPassword === '12345678a' && !JSON.stringify(storedLocation).includes('12345678a') && !JSON.stringify(storedLocation).includes(blob),
+          why(csd),
+        );
+        const paidOrder = await prisma.posOrder.create({
+          data: {
+            locationId: location.id, folio: 990001, status: 'PAGADA', total: '404.00', subtotal: '404.00', closedAt: new Date(),
+            payments: { create: [{ method: 'TARJETA', amount: '300.00' }, { method: 'EFECTIVO', amount: '104.00' }] },
+          },
+        });
+        const openOrder = await prisma.posOrder.create({ data: { locationId: location.id, folio: 990002, status: 'ABIERTA' } });
+        const oldOrder = await prisma.posOrder.create({ data: { locationId: location.id, folio: 990003, status: 'PAGADA', total: '100.00', closedAt: new Date(Date.now() - 40 * 86400000) } });
+        const link = (order) => `/factura/${order.id}?c=${invoicing.orderCode(order.id)}`;
+        const wrongCode = await call('GET', `/factura/${paidOrder.id}?c=0000000000`, null, null);
+        const seen = await call('GET', link(paidOrder), null, null);
+        const unpaid = await call('GET', link(openOrder), null, null);
+        const late = await call('GET', link(oldOrder), null, null);
+        check(
+          'la página de autofactura solo abre con el código del ticket y dice en qué estado está la cuenta',
+          wrongCode.status === 404 && seen.status === 200 && seen.json.state === 'DISPONIBLE' && seen.json.total === '404.00' && unpaid.json.state === 'SIN_PAGAR' && late.json.state === 'FUERA_DE_PLAZO',
+          `${why(wrongCode)} ${why(seen)} ${why(unpaid)} ${why(late)}`,
+        );
+        const receiver = { rfc: 'ure180429tm6', name: 'Universidad Robotica Española', regime: '601', zip: '86991', use: 'G03', email: '' };
+        const unpaidStamp = await call('POST', link(openOrder), receiver, null);
+        const stamped = await call('POST', link(paidOrder), receiver, null);
+        const again = await call('POST', link(paidOrder), receiver, null);
+        const sent = received.find((entry) => entry.url === '/api-lite/3/cfdis')?.body;
+        const item = sent?.Items?.[0];
+        check(
+          'timbrar la factura de una cuenta pagada, una sola vez y con el IVA desglosado del total',
+          unpaidStamp.status === 409 && stamped.status === 201 && stamped.json.state === 'FACTURADA' && stamped.json.invoice?.uuid === '11111111-2222-3333-4444-555555555555' && again.status === 409 &&
+            sent?.Issuer?.Rfc === 'EKU9003173C9' && sent?.Receiver?.Rfc === 'URE180429TM6' && sent?.PaymentForm === '04' && sent?.Folio === '1' &&
+            item?.Total === 404 && item?.Subtotal === 348.28 && item?.Taxes?.[0]?.Total === 55.72 && received.filter((entry) => entry.url === '/api-lite/3/cfdis').length === 1,
+          `${why(unpaidStamp)} ${why(stamped)} ${why(again)} ${JSON.stringify(item)}`,
+        );
+        const pdf = await fetch(`${base}/factura/${paidOrder.id}/pdf?c=${invoicing.orderCode(paidOrder.id)}`);
+        const pdfText = await pdf.text();
+        const list = await call('GET', `/locations/${location.id}/pos/invoices`);
+        const fiscalAfter = await call('GET', `/locations/${location.id}/pos/fiscal`);
+        check(
+          'descargar el PDF y ver la factura y el folio usado en la configuración',
+          pdf.status === 200 && pdfText === '%PDF-prueba' && list.json.invoices?.length === 1 && list.json.invoices[0].orderFolio === 990001 && fiscalAfter.json.usage?.used === 1 && fiscalAfter.json.usage?.included === 10,
+          `${pdf.status} ${why(list)} ${why(fiscalAfter)}`,
+        );
+        const withQr = Buffer.from(billTicket({ paper: 80 }, { place: 'Prueba', settings: { tips: [] }, table: 'Mesa 1', folio: 1, guests: 1, items: [], discount: 0, total: 10, invoiceUrl: invoicing.invoiceUrl(paidOrder.id) }), 'base64').toString('latin1');
+        const withoutQr = Buffer.from(billTicket({ paper: 80 }, { place: 'Prueba', settings: { tips: [] }, table: 'Mesa 1', folio: 1, guests: 1, items: [], discount: 0, total: 10 }), 'base64').toString('latin1');
+        check('la cuenta impresa lleva el enlace de factura solo cuando la sucursal ya factura', withQr.includes(`/factura/${paidOrder.id}?c=`) && withQr.includes('Factura tu consumo') && !withoutQr.includes('Factura tu consumo'));
+      } finally {
+        stub.close();
+        ['USER', 'PASSWORD', 'URL'].forEach((key) => {
+          const value = keep[key.toLowerCase()];
+          if (value === undefined) delete process.env[`FACTURAMA_${key}`];
+          else process.env[`FACTURAMA_${key}`] = value;
+        });
+      }
+    }
   } finally {
     server.close();
     // Limpieza en orden, para no chocar con las relaciones.

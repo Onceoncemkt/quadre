@@ -6,6 +6,7 @@ import { changePassword } from '../../lib/api'
 import type { AdminCategory, AdminConfig, AdminProduct, AdminStation, ModifierGroup, PrintSettings, StaffMember } from '../../lib/posApi'
 import { TicketFooter, TicketHeader, TicketStyle } from './ticket'
 import { PrintersPanel } from './PrintersPanel'
+import { FiscalPanel } from './FiscalPanel'
 import { CustomersPanel } from './CustomersPanel'
 import { PosNav } from './PosNav'
 import { ModifiersPanel } from './ModifiersPanel'
@@ -768,7 +769,7 @@ export function ConfigPage({ section = 'config' }: { section?: 'menu' | 'cliente
   const [config, setConfig] = useState<AdminConfig | null>(null)
   // La gerencia opera el equipo de piso; menú, estaciones, impresoras y reglas son de dueños y administradores.
   const canSetup = canSetupRole(location?.role)
-  const [tab, setTab] = useState<'menu' | 'options' | 'costing' | 'stations' | 'team' | 'customers' | 'print'>(section === 'menu' ? 'menu' : section === 'clientes' ? 'customers' : 'team')
+  const [tab, setTab] = useState<'menu' | 'options' | 'costing' | 'stations' | 'team' | 'customers' | 'print' | 'fiscal'>(section === 'menu' ? 'menu' : section === 'clientes' ? 'customers' : 'team')
   const [print, setPrint] = useState<PrintSettings | null>(null)
   const [tipsText, setTipsText] = useState('')
   const [team, setTeam] = useState<StaffMember[]>([])
@@ -858,6 +859,7 @@ export function ConfigPage({ section = 'config' }: { section?: 'menu' | 'cliente
             <button type="button" className={`pos-tab${tab === 'team' ? ' is-active' : ''}`} onClick={() => setTab('team')}>Equipo</button>
             {canSetup && <button type="button" className={`pos-tab${tab === 'stations' ? ' is-active' : ''}`} onClick={() => setTab('stations')}>Estaciones</button>}
             {canSetup && <button type="button" className={`pos-tab${tab === 'print' ? ' is-active' : ''}`} onClick={() => setTab('print')}>Impresión y pedidos web</button>}
+            {canSetup && !getPosStaff() && <button type="button" className={`pos-tab${tab === 'fiscal' ? ' is-active' : ''}`} onClick={() => setTab('fiscal')}>Facturación</button>}
           </div>
         )}
         <div className="pos-top-actions">
@@ -1085,6 +1087,7 @@ export function ConfigPage({ section = 'config' }: { section?: 'menu' | 'cliente
       {tab === 'team' && canSetup && token && location && <AccountsCard token={token} locationId={location.id} />}
       {tab === 'team' && canSetup && token && location && <TipShareCard token={token} locationId={location.id} />}
       {!canSetup && section === 'menu' && <p className="pos-alert" role="status">El menú y los precios los cambia un dueño o administrador.</p>}
+      {tab === 'fiscal' && canSetup && token && location && <FiscalPanel key={location.id} token={token} locationId={location.id} />}
       {tab === 'print' && token && location && <TableQrCard token={token} locationId={location.id} place={location.name} />}
       {tab === 'print' && token && location && <SummaryCard token={token} locationId={location.id} />}
 

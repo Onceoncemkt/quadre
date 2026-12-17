@@ -15,6 +15,7 @@ const { matchWebProduct } = require('../lib/webMatch');
 const { verifyAuthToken } = require('../lib/auth');
 const { sessionRevoked, REVOKED } = require('../lib/sessions');
 const { kitchenTicket, billTicket, testTicket, webOrderTicket, turnTicket } = require('../lib/escpos');
+const invoicing = require('../lib/invoicing');
 
 const posRouter = Router();
 const managerRoles = ['OWNER', 'ADMIN', 'MANAGER'];
@@ -1595,6 +1596,8 @@ posRouter.post(
         discount: fromCents(discount),
         total: fromCents(total),
         paid: fromCents(paid),
+        // La cuenta completa lleva el enlace para que el cliente se facture solo.
+        invoiceUrl: !partial && invoicing.fiscalReady(location) ? invoicing.invoiceUrl(full.id) : null,
       }),
     );
     // La cuenta completa ya está en manos del cliente: desde aquí no se le mueve el descuento.
@@ -5786,4 +5789,4 @@ posRouter.post(
   }),
 );
 
-module.exports = { posRouter };
+module.exports = { posRouter, HttpError, handler, posAuth, requireLocationAccess, staffFrom, audit, setupRoles, managerRoles };

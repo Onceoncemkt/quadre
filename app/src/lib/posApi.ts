@@ -35,6 +35,40 @@ async function publicRequest<T>(method: string, path: string, body?: unknown): P
   return json as T
 }
 
+export type FiscalView = {
+  fiscal: { rfc: string; name: string; regime: string; zip: string; serie: string }
+  csdAt: string | null
+  csdExpires: string | null
+  ready: boolean
+  connected: boolean
+  usage: { used: number; included: number; extra: number }
+  regimes: Record<string, string>
+}
+export type InvoiceRow = { id: string; serie: string; folio: number; uuid: string; total: string; rfc: string; name: string; createdAt: string; orderFolio: number | null; url: string | null }
+export type PublicInvoice = {
+  place: string
+  folio: number
+  total: string
+  paidAt: string | null
+  state: 'DISPONIBLE' | 'FACTURADA' | 'CANCELADA' | 'SIN_PAGAR' | 'SIN_IMPORTE' | 'NO_DISPONIBLE' | 'FUERA_DE_PLAZO'
+  invoice: { uuid: string; serie: string; folio: number; name: string } | null
+  regimes: Record<string, string>
+  uses: Record<string, string>
+}
+export type InvoiceReceiver = { rfc: string; name: string; regime: string; zip: string; use: string; email: string }
+
+export const fiscal = (token: string, locationId: string) => request<FiscalView>(token, 'GET', `/locations/${locationId}/pos/fiscal`)
+export const saveFiscal = (token: string, locationId: string, data: { rfc: string; name: string; regime: string; zip: string }) =>
+  request<FiscalView>(token, 'PUT', `/locations/${locationId}/pos/fiscal`, data)
+export const uploadCsd = (token: string, locationId: string, data: { certificate: string; privateKey: string; password: string }) =>
+  request<FiscalView>(token, 'POST', `/locations/${locationId}/pos/fiscal/csd`, data)
+export const removeCsd = (token: string, locationId: string) => request<FiscalView>(token, 'DELETE', `/locations/${locationId}/pos/fiscal/csd`)
+export const invoices = (token: string, locationId: string) => request<{ invoices: InvoiceRow[] }>(token, 'GET', `/locations/${locationId}/pos/invoices`)
+const invoicePath = (orderId: string, code: string) => `/factura/${encodeURIComponent(orderId)}?c=${encodeURIComponent(code)}`
+export const publicInvoice = (orderId: string, code: string) => publicRequest<PublicInvoice>('GET', invoicePath(orderId, code))
+export const requestInvoice = (orderId: string, code: string, data: InvoiceReceiver) => publicRequest<PublicInvoice>('POST', invoicePath(orderId, code), data)
+export const invoiceFileUrl = (orderId: string, code: string, format: 'pdf' | 'xml') => `${API_URL}/factura/${encodeURIComponent(orderId)}/${format}?c=${encodeURIComponent(code)}`
+
 export type TableShape = 'CUADRADA' | 'REDONDA' | 'RECTANGULAR' | 'RECTANGULAR_VERTICAL'
 export type OrderStatus = 'ABIERTA' | 'PIDIO_CUENTA' | 'PAGADA' | 'CANCELADA'
 export type ItemStatus = 'CAPTURADO' | 'ENVIADO' | 'LISTO' | 'ENTREGADO' | 'CANCELADO'
