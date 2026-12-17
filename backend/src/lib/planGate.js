@@ -13,6 +13,7 @@ const RULES = [
   { re: /^\/locations\/([^/]+)\/pos\/payroll\//, feature: 'nomina', by: 'location' },
   { re: /^\/businesses\/([^/]+)\/payroll-periods$/, feature: 'nomina', by: 'business' },
   { re: /^\/businesses\/([^/]+)\/pos\/(costing|recipes|supplies)(\/|$)/, feature: 'costeo', by: 'business' },
+  { re: /^\/locations\/([^/]+)\/pos\/inventory(\/|$)/, feature: 'inventario', by: 'location' },
   { re: /^\/locations\/([^/]+)\/pos\/(envelopes|envelopes-fund)(\/|$)/, feature: 'sobres', by: 'location', methods: WRITE },
   { re: /^\/locations\/([^/]+)\/pos\/reservations$/, feature: 'reservaciones', by: 'location', methods: WRITE },
   { re: /^\/pos\/web\/([^/]+)\/reservations$/, feature: 'reservaciones', by: 'webKey' },

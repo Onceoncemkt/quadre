@@ -15,7 +15,7 @@ const PLANS = {
     list: 690,
     launch: 449,
     tagline: 'Para restaurantes con meseros.',
-    features: ['Todo lo de Comanda', 'Monitor de cocina y barra', 'Reservaciones y pedidos programados', 'Clientes y proveedores', 'Menú en línea con pedidos', 'Recetas y costeo', 'Facturación electrónica con 100 folios al mes'],
+    features: ['Todo lo de Comanda', 'Monitor de cocina y barra', 'Reservaciones y pedidos programados', 'Clientes y proveedores', 'Menú en línea con pedidos', 'Recetas, costeo e inventario', 'Facturación electrónica con 100 folios al mes'],
   },
   TOTAL: {
     tier: 'TOTAL',
@@ -53,6 +53,7 @@ const FEATURES = {
   menuWeb: 'PRO',
   facturacion: 'PRO',
   costeo: 'PRO',
+  inventario: 'PRO',
   sobres: 'TOTAL',
   tarjeta: 'TOTAL',
   socios: 'TOTAL',

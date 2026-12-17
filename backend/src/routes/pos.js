@@ -3163,6 +3163,17 @@ posRouter.post(
           console.error('No se pudieron sumar las encuestas al resumen', error);
           return null;
         })
+        .then(async (extra) => {
+          // Insumos por debajo de su mínimo: se suman al final del resumen.
+          try {
+            const low = await require('./inventory').lowLines(location);
+            if (!low.length) return extra;
+            return { ...(extra || { surveys: null, surveysWeek: null }), lines: [...(extra ? extra.lines : []), ...low] };
+          } catch (error) {
+            console.error('No se pudo sumar el inventario al resumen', error);
+            return extra;
+          }
+        })
         .then((extra) => sendDigest(location.posSummaryWebhook, turnDigest(location, closed, summary, extra)))
         .then((result) => {
           if (!result.ok) console.error('No se pudo mandar el resumen del turno', result);
@@ -5895,4 +5906,4 @@ posRouter.post(
   }),
 );
 
-module.exports = { posRouter, surveyDigest, turnDigest, HttpError, handler, posAuth, requireLocationAccess, staffFrom, audit, setupRoles, managerRoles };
+module.exports = { posRouter, surveyDigest, turnDigest, HttpError, handler, posAuth, requireLocationAccess, staffFrom, audit, setupRoles, managerRoles, recipesByProduct };
