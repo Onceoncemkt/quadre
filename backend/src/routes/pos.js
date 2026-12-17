@@ -680,7 +680,8 @@ posRouter.get(
         console.error('No se pudieron calcular los productos frecuentes', error);
       }
     }
-    res.json({ ok: true, frequent, staffDiscountPct: staffPctOf(location), role: membership.role, businessId: location.businessId, areas, stations, categories: req.query.all === 'true' ? categories : categories.filter((category) => category.products.length > 0), modifierGroups, print: printSettings(location), billPrinter: Boolean(location.posBillPrinterId) });
+    const owner = await prisma.business.findUnique({ where: { id: location.businessId }, select: { managerAddsProducts: true } });
+    res.json({ ok: true, frequent, managerAddsProducts: Boolean(owner && owner.managerAddsProducts), staffDiscountPct: staffPctOf(location), role: membership.role, businessId: location.businessId, areas, stations, categories: req.query.all === 'true' ? categories : categories.filter((category) => category.products.length > 0), modifierGroups, print: printSettings(location), billPrinter: Boolean(location.posBillPrinterId) });
   }),
 );
 
@@ -1027,10 +1028,21 @@ posRouter.post(
   posAuth,
   handler(async (req, res) => {
     const { businessId } = req.params;
-    await requireBusinessAccess(req.userId, businessId, setupRoles);
-    const { modifierGroupIds = [], price, ...data } = productSchema.parse(req.body);
+    const membership = await requireBusinessAccess(req.userId, businessId, managerRoles);
+    // La gerencia solo da de alta productos nuevos, y solo si la administración se lo permitió.
+    const full = setupRoles.includes(membership.role);
+    const parsed = productSchema.parse(req.body);
+    if (!full) {
+      const business = await prisma.business.findUnique({ where: { id: businessId } });
+      if (!business.managerAddsProducts) throw new HttpError(403, 'Agregar productos está reservado a la administración');
+    }
+    const { modifierGroupIds = [], price, ...data } = full ? parsed : { categoryId: parsed.categoryId, name: parsed.name, price: parsed.price };
     const category = await prisma.menuCategory.findFirst({ where: { id: data.categoryId, businessId } });
     if (!category) throw new HttpError(400, 'La categoría no pertenece a este negocio');
+    if (!full) {
+      const taken = await prisma.menuProduct.findFirst({ where: { businessId, name: { equals: data.name, mode: 'insensitive' } } });
+      if (taken) throw new HttpError(409, 'Ya existe un producto con ese nombre. Los cambios a productos existentes los hace la administración.');
+    }
     const groupIds = [...new Set(modifierGroupIds)];
     if (groupIds.length) {
       const found = await prisma.modifierGroup.count({ where: { id: { in: groupIds }, businessId } });
@@ -1044,7 +1056,25 @@ posRouter.post(
         modifierGroups: { create: groupIds.map((groupId, index) => ({ groupId, sortOrder: index })) },
       },
     });
+    const place = await prisma.location.findFirst({ where: { businessId, ...(membership.locationId ? { id: membership.locationId } : {}) }, orderBy: { name: 'asc' } });
+    if (place) await audit(req, place, 'PRODUCTO_NUEVO', `${product.name} a $${fromCents(toCents(price))} en ${category.name}`, { amount: fromCents(toCents(price)) });
     res.status(201).json({ ok: true, product });
+  }),
+);
+
+// Si la gerencia puede dar de alta productos. Lo decide la administración, sin PIN.
+posRouter.put(
+  '/businesses/:businessId/pos/manager-products',
+  posAuth,
+  handler(async (req, res) => {
+    const { businessId } = req.params;
+    await requireBusinessAccess(req.userId, businessId, setupRoles);
+    if (await staffFrom(req, businessId)) throw new HttpError(403, 'Esto se hace desde la cuenta de administración, sin PIN');
+    const { enabled } = z.object({ enabled: z.boolean() }).parse(req.body);
+    await prisma.business.update({ where: { id: businessId }, data: { managerAddsProducts: enabled } });
+    const place = await prisma.location.findFirst({ where: { businessId }, orderBy: { name: 'asc' } });
+    if (place) await audit(req, place, 'PERMISO_GERENCIA', enabled ? 'La gerencia ya puede agregar productos' : 'La gerencia ya no puede agregar productos');
+    res.json({ ok: true, managerAddsProducts: enabled });
   }),
 );
 

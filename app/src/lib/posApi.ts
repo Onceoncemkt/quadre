@@ -282,7 +282,7 @@ export type Printing = {
   billPrinterId: string | null
   recent: Array<{ id: string; title: string; status: 'PENDIENTE' | 'IMPRESO' | 'ERROR' | 'VENCIDO'; error: string | null; createdAt: string; printer: string }>
 }
-export type AdminConfig = { businessId: string; stations: AdminStation[]; categories: AdminCategory[]; modifierGroups: ModifierGroup[]; print: PrintSettings; staffDiscountPct?: number }
+export type AdminConfig = { businessId: string; stations: AdminStation[]; categories: AdminCategory[]; modifierGroups: ModifierGroup[]; print: PrintSettings; staffDiscountPct?: number; managerAddsProducts?: boolean }
 
 export type PosCustomer = { id: string; name: string; phone: string | null; email: string | null; address: string | null; notes: string | null; orders?: number }
 export type CustomerHistory = {
@@ -769,6 +769,7 @@ export const posApi = {
     items: Array<{ productId: string; quantity: number; notes?: string; seat?: number; course?: number; modifierOptionIds?: string[] }>,
   ) => request<{ order: Order }>(token, 'POST', `/pos/orders/${orderId}/items`, { items }),
   // Descuento al personal si paga su cuenta en la semana.
+  setManagerProducts: (token: string, businessId: string, enabled: boolean) => request<{ managerAddsProducts: boolean }>(token, 'PUT', `/businesses/${businessId}/pos/manager-products`, { enabled }),
   setStaffDiscount: (token: string, locationId: string, percent: number) => request<{ staffDiscountPct: number }>(token, 'PUT', `/locations/${locationId}/pos/staff-discount`, { percent }),
   // Vuelve a capturar lo último que se envió de la cuenta; queda pendiente de enviar.
   orderWaiters: (token: string, orderId: string) => request<{ current: string | null; waiters: Array<{ id: string; name: string }> }>(token, 'GET', `/pos/orders/${orderId}/waiters`),

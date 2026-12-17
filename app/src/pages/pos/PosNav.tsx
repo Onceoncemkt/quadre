@@ -19,9 +19,9 @@ const sections: Array<{ id: PosSection; label: string; to: string }> = [
 // Menú principal de las pantallas de administración. Va ordenado por uso:
 // primero lo de todos los días, al final lo que se arma una sola vez.
 export function PosNav({ current }: { current: PosSection }) {
-  // El menú y sus precios solo los ve quien puede configurarlos.
+  // El plan solo lo ve quien puede configurar. En Menú, la gerencia solo agrega productos si se lo permitieron.
   const canSetup = usePosCanSetup()
-  const visible = sections.filter((section) => canSetup || (section.id !== 'menu' && section.id !== 'plan'))
+  const visible = sections.filter((section) => canSetup || section.id !== 'plan')
   return (
     <nav className="pos-nav" aria-label="Secciones del punto de venta">
       <Link to="/pos" className="pos-nav-item">Sala</Link>

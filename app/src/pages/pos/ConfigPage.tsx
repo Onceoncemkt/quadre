@@ -437,6 +437,95 @@ const weekOrder = [1, 2, 3, 4, 5, 6, 0]
 
 // Parte de sus propinas que cada mesero entrega a barra y cocina, por día.
 // Descuento al personal: cuánto se rebaja a la cuenta de un empleado si la paga en la semana.
+// Permiso para que la gerencia dé de alta productos nuevos.
+function ManagerProductsCard({ token, businessId, initial }: { token: string; businessId: string; initial: boolean }) {
+  const [enabled, setEnabled] = useState(initial)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  async function toggle(next: boolean) {
+    setBusy(true)
+    setError('')
+    try {
+      setEnabled((await posApi.setManagerProducts(token, businessId, next)).managerAddsProducts)
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'No se pudo guardar')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <section className="pos-card" aria-label="Permisos de la gerencia">
+      <h2>Permisos de la gerencia</h2>
+      <label className="pos-check">
+        <input type="checkbox" checked={enabled} disabled={busy} onChange={(event) => void toggle(event.target.checked)} />
+        La gerencia puede agregar productos al menú
+      </label>
+      <p className="pos-hint">Con esto, quien tenga rol de gerente da de alta productos nuevos con su precio y categoría. Cambiar precios, renombrar o quitar productos sigue reservado a la administración. Cada alta queda en la bitácora.</p>
+      {error && <p className="pos-error" role="alert">{error}</p>}
+    </section>
+  )
+}
+
+// Alta de un producto por la gerencia: solo nombre, precio y categoría.
+function ManagerAddProduct({ token, businessId, categories, onAdded }: { token: string; businessId: string; categories: AdminCategory[]; onAdded: () => Promise<void> }) {
+  const [categoryId, setCategoryId] = useState('')
+  const [name, setName] = useState('')
+  const [price, setPrice] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [done, setDone] = useState('')
+  const amount = Number(price)
+  const valid = Boolean(categoryId) && name.trim() !== '' && price.trim() !== '' && amount >= 0
+
+  async function add(event: FormEvent) {
+    event.preventDefault()
+    if (!valid) return
+    setBusy(true)
+    setError('')
+    setDone('')
+    try {
+      await posApi.createProduct(token, businessId, { categoryId, name: name.trim(), price: amount })
+      setDone(`${name.trim()} ya está en el menú.`)
+      setName('')
+      setPrice('')
+      await onAdded()
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'No se pudo agregar')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <section className="pos-card" aria-label="Agregar producto">
+      <h2>Agregar producto</h2>
+      <p className="pos-hint">Da de alta un producto nuevo. Para cambiar el precio o el nombre de uno que ya existe, pídelo a la administración.</p>
+      <form className="pos-inline-form" onSubmit={add}>
+        <label className="pos-field">
+          Categoría
+          <select value={categoryId} onChange={(event) => setCategoryId(event.target.value)} required>
+            <option value="">Elige una</option>
+            {categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
+          </select>
+        </label>
+        <label className="pos-field">
+          Nombre
+          <input value={name} maxLength={80} onChange={(event) => setName(event.target.value)} required />
+        </label>
+        <label className="pos-field">
+          Precio
+          <input type="number" min={0} step="0.5" inputMode="decimal" value={price} onChange={(event) => setPrice(event.target.value)} required />
+        </label>
+        <button type="submit" className="pos-btn pos-btn-primary" disabled={busy || !valid}>Agregar</button>
+      </form>
+      {error && <p className="pos-error" role="alert">{error}</p>}
+      {done && <p className="pos-hint" role="status">{done}</p>}
+    </section>
+  )
+}
+
 function StaffDiscountCard({ token, locationId, initial }: { token: string; locationId: string; initial: number }) {
   const [text, setText] = useState(String(initial))
   const [saved, setSaved] = useState(initial)
@@ -1085,9 +1174,13 @@ export function ConfigPage({ section = 'config' }: { section?: 'menu' | 'cliente
         </section>
       )}
       {tab === 'team' && canSetup && token && location && <StaffDiscountCard key={`${location.id}-${config?.staffDiscountPct ?? ''}`} token={token} locationId={location.id} initial={config?.staffDiscountPct ?? 50} />}
+      {tab === 'team' && canSetup && token && businessId && !getPosStaff() && <ManagerProductsCard key={`${businessId}-${config?.managerAddsProducts ? 1 : 0}`} token={token} businessId={businessId} initial={Boolean(config?.managerAddsProducts)} />}
       {tab === 'team' && canSetup && token && location && <AccountsCard token={token} locationId={location.id} />}
       {tab === 'team' && canSetup && token && location && <TipShareCard token={token} locationId={location.id} />}
-      {!canSetup && section === 'menu' && <p className="pos-alert" role="status">El menú y los precios los cambia un dueño o administrador.</p>}
+      {!canSetup && section === 'menu' && !(config?.managerAddsProducts && !getPosStaff()) && <p className="pos-alert" role="status">El menú y los precios los cambia un dueño o administrador.</p>}
+      {!canSetup && section === 'menu' && config?.managerAddsProducts && !getPosStaff() && token && businessId && (
+        <ManagerAddProduct token={token} businessId={businessId} categories={categories.filter((category) => category.active !== false)} onAdded={async () => setConfig(await posApi.adminConfig(token, location.id))} />
+      )}
       {tab === 'fiscal' && canSetup && token && location && <PlanLock feature="facturacion" name="La facturación electrónica"><FiscalPanel key={location.id} token={token} locationId={location.id} /></PlanLock>}
       {tab === 'print' && token && location && <PlanLock feature="menuWeb" name="El pedido desde la mesa"><TableQrCard token={token} locationId={location.id} place={location.name} /></PlanLock>}
       {tab === 'print' && token && location && <SummaryCard token={token} locationId={location.id} />}
