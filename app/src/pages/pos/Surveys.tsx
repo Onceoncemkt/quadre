@@ -74,7 +74,7 @@ export function SurveysView({ token, locationId }: { token: string; locationId: 
           </dl>
 
           <h3>Por mesero</h3>
-          <table className="pos-report-table">
+          <table className="pos-report-table pos-survey-table">
             <thead><tr><th>Mesero</th><th>Encuestas</th><th>Atención</th><th>General</th></tr></thead>
             <tbody>
               {data.waiters.map((waiter) => (
@@ -84,7 +84,8 @@ export function SurveysView({ token, locationId }: { token: string; locationId: 
           </table>
 
           <h3>{onlyLow ? 'Calificaciones bajas' : 'Respuestas'}</h3>
-          <table className="pos-report-table">
+          <div className="pos-survey-scroll">
+          <table className="pos-report-table pos-survey-table">
             <thead><tr><th>Fecha</th><th>Mesa</th><th>Mesero</th><th>Atención</th><th>Comida</th><th>Espera</th><th>Recomienda</th><th>Comentario</th></tr></thead>
             <tbody>
               {shown.map((answer) => (
@@ -98,6 +99,7 @@ export function SurveysView({ token, locationId }: { token: string; locationId: 
               ))}
             </tbody>
           </table>
+          </div>
         </>
       )}
     </section>

@@ -4150,3 +4150,20 @@ a.pos-link {
 
 /* Encuestas: una respuesta con alguna calificación de 1 o 2 */
 .pos-report-table tr.is-low td { background: #fbe9e5; }
+
+/* Encuestas: la tabla de respuestas se desliza dentro de su marco y el comentario baja de renglón. */
+.pos-survey-scroll {
+  overflow-x: auto;
+}
+
+.pos-survey-table td:first-child {
+  text-align: left;
+}
+
+.pos-survey-table th:last-child:nth-child(8),
+.pos-survey-table td:last-child:nth-child(8) {
+  min-width: 240px;
+  white-space: normal;
+  text-align: left;
+  padding-left: 14px;
+}
