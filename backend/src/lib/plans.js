@@ -29,6 +29,8 @@ const PLANS = {
 const TIERS = Object.keys(PLANS);
 const IVA = 16;
 const TRIAL_DAYS = 14;
+// Descuento permanente para cada sucursal adicional de un dueño que ya paga otra.
+const BRANCH_DISCOUNT = 20;
 // Precio de lanzamiento activo salvo que se apague con QUADRE_PRECIO_LANZAMIENTO=0.
 const launchOn = () => process.env.QUADRE_PRECIO_LANZAMIENTO !== '0';
 const priceOf = (tier) => (launchOn() ? PLANS[tier].launch : PLANS[tier].list);
@@ -112,4 +114,4 @@ function billingState(business, now = new Date()) {
 }
 
 module.exports = {
-  FEATURES, gatesOn, effectiveTier, allows, lockedFor, PLANS, TIERS, IVA, TRIAL_DAYS, catalog, priceOf, yearlyOf, CYCLES, lookupKey, tierOfLookup, billingState, launchOn };
+  FEATURES, gatesOn, effectiveTier, allows, lockedFor, PLANS, TIERS, IVA, TRIAL_DAYS, BRANCH_DISCOUNT, catalog, priceOf, yearlyOf, CYCLES, lookupKey, tierOfLookup, billingState, launchOn };
