@@ -379,6 +379,7 @@ export default function App() {
                   <li><b>Tiempos a la vista</b><span>El ticket avisa cuando una orden se retrasa.</span></li>
                   <li><b>Entradas, fuertes y postres</b><span>Cada tiempo sale cuando el mesero lo pide.</span></li>
                   <li><b>Reimpresión marcada</b><span>La copia dice que es copia, para preparar una sola vez.</span></li>
+                  <li><b>Pedidos de Rappi integrados</b><span>Entran solos a tu caja y a cocina, sin capturarlos a mano.</span></li>
                 </ul>
               </div>
               <div>
@@ -388,6 +389,7 @@ export default function App() {
                   <li><b>Descuentos con autorización</b><span>Con motivo y con el nombre de quien lo aprobó.</span></li>
                   <li><b>Reservaciones y pedidos programados</b><span>Con anticipo, y salen a cocina el día que toca.</span></li>
                   <li><b>Corte de caja guiado</b><span>Efectivo esperado, gastos, retiros e ingresos en una pantalla.</span></li>
+                  <li><b>Facturación electrónica</b><span>Tu cliente se factura solo, con el QR de su ticket.</span></li>
                 </ul>
               </div>
               <div>
@@ -474,7 +476,11 @@ export default function App() {
               </details>
               <details>
                 <summary>¿Tiene facturación electrónica?</summary>
-                <p>La autofactura con QR en el ticket está en desarrollo y se sumará como módulo. Hoy Quadre te entrega el detalle de ventas por día y por forma de pago para tu contabilidad.</p>
+                <p>Sí. Cada ticket lleva un QR para que tu cliente genere su factura por su cuenta, y tú tienes el detalle de ventas por día y por forma de pago para tu contabilidad.</p>
+              </details>
+              <details>
+                <summary>¿Se conecta con Rappi?</summary>
+                <p>Sí. Los pedidos de Rappi llegan directo a tu caja y a cocina, y sus ventas salen separadas en tu corte.</p>
               </details>
               <details>
                 <summary>¿Puedo tener varias sucursales?</summary>
