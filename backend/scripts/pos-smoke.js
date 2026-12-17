@@ -2165,6 +2165,39 @@ async function main() {
         });
       }
     }
+
+    console.log('\nCandados por plan');
+    {
+      const keepGates = process.env.QUADRE_CANDADOS;
+      try {
+        staffToken = '';
+        delete process.env.QUADRE_CANDADOS;
+        await prisma.business.update({ where: { id: business.id }, data: { status: 'ACTIVE', plan: 'BASICO', trialEndsAt: null } });
+        const offPartners = await call('GET', `/locations/${location.id}/pos/partners`);
+        const offBilling = await call('GET', `/businesses/${business.id}/billing`);
+        process.env.QUADRE_CANDADOS = '1';
+        const basicPartners = await call('GET', `/locations/${location.id}/pos/partners`);
+        const basicBooking = await call('POST', `/locations/${location.id}/pos/reservations`, {});
+        const basicFloor = await call('GET', `/locations/${location.id}/pos/floor`);
+        const basicBilling = await call('GET', `/businesses/${business.id}/billing`);
+        await prisma.business.update({ where: { id: business.id }, data: { plan: 'PRO' } });
+        const proPartners = await call('GET', `/locations/${location.id}/pos/partners`);
+        const proBooking = await call('POST', `/locations/${location.id}/pos/reservations`, {});
+        await prisma.business.update({ where: { id: business.id }, data: { status: 'TRIAL', plan: 'BASICO', trialEndsAt: new Date(Date.now() + 5 * 86400000) } });
+        const trialPartners = await call('GET', `/locations/${location.id}/pos/partners`);
+        check(
+          'candados por plan: apagados no frenan nada; encendidos, Comanda no entra a socios ni reservaciones pero sigue operando la sala, Salón sí reserva y no ve socios, y durante la prueba se usa todo',
+          offPartners.status === 200 && Object.keys(offBilling.json.locked || {}).length === 0 &&
+            basicPartners.status === 402 && basicPartners.json.code === 'PLAN' && basicPartners.json.plan === 'Dueño' && basicBooking.status === 402 && basicBooking.json.plan === 'Salón' && basicFloor.status === 200 &&
+            basicBilling.json.locked?.sobres === 'Dueño' && basicBilling.json.locked?.monitor === 'Salón' &&
+            proPartners.status === 402 && proBooking.status !== 402 && trialPartners.status === 200,
+          `${why(offPartners)} ${why(basicPartners)} ${why(basicBooking)} ${basicFloor.status} ${JSON.stringify(basicBilling.json.locked)} ${proPartners.status} ${proBooking.status} ${trialPartners.status}`,
+        );
+      } finally {
+        if (keepGates === undefined) delete process.env.QUADRE_CANDADOS;
+        else process.env.QUADRE_CANDADOS = keepGates;
+      }
+    }
   } finally {
     server.close();
     // Limpieza en orden, para no chocar con las relaciones.

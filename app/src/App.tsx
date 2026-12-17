@@ -11,6 +11,7 @@ import { VentasPage } from './pages/pos/VentasPage'
 import { GastosPage } from './pages/pos/GastosPage'
 import { NominaPage } from './pages/pos/NominaPage'
 import { PlanPage } from './pages/pos/PlanPage'
+import { PlanPageLock } from './pages/pos/PlanLock'
 import { FacturaPage } from './pages/FacturaPage'
 import { RegisterPage } from './pages/RegisterPage'
 import { ProtectedRoute } from './router/ProtectedRoute'
@@ -51,7 +52,9 @@ function App() {
           path="/pos/nomina"
           element={
             <ProtectedRoute>
-              <NominaPage />
+              <PlanPageLock feature="nomina" name="La nómina" section="nomina">
+                <NominaPage />
+              </PlanPageLock>
             </ProtectedRoute>
           }
         />

@@ -9,6 +9,7 @@ import { Toast } from './Toast'
 import { usePosLocationId } from '../../lib/posLocation'
 import { SuppliersPanel } from './Suppliers'
 import type { Supplier } from '../../lib/posApi'
+import { PlanLock } from './PlanLock'
 import './pos.css'
 
 const money = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' })
@@ -218,7 +219,7 @@ export function GastosPage() {
           </button>
         </p>
       )}
-      {canManage && token && suppliersOpen && <SuppliersPanel token={token} locationId={currentLocationId} suppliers={suppliers} categories={categories} onChange={setSuppliers} />}
+      {canManage && token && suppliersOpen && <PlanLock feature="proveedores" name="El catálogo de proveedores"><SuppliersPanel token={token} locationId={currentLocationId} suppliers={suppliers} categories={categories} onChange={setSuppliers} /></PlanLock>}
 
       {canManage && (
         <>

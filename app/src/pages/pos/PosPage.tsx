@@ -34,6 +34,7 @@ import { useAuth } from '../../state/auth'
 import { PinLock } from './PinLock'
 import { Toast } from './Toast'
 import { SignOut } from './PosNav'
+import { PlanLock } from './PlanLock'
 import { usePosLocationId } from '../../lib/posLocation'
 import { canSetupRole } from '../../lib/posLocation'
 import './pos.css'
@@ -1734,6 +1735,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
             </div>
 
             {showBookings && token && location && (
+              <PlanLock feature="reservaciones" name="Reservaciones y pedidos programados">
               <ReservationsPanel
                 token={token}
                 locationId={location.id}
@@ -1749,6 +1751,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
                   posApi.reservations(token, location.id).then((data) => setBookings(data.pending)).catch(() => undefined)
                 }}
               />
+              </PlanLock>
             )}
 
             {showTakeout && (

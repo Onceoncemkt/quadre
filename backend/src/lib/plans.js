@@ -40,6 +40,41 @@ function catalog() {
   return TIERS.map((tier) => ({ tier, name: PLANS[tier].name, tagline: PLANS[tier].tagline, features: PLANS[tier].features, list: PLANS[tier].list, price: priceOf(tier), launch: launchOn() }));
 }
 
+// Desde qué plan está cada función. Lo que no aparece aquí viene en todos.
+const FEATURES = {
+  monitor: 'PRO',
+  enlaceMeseros: 'PRO',
+  reservaciones: 'PRO',
+  clientes: 'PRO',
+  proveedores: 'PRO',
+  menuWeb: 'PRO',
+  facturacion: 'PRO',
+  sobres: 'TOTAL',
+  tarjeta: 'TOTAL',
+  socios: 'TOTAL',
+  nomina: 'TOTAL',
+  costeo: 'TOTAL',
+  bitacora: 'TOTAL',
+  historico: 'TOTAL',
+};
+// Los candados se encienden a propósito, cuando las cuentas propias ya tienen su plan marcado.
+const gatesOn = () => process.env.QUADRE_CANDADOS === '1';
+// El plan que cuenta para los candados: durante la prueba se usa todo.
+function effectiveTier(business, now = new Date()) {
+  if (!gatesOn()) return 'TOTAL';
+  if (business.status === 'TRIAL' && business.trialEndsAt && new Date(business.trialEndsAt).getTime() > now.getTime()) return 'TOTAL';
+  return TIERS.includes(business.plan) ? business.plan : 'BASICO';
+}
+const allows = (business, feature) => !FEATURES[feature] || TIERS.indexOf(effectiveTier(business)) >= TIERS.indexOf(FEATURES[feature]);
+// Funciones que este negocio no tiene, con el nombre del plan que las incluye.
+function lockedFor(business) {
+  const locked = {};
+  Object.keys(FEATURES).forEach((feature) => {
+    if (!allows(business, feature)) locked[feature] = PLANS[FEATURES[feature]].name;
+  });
+  return locked;
+}
+
 // Días de gracia después de vencido el periodo pagado, mientras se reintenta el cobro.
 const GRACE_DAYS = 5;
 
@@ -72,4 +107,5 @@ function billingState(business, now = new Date()) {
   return { allowed, reason, daysLeft };
 }
 
-module.exports = { PLANS, TIERS, IVA, TRIAL_DAYS, catalog, priceOf, lookupKey, tierOfLookup, billingState, launchOn };
+module.exports = {
+  FEATURES, gatesOn, effectiveTier, allows, lockedFor, PLANS, TIERS, IVA, TRIAL_DAYS, catalog, priceOf, lookupKey, tierOfLookup, billingState, launchOn };
