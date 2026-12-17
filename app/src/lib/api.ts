@@ -1242,6 +1242,7 @@ export type Billing = {
   ready: boolean
   iva: number
   plans: PlanOption[]
+  branchDiscount?: number
   locked?: Record<string, string>
 }
 export async function getBilling({ token, businessId }: { token: string; businessId: string }) {

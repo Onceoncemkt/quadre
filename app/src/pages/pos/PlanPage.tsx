@@ -98,6 +98,7 @@ export function PlanPage() {
     }
   }
 
+  const off = billing?.branchDiscount || 0
   if (!membership) {
     return <div className="pos-shell"><p className="pos-alert pos-alert-error">Tu cuenta no tiene un negocio asignado.</p></div>
   }
@@ -133,6 +134,7 @@ export function PlanPage() {
                 <button type="button" className={`pos-tab${cycle === 'ANUAL' ? ' is-active' : ''}`} aria-pressed={cycle === 'ANUAL'} onClick={() => setCycle('ANUAL')}>Pago anual, 2 meses gratis</button>
               </div>
             )}
+            {off > 0 && !billing.subscribed && <p className="pos-alert">Por ser una sucursal adicional, este plan tiene {off}% de descuento permanente. Ya está aplicado en los precios.</p>}
             <ul className="pos-plan-list">
               {billing.plans.map((plan) => {
                 const current = billing.subscribed && billing.plan === plan.tier
@@ -142,9 +144,10 @@ export function PlanPage() {
                     <h3>{plan.name}</h3>
                     <p className="pos-hint">{plan.tagline}</p>
                     <p className="pos-plan-price">
-                      <strong className="q-mono">{money.format(yearly ? plan.yearly : plan.price)}</strong>
+                      <strong className="q-mono">{money.format(Math.round((yearly ? plan.yearly : plan.price) * (1 - off / 100)))}</strong>
                       <span>{yearly ? ' al año + IVA' : ' al mes + IVA'}</span>
-                      {yearly && <small>Pagas 10 meses y usas 12: ahorras {money.format(plan.price * 12 - plan.yearly)} al año.</small>}
+                      {yearly && <small>Pagas 10 meses y usas 12.</small>}
+                      {off > 0 && !billing.subscribed && <small>Precio sin descuento: {money.format(yearly ? plan.yearly : plan.price)}.</small>}
                       {!yearly && plan.launch && plan.price < plan.list && <small>Precio de lanzamiento. Precio regular: {money.format(plan.list)}.</small>}
                     </p>
                     <ul>
@@ -167,7 +170,7 @@ export function PlanPage() {
             {billing.canManage && (
               <section className="pos-plan-branch" aria-label="Otra sucursal">
                 <h3>Otra sucursal</h3>
-                <p className="pos-hint">Cada sucursal lleva su propio menú, sus mesas, su caja y su plan, y las ves todas con esta misma cuenta. La nueva empieza con 14 días de prueba y después se contrata aparte.</p>
+                <p className="pos-hint">Cada sucursal lleva su propio menú, sus mesas, su caja y su plan, y las ves todas con esta misma cuenta. La nueva empieza con 14 días de prueba y después se contrata aparte, con 20% de descuento permanente mientras tengas otra sucursal pagando.</p>
                 {memberships.length > 1 && <p className="pos-hint">Tus sucursales: {memberships.map((item) => item.business.name).join(', ')}.</p>}
                 <form className="pos-inline-form" onSubmit={createBranch}>
                   <label className="pos-sr" htmlFor="branch-name">Nombre de la sucursal</label>

@@ -545,7 +545,7 @@ export default function App() {
             <h2 className="q-display q-h2">Planes con precio de lanzamiento</h2>
             <p className="q-sub">Para los primeros 50 restaurantes, con el precio congelado durante 12 meses.</p>
             <Plans />
-            <p className="q-letra">Precio por sucursal, en pesos mexicanos. La prueba de 14 días incluye todas las funciones y empieza sin tarjeta. Sin plazo forzoso: cancelas cuando quieras desde tu cuenta.</p>
+            <p className="q-letra">Precio por sucursal, en pesos mexicanos. Desde tu segunda sucursal, 20% menos en cada una. La prueba de 14 días incluye todas las funciones y empieza sin tarjeta. Sin plazo forzoso: cancelas cuando quieras desde tu cuenta.</p>
 
             <h3 className="q-display q-h3" id="comparativa">Qué incluye cada plan</h3>
             <div className="q-cmp" role="table" aria-label="Comparativa de planes">
@@ -617,7 +617,7 @@ export default function App() {
               </details>
               <details>
                 <summary>¿Puedo tener varias sucursales?</summary>
-                <p>Sí. Cada sucursal lleva su propio menú, sus mesas, su caja y su plan, y tú las ves todas desde una sola cuenta. La agregas desde Plan y pago, empieza con 14 días de prueba y después se contrata por separado.</p>
+                <p>Sí. Cada sucursal lleva su propio menú, sus mesas, su caja y su plan, y tú las ves todas desde una sola cuenta. La agregas desde Plan y pago y empieza con 14 días de prueba. Cada sucursal contrata su plan, y desde la segunda pagas 20% menos de forma permanente: dos sucursales en Salón son $449 y $359 al mes, más IVA.</p>
               </details>
             </div>
           </div>

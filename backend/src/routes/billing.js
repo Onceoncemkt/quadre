@@ -3,7 +3,7 @@ const { z } = require('zod');
 const { prisma } = require('../lib/prisma');
 const { authMiddleware } = require('../middleware/auth');
 const { requireRole } = require('../middleware/requireRole');
-const { PLANS, TIERS, CYCLES, IVA, TRIAL_DAYS, catalog, priceOf, yearlyOf, lookupKey, tierOfLookup, billingState, lockedFor } = require('../lib/plans');
+const { PLANS, TIERS, CYCLES, IVA, TRIAL_DAYS, BRANCH_DISCOUNT, catalog, priceOf, yearlyOf, lookupKey, tierOfLookup, billingState, lockedFor } = require('../lib/plans');
 
 const { generateUniqueBusinessSlug } = require('../lib/slug');
 
@@ -22,7 +22,28 @@ const appUrl = () => (process.env.APP_URL || 'https://app.quadre.mx').replace(/\
 // El bloqueo por falta de pago se enciende a propósito, cuando las cuentas propias ya están marcadas.
 const enforce = () => process.env.QUADRE_COBRO_OBLIGATORIO === '1';
 
-function present(business, role) {
+// Sucursal adicional: alguno de sus dueños ya paga la suscripción de otro negocio.
+async function isExtraBranch(businessId) {
+  const owners = await prisma.membership.findMany({ where: { businessId, role: 'OWNER' }, select: { userId: true } });
+  if (!owners.length) return false;
+  const paying = await prisma.business.count({
+    where: { id: { not: businessId }, stripeSubId: { not: null }, status: { in: ['ACTIVE', 'PAST_DUE'] }, memberships: { some: { role: 'OWNER', userId: { in: owners.map((owner) => owner.userId) } } } },
+  });
+  return paying > 0;
+}
+
+// El cupón del descuento por sucursal adicional se crea solo la primera vez.
+async function branchCoupon(client) {
+  const id = `quadre_sucursal_${BRANCH_DISCOUNT}`;
+  try {
+    return (await client.coupons.retrieve(id)).id;
+  } catch (error) {
+    if (error?.code !== 'resource_missing') throw error;
+    return (await client.coupons.create({ id, percent_off: BRANCH_DISCOUNT, duration: 'forever', name: `Sucursal adicional ${BRANCH_DISCOUNT}%` })).id;
+  }
+}
+
+function present(business, role, extraBranch = false) {
   const state = billingState(business);
   return {
     plan: business.plan,
@@ -38,6 +59,8 @@ function present(business, role) {
     ready: Boolean(stripe()),
     iva: IVA,
     plans: catalog(),
+    // Porcentaje de descuento que le toca al contratar, por ser sucursal adicional. Cero si no aplica.
+    branchDiscount: extraBranch && !business.stripeSubId ? BRANCH_DISCOUNT : 0,
     // Funciones fuera de su plan, con el nombre del plan que las incluye. Vacío mientras los candados estén apagados.
     locked: lockedFor(business),
   };
@@ -46,7 +69,7 @@ function present(business, role) {
 billingRouter.get('/businesses/:businessId/billing', authMiddleware, requireRole((req) => req.params.businessId), async (req, res, next) => {
   try {
     const business = await prisma.business.findUnique({ where: { id: req.params.businessId } });
-    res.json({ ok: true, ...present(business, req.membership.role) });
+    res.json({ ok: true, ...present(business, req.membership.role, await isExtraBranch(business.id)) });
   } catch (error) {
     next(error);
   }
@@ -112,13 +135,15 @@ billingRouter.post('/businesses/:businessId/billing/checkout', authMiddleware, r
       line_items: [{ price, quantity: 1 }],
       subscription_data: { default_tax_rates: [taxRate], metadata: { quadre_business: business.id, quadre_plan: parsed.data.plan } },
       metadata: { quadre_business: business.id, quadre_plan: parsed.data.plan },
-      allow_promotion_codes: true,
+      // Con el descuento de sucursal adicional ya aplicado no se suman códigos de promoción.
+      ...(coupon ? { discounts: [{ coupon }] } : { allow_promotion_codes: true }),
       locale: 'es-419',
       success_url: `${appUrl()}/pos/plan?pago=listo`,
       cancel_url: `${appUrl()}/pos/plan`,
     });
     const price = await priceFor(client, parsed.data.plan, parsed.data.cycle);
     const taxRate = await ivaRate(client);
+    const coupon = (await isExtraBranch(business.id)) ? await branchCoupon(client) : null;
     let session;
     try {
       session = await open(customerId);
