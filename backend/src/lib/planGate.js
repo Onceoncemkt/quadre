@@ -18,8 +18,6 @@ const RULES = [
   { re: /^\/pos\/web\/([^/]+)\/reservations$/, feature: 'reservaciones', by: 'webKey' },
   { re: /^\/pos\/web\/([^/]+)\/orders$/, feature: 'menuWeb', by: 'webKey' },
   { re: /^\/locations\/([^/]+)\/pos\/web-key$/, feature: 'menuWeb', by: 'location', methods: WRITE },
-  { re: /^\/locations\/([^/]+)\/pos\/terminal-link$/, feature: 'enlaceMeseros', by: 'location', methods: WRITE },
-  { re: /^\/pos\/terminal\/([^/]+)(\/login)?$/, feature: 'enlaceMeseros', by: 'terminal' },
   { re: /^\/pos\/stations\/([^/]+)\/tickets$/, feature: 'monitor', by: 'station' },
   { re: /^\/pos\/customers\/([^/]+)\/history$/, feature: 'clientes', by: 'customer' },
   { re: /^\/locations\/([^/]+)\/pos\/suppliers(\/|$)/, feature: 'proveedores', by: 'location', methods: WRITE },

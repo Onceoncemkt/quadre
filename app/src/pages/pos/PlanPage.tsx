@@ -31,6 +31,7 @@ export function PlanPage() {
   const [billing, setBilling] = useState<Billing | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState('')
+  const [cycle, setCycle] = useState<'MES' | 'ANUAL'>('MES')
   const paid = new URLSearchParams(window.location.search).get('pago') === 'listo'
   // El plan que la persona eligió en el sitio antes de registrarse.
   const wanted = (() => {
@@ -71,6 +72,8 @@ export function PlanPage() {
       .catch((caught) => {
         setError(caught instanceof Error ? caught.message : 'No se pudo abrir el cobro')
         setBusy('')
+        // El servidor pudo haber corregido el estado de la cuenta: se vuelve a leer.
+        if (token) getBilling({ token, businessId }).then(setBilling).catch(() => undefined)
       })
   }
 
@@ -103,17 +106,25 @@ export function PlanPage() {
               </p>
             )}
             {!billing.canManage && <p className="pos-hint">El plan lo contrata y lo cambia el dueño del negocio.</p>}
+            {!billing.subscribed && (
+              <div className="pos-tabs" role="group" aria-label="Forma de pago">
+                <button type="button" className={`pos-tab${cycle === 'MES' ? ' is-active' : ''}`} aria-pressed={cycle === 'MES'} onClick={() => setCycle('MES')}>Pago mensual</button>
+                <button type="button" className={`pos-tab${cycle === 'ANUAL' ? ' is-active' : ''}`} aria-pressed={cycle === 'ANUAL'} onClick={() => setCycle('ANUAL')}>Pago anual, 2 meses gratis</button>
+              </div>
+            )}
             <ul className="pos-plan-list">
               {billing.plans.map((plan) => {
                 const current = billing.subscribed && billing.plan === plan.tier
+                const yearly = cycle === 'ANUAL' && !billing.subscribed
                 return (
                   <li key={plan.tier} className={`pos-plan-card${current || (!billing.subscribed && wanted === plan.tier) ? ' is-picked' : ''}`}>
                     <h3>{plan.name}</h3>
                     <p className="pos-hint">{plan.tagline}</p>
                     <p className="pos-plan-price">
-                      <strong className="q-mono">{money.format(plan.price)}</strong>
-                      <span> al mes + IVA</span>
-                      {plan.launch && plan.price < plan.list && <small>Precio de lanzamiento. Precio regular: {money.format(plan.list)}.</small>}
+                      <strong className="q-mono">{money.format(yearly ? plan.yearly : plan.price)}</strong>
+                      <span>{yearly ? ' al año + IVA' : ' al mes + IVA'}</span>
+                      {yearly && <small>Pagas 10 meses y usas 12: ahorras {money.format(plan.price * 12 - plan.yearly)} al año.</small>}
+                      {!yearly && plan.launch && plan.price < plan.list && <small>Precio de lanzamiento. Precio regular: {money.format(plan.list)}.</small>}
                     </p>
                     <ul>
                       {plan.features.map((feature) => <li key={feature}>{feature}</li>)}
@@ -121,7 +132,7 @@ export function PlanPage() {
                     {current ? (
                       <p className="pos-plan-current">Tu plan actual</p>
                     ) : billing.canManage && !billing.subscribed ? (
-                      <button type="button" className="pos-btn pos-btn-primary pos-btn-block" disabled={Boolean(busy) || !billing.ready} onClick={() => token && go(() => startCheckout({ token, businessId, plan: plan.tier }), plan.tier)}>
+                      <button type="button" className="pos-btn pos-btn-primary pos-btn-block" disabled={Boolean(busy) || !billing.ready} onClick={() => token && go(() => startCheckout({ token, businessId, plan: plan.tier, cycle }), plan.tier)}>
                         {busy === plan.tier ? 'Abriendo el pago…' : `Contratar ${plan.name}`}
                       </button>
                     ) : null}

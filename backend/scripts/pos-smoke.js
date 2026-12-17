@@ -2270,10 +2270,11 @@ async function main() {
         await prisma.business.update({ where: { id: business.id }, data: { status: 'TRIAL', plan: 'BASICO', trialEndsAt: new Date(Date.now() + 5 * 86400000) } });
         const trialPartners = await call('GET', `/locations/${location.id}/pos/partners`);
         check(
-          'candados por plan: apagados no frenan nada; encendidos, Comanda no entra a socios ni reservaciones pero sigue operando la sala, Salón sí reserva y no ve socios, y durante la prueba se usa todo',
+          'candados por plan: apagados no frenan nada; encendidos, Comanda no entra a socios ni reservaciones pero sigue operando la sala con su enlace de meseros, el costeo va desde Salón, Salón sí reserva y no ve socios, durante la prueba se usa todo, y el precio anual son 10 meses',
           offPartners.status === 200 && Object.keys(offBilling.json.locked || {}).length === 0 &&
             basicPartners.status === 402 && basicPartners.json.code === 'PLAN' && basicPartners.json.plan === 'Dueño' && basicBooking.status === 402 && basicBooking.json.plan === 'Salón' && basicFloor.status === 200 &&
-            basicBilling.json.locked?.sobres === 'Dueño' && basicBilling.json.locked?.monitor === 'Salón' &&
+            basicBilling.json.locked?.sobres === 'Dueño' && basicBilling.json.locked?.monitor === 'Salón' && basicBilling.json.locked?.costeo === 'Salón' && !basicBilling.json.locked?.enlaceMeseros &&
+            basicBilling.json.plans?.length === 3 && basicBilling.json.plans.every((plan) => plan.yearly === plan.price * 10) &&
             proPartners.status === 402 && proBooking.status !== 402 && trialPartners.status === 200,
           `${why(offPartners)} ${why(basicPartners)} ${why(basicBooking)} ${basicFloor.status} ${JSON.stringify(basicBilling.json.locked)} ${proPartners.status} ${proBooking.status} ${trialPartners.status}`,
         );

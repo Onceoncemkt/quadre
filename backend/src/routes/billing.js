@@ -3,7 +3,7 @@ const { z } = require('zod');
 const { prisma } = require('../lib/prisma');
 const { authMiddleware } = require('../middleware/auth');
 const { requireRole } = require('../middleware/requireRole');
-const { PLANS, TIERS, IVA, catalog, priceOf, lookupKey, tierOfLookup, billingState, lockedFor } = require('../lib/plans');
+const { PLANS, TIERS, CYCLES, IVA, catalog, priceOf, yearlyOf, lookupKey, tierOfLookup, billingState, lockedFor } = require('../lib/plans');
 
 const billingRouter = express.Router();
 
@@ -52,17 +52,18 @@ billingRouter.get('/businesses/:businessId/billing', authMiddleware, requireRole
 // Stripe responde resource_missing cuando el cliente guardado no existe en la cuenta con la que se cobra.
 const customerGone = (error) => error?.code === 'resource_missing' && /customer/i.test(`${error?.param || ''} ${error?.message || ''}`);
 
-async function priceFor(client, tier) {
-  const key = lookupKey(tier);
+async function priceFor(client, tier, cycle = 'MES') {
+  const yearly = cycle === 'ANUAL';
+  const key = lookupKey(tier, cycle);
   const found = await client.prices.list({ lookup_keys: [key], active: true, limit: 1 });
   if (found.data[0]) return found.data[0].id;
   const created = await client.prices.create({
     currency: 'mxn',
-    unit_amount: priceOf(tier) * 100,
-    recurring: { interval: 'month' },
+    unit_amount: (yearly ? yearlyOf(tier) : priceOf(tier)) * 100,
+    recurring: { interval: yearly ? 'year' : 'month' },
     lookup_key: key,
-    product_data: { name: `Quadre ${PLANS[tier].name}`, metadata: { quadre_plan: tier } },
-    metadata: { quadre_plan: tier },
+    product_data: { name: `Quadre ${PLANS[tier].name}${yearly ? ' anual' : ''}`, metadata: { quadre_plan: tier } },
+    metadata: { quadre_plan: tier, quadre_cycle: cycle },
   });
   return created.id;
 }
@@ -78,7 +79,7 @@ async function ivaRate(client) {
 // Contratar o cambiar de plan: abre el cobro de Stripe. Solo un dueño.
 billingRouter.post('/businesses/:businessId/billing/checkout', authMiddleware, requireRole((req) => req.params.businessId, ['OWNER']), async (req, res, next) => {
   try {
-    const parsed = z.object({ plan: z.enum(TIERS) }).safeParse(req.body);
+    const parsed = z.object({ plan: z.enum(TIERS), cycle: z.enum(CYCLES).default('MES') }).safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ ok: false, error: 'Elige un plan' });
       return;
@@ -112,7 +113,7 @@ billingRouter.post('/businesses/:businessId/billing/checkout', authMiddleware, r
       success_url: `${appUrl()}/pos/plan?pago=listo`,
       cancel_url: `${appUrl()}/pos/plan`,
     });
-    const price = await priceFor(client, parsed.data.plan);
+    const price = await priceFor(client, parsed.data.plan, parsed.data.cycle);
     const taxRate = await ivaRate(client);
     let session;
     try {
