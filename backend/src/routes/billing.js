@@ -49,6 +49,9 @@ billingRouter.get('/businesses/:businessId/billing', authMiddleware, requireRole
 });
 
 // El precio y el IVA se crean en Stripe la primera vez que se necesitan y después se reutilizan.
+// Stripe responde resource_missing cuando el cliente guardado no existe en la cuenta con la que se cobra.
+const customerGone = (error) => error?.code === 'resource_missing' && /customer/i.test(`${error?.param || ''} ${error?.message || ''}`);
+
 async function priceFor(client, tier) {
   const key = lookupKey(tier);
   const found = await client.prices.list({ lookup_keys: [key], active: true, limit: 1 });
@@ -97,18 +100,30 @@ billingRouter.post('/businesses/:businessId/billing/checkout', authMiddleware, r
       customerId = customer.id;
       await prisma.business.update({ where: { id: business.id }, data: { stripeCustomerId: customerId } });
     }
-    const session = await client.checkout.sessions.create({
+    const open = (customer) => client.checkout.sessions.create({
       mode: 'subscription',
-      customer: customerId,
+      customer,
       client_reference_id: business.id,
-      line_items: [{ price: await priceFor(client, parsed.data.plan), quantity: 1 }],
-      subscription_data: { default_tax_rates: [await ivaRate(client)], metadata: { quadre_business: business.id, quadre_plan: parsed.data.plan } },
+      line_items: [{ price, quantity: 1 }],
+      subscription_data: { default_tax_rates: [taxRate], metadata: { quadre_business: business.id, quadre_plan: parsed.data.plan } },
       metadata: { quadre_business: business.id, quadre_plan: parsed.data.plan },
       allow_promotion_codes: true,
       locale: 'es-419',
       success_url: `${appUrl()}/pos/plan?pago=listo`,
       cancel_url: `${appUrl()}/pos/plan`,
     });
+    const price = await priceFor(client, parsed.data.plan);
+    const taxRate = await ivaRate(client);
+    let session;
+    try {
+      session = await open(customerId);
+    } catch (error) {
+      // El cliente guardado ya no existe en Stripe (por ejemplo, se creó en el entorno de prueba): se da de alta de nuevo.
+      if (!customerGone(error)) throw error;
+      const customer = await client.customers.create({ email: user.email, name: business.name, metadata: { quadre_business: business.id } });
+      await prisma.business.update({ where: { id: business.id }, data: { stripeCustomerId: customer.id } });
+      session = await open(customer.id);
+    }
     res.json({ ok: true, url: session.url });
   } catch (error) {
     next(error);
@@ -124,7 +139,20 @@ billingRouter.post('/businesses/:businessId/billing/portal', authMiddleware, req
       res.status(409).json({ ok: false, error: 'Este negocio todavía no tiene un pago registrado' });
       return;
     }
-    const session = await client.billingPortal.sessions.create({ customer: business.stripeCustomerId, return_url: `${appUrl()}/pos/plan` });
+    let session;
+    try {
+      session = await client.billingPortal.sessions.create({ customer: business.stripeCustomerId, return_url: `${appUrl()}/pos/plan` });
+    } catch (error) {
+      if (/configuration/i.test(String(error?.message || ''))) {
+        res.status(503).json({ ok: false, error: 'El portal de pagos todavía no está activado en Stripe. Actívalo en Configuración > Facturación > Portal de clientes.' });
+        return;
+      }
+      if (!customerGone(error)) throw error;
+      // La suscripción guardada no existe en Stripe: se limpia para que el negocio pueda contratar de nuevo.
+      await prisma.business.update({ where: { id: business.id }, data: { stripeCustomerId: null, stripeSubId: null, status: 'CANCELLED' } });
+      res.status(409).json({ ok: false, error: 'La suscripción de este negocio ya no existe en el sistema de cobro. Elige un plan para contratar de nuevo.' });
+      return;
+    }
     res.json({ ok: true, url: session.url });
   } catch (error) {
     next(error);
