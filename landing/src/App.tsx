@@ -617,7 +617,7 @@ export default function App() {
               </details>
               <details>
                 <summary>¿Puedo tener varias sucursales?</summary>
-                <p>Sí. Cada sucursal lleva su propio menú, sus mesas y su caja, y tú las ves todas desde una sola cuenta.</p>
+                <p>Sí. Cada sucursal lleva su propio menú, sus mesas, su caja y su plan, y tú las ves todas desde una sola cuenta. La agregas desde Plan y pago, empieza con 14 días de prueba y después se contrata por separado.</p>
               </details>
             </div>
           </div>

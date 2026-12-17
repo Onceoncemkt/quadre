@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
+import type { FormEvent } from 'react'
 import { Link } from 'react-router-dom'
-import { getBilling, openBillingPortal, startCheckout } from '../../lib/api'
+import { addBranch, getBilling, openBillingPortal, startCheckout } from '../../lib/api'
 import type { Billing } from '../../lib/api'
 import { usePosLocationId } from '../../lib/posLocation'
 import { useAuth } from '../../state/auth'
@@ -24,8 +25,9 @@ function statusLine(billing: Billing) {
 
 // Plan y pago: el estado de la cuenta, los tres planes y el acceso al cobro.
 export function PlanPage() {
-  const { token, memberships } = useAuth()
-  const [locationId] = usePosLocationId()
+  const { token, memberships, refreshMe } = useAuth()
+  const [locationId, setLocationId] = usePosLocationId()
+  const [branchName, setBranchName] = useState('')
   const membership = memberships.find((item) => item.business.locations.some((location) => location.id === locationId)) || memberships[0]
   const businessId = membership?.business.id || ''
   const [billing, setBilling] = useState<Billing | null>(null)
@@ -75,6 +77,25 @@ export function PlanPage() {
         // El servidor pudo haber corregido el estado de la cuenta: se vuelve a leer.
         if (token) getBilling({ token, businessId }).then(setBilling).catch(() => undefined)
       })
+  }
+
+  // Otra sucursal: se crea, se recarga la lista de negocios y se pasa a ella.
+  async function createBranch(event: FormEvent) {
+    event.preventDefault()
+    if (!token || !branchName.trim()) return
+    setBusy('branch')
+    setError('')
+    try {
+      const created = await addBranch({ token, businessId, name: branchName.trim() })
+      await refreshMe()
+      setBranchName('')
+      setBilling(null)
+      setLocationId(created.location.id)
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'No se pudo crear la sucursal')
+    } finally {
+      setBusy('')
+    }
   }
 
   if (!membership) {
@@ -143,6 +164,18 @@ export function PlanPage() {
             {billing.subscribed && billing.canManage && <p className="pos-hint">Para cambiar de plan o cancelar, entra a "Administrar pago".</p>}
             {!billing.ready && billing.canManage && <p className="pos-hint">El pago en línea se activa en breve. Si quieres contratar hoy, escríbenos.</p>}
             <p className="pos-hint">Precio por sucursal, con usuarios y dispositivos ilimitados. Sin plazo forzoso: cancelas cuando quieras.</p>
+            {billing.canManage && (
+              <section className="pos-plan-branch" aria-label="Otra sucursal">
+                <h3>Otra sucursal</h3>
+                <p className="pos-hint">Cada sucursal lleva su propio menú, sus mesas, su caja y su plan, y las ves todas con esta misma cuenta. La nueva empieza con 14 días de prueba y después se contrata aparte.</p>
+                {memberships.length > 1 && <p className="pos-hint">Tus sucursales: {memberships.map((item) => item.business.name).join(', ')}.</p>}
+                <form className="pos-inline-form" onSubmit={createBranch}>
+                  <label className="pos-sr" htmlFor="branch-name">Nombre de la sucursal</label>
+                  <input id="branch-name" type="text" maxLength={80} minLength={2} required placeholder="Nombre de la sucursal" value={branchName} onChange={(event) => setBranchName(event.target.value)} />
+                  <button type="submit" className="pos-btn" disabled={Boolean(busy)}>{busy === 'branch' ? 'Creando…' : 'Agregar sucursal'}</button>
+                </form>
+              </section>
+            )}
           </>
         )}
       </main>
