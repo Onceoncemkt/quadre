@@ -153,7 +153,7 @@ export function GastosPage() {
     <div className="pos-shell">
       <header className="pos-top">
         <div className="pos-brand">
-          <Link to="/app" className="pos-back">Quadre</Link>
+          <Link to="/pos" className="pos-back">Quadre</Link>
           <span className="pos-place">{location.name}</span>
         </div>
         <PosNav current="gastos" />

@@ -1431,7 +1431,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
     <div className="pos-shell">
       <header className="pos-top">
         <div className="pos-brand">
-          {session ? <span className="pos-back">Quadre</span> : <Link to="/app" className="pos-back">Quadre</Link>}
+          {session ? <span className="pos-back">Quadre</span> : <Link to="/pos" className="pos-back">Quadre</Link>}
           <span className="pos-place">{location.name}</span>
         </div>
         <nav className="pos-nav" aria-label="Secciones del punto de venta">

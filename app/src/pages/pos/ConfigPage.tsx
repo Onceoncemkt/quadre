@@ -842,7 +842,7 @@ export function ConfigPage({ section = 'config' }: { section?: 'menu' | 'cliente
     <div className="pos-shell">
       <header className="pos-top">
         <div className="pos-brand">
-          <Link to="/app" className="pos-back">Quadre</Link>
+          <Link to="/pos" className="pos-back">Quadre</Link>
           <span className="pos-place">{location.name}</span>
         </div>
         <PosNav current={section} />
@@ -1074,6 +1074,13 @@ export function ConfigPage({ section = 'config' }: { section?: 'menu' | 'cliente
       )}
 
       {tab === 'team' && token && !getPosStaff() && <PasswordCard token={token} onChanged={setToken} />}
+      {tab === 'team' && canSetup && !getPosStaff() && (
+        <section className="pos-card" aria-label="Cuentas con correo">
+          <h2>Cuentas con correo y contraseña</h2>
+          <p className="pos-hint">Para dar acceso de dueño, administrador o gerente a otra persona, o cambiarle la contraseña.</p>
+          <Link to="/app" className="pos-btn">Abrir Equipo</Link>
+        </section>
+      )}
       {tab === 'team' && canSetup && token && location && <StaffDiscountCard key={`${location.id}-${config?.staffDiscountPct ?? ''}`} token={token} locationId={location.id} initial={config?.staffDiscountPct ?? 50} />}
       {tab === 'team' && canSetup && token && location && <AccountsCard token={token} locationId={location.id} />}
       {tab === 'team' && canSetup && token && location && <TipShareCard token={token} locationId={location.id} />}
