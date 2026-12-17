@@ -1226,6 +1226,33 @@ export async function updateBusinessMember({ token, businessId, memberId, role }
   return request<{ member: BusinessMember }>(`/businesses/${businessId}/members/${memberId}`, { method: 'PATCH', token, body: { role } })
 }
 
+// Plan y pago del negocio.
+export type PlanOption = { tier: 'BASICO' | 'PRO' | 'TOTAL'; name: string; tagline: string; features: string[]; list: number; price: number; launch: boolean }
+export type Billing = {
+  plan: PlanOption['tier']
+  planName: string
+  status: string
+  reason: 'PRUEBA' | 'PRUEBA_VENCIDA' | 'ACTIVA' | 'CORTESIA' | 'PAGO_PENDIENTE' | 'PAGO_INCOMPLETO' | 'CANCELADA' | 'VENCIDA'
+  daysLeft: number | null
+  trialEndsAt: string | null
+  currentPeriodEnd: string | null
+  subscribed: boolean
+  blocked: boolean
+  canManage: boolean
+  ready: boolean
+  iva: number
+  plans: PlanOption[]
+}
+export async function getBilling({ token, businessId }: { token: string; businessId: string }) {
+  return request<Billing>(`/businesses/${businessId}/billing`, { token })
+}
+export async function startCheckout({ token, businessId, plan }: { token: string; businessId: string; plan: PlanOption['tier'] }) {
+  return request<{ url: string }>(`/businesses/${businessId}/billing/checkout`, { method: 'POST', token, body: { plan } })
+}
+export async function openBillingPortal({ token, businessId }: { token: string; businessId: string }) {
+  return request<{ url: string }>(`/businesses/${businessId}/billing/portal`, { method: 'POST', token })
+}
+
 export async function resetBusinessMemberPassword({ token, businessId, memberId, password }: { token: string; businessId: string; memberId: string; password: string }) {
   return request<Record<string, never>>(`/businesses/${businessId}/members/${memberId}/password`, { method: 'POST', token, body: { password } })
 }

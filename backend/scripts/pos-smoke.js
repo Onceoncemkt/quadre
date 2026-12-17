@@ -1801,6 +1801,33 @@ async function main() {
       JSON.stringify({ rate: dpRate.status, why: why(dpRate), period: dpPeriod.status, whyPeriod: why(dpPeriod), row: dpRow && { d: dpRow.daysWorked, pay: dpRow.days?.map((item) => item.dayPay), total: dpRow.total } }),
     );
 
+    console.log('\nPlan y pago');
+    {
+      const billingStaff = staffToken;
+      staffToken = '';
+      const mine = await call('GET', `/businesses/${business.id}/billing`);
+      const badPlan = await call('POST', `/businesses/${business.id}/billing/checkout`, { plan: 'ORO' });
+      const noStripe = process.env.STRIPE_SECRET_KEY ? null : await call('POST', `/businesses/${business.id}/billing/checkout`, { plan: 'PRO' });
+      const hook = await call('POST', '/billing/webhook', { type: 'checkout.session.completed' }, null);
+      const newEmail = `prueba-registro-${Date.now()}@quadre.test`;
+      const signup = await call('POST', '/auth/register', { name: 'Dueña nueva', businessName: `Restaurante de prueba ${Date.now()}`, email: newEmail, password: 'clave-nueva-1' }, null);
+      const fresh = await call('GET', `/businesses/${signup.json.business?.id}/billing`, null, signup.json.token);
+      const foreign = await call('GET', `/businesses/${business.id}/billing`, null, signup.json.token);
+      try {
+        await prisma.business.delete({ where: { id: signup.json.business?.id } });
+        await prisma.user.delete({ where: { email: newEmail } });
+      } catch {
+        // Si no se puede limpiar, la cuenta de prueba se queda en la base local.
+      }
+      staffToken = billingStaff;
+      check(
+        'plan y pago: un registro nuevo arranca con 14 días de prueba y sin bloqueo; cada negocio ve sus tres planes con precio y solo su propia cuenta; un plan que no existe no se contrata, y el aviso de pago sin firma no se acepta',
+        mine.status === 200 && (mine.json.plans || []).map((plan) => plan.name).join(',') === 'Comanda,Salón,Dueño' && mine.json.canManage === true && badPlan.status === 400 && (noStripe === null || noStripe.status === 503) &&
+          [400, 503].includes(hook.status) && signup.status === 201 && fresh.status === 200 && fresh.json.reason === 'PRUEBA' && fresh.json.daysLeft === 14 && fresh.json.blocked === false && foreign.status === 403,
+        JSON.stringify({ mio: mine.status, planes: (mine.json.plans || []).length, malo: badPlan.status, sinStripe: noStripe?.status, aviso: hook.status, registro: signup.status, nuevo: [fresh.status, fresh.json.reason, fresh.json.daysLeft], ajeno: foreign.status }),
+      );
+    }
+
     console.log('\nContraseña');
     const { hashPassword } = require('../src/lib/auth');
     const passUser = await prisma.user.create({ data: { email: `prueba-clave-${stamp}@quadre.test`, passwordHash: await hashPassword('clave-vieja-1'), name: 'Prueba clave' } });

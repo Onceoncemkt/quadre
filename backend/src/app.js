@@ -15,10 +15,13 @@ const { moneyAccountsRouter } = require('./routes/moneyAccounts');
 const { employeesRouter } = require('./routes/employees');
 const { payrollRouter } = require('./routes/payroll');
 const { posRouter } = require('./routes/pos');
+const { billingRouter, billingWebhook } = require('./routes/billing');
 
 const app = express();
 
 app.set('trust proxy', 1);
+// Los avisos de Stripe llegan sin interpretar: su firma se calcula sobre el cuerpo tal cual.
+app.post('/billing/webhook', express.raw({ type: 'application/json' }), billingWebhook);
 app.use(express.json());
 
 function isAllowedOrigin(origin) {
@@ -64,6 +67,7 @@ app.use(payablesRouter);
 app.use(moneyAccountsRouter);
 app.use(employeesRouter);
 app.use(payrollRouter);
+app.use(billingRouter);
 app.use(posRouter);
 
 app.use((err, _req, res, _next) => {

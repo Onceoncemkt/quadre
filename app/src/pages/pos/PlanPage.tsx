@@ -1,0 +1,140 @@
+import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { getBilling, openBillingPortal, startCheckout } from '../../lib/api'
+import type { Billing } from '../../lib/api'
+import { usePosLocationId } from '../../lib/posLocation'
+import { useAuth } from '../../state/auth'
+import { PosNav } from './PosNav'
+import './pos.css'
+
+const money = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN', maximumFractionDigits: 0 })
+const dateText = new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'America/Mexico_City' })
+
+// Cómo está la cuenta, dicho en una línea.
+function statusLine(billing: Billing) {
+  if (billing.reason === 'PRUEBA') return `Prueba gratis: ${billing.daysLeft === 1 ? 'queda 1 día' : `quedan ${billing.daysLeft} días`}. Durante la prueba tienes todas las funciones.`
+  if (billing.reason === 'PRUEBA_VENCIDA') return 'Tu prueba gratis terminó. Elige un plan para seguir operando; tus datos siguen guardados.'
+  if (billing.reason === 'ACTIVA') return `Plan ${billing.planName} activo.${billing.currentPeriodEnd ? ` Próximo cobro: ${dateText.format(new Date(billing.currentPeriodEnd))}.` : ''}`
+  if (billing.reason === 'CORTESIA') return `Plan ${billing.planName} de cortesía${billing.currentPeriodEnd ? `, vigente hasta el ${dateText.format(new Date(billing.currentPeriodEnd))}` : ''}.`
+  if (billing.reason === 'PAGO_PENDIENTE') return 'No se pudo cobrar tu último pago. Actualiza tu tarjeta para mantener el servicio.'
+  if (billing.reason === 'PAGO_INCOMPLETO') return 'Tu pago quedó a medias. Termínalo para activar tu plan.'
+  if (billing.reason === 'CANCELADA') return 'Tu suscripción está cancelada. Elige un plan para volver a operar; tus datos siguen guardados.'
+  return 'Tu plan venció. Elige un plan para seguir operando; tus datos siguen guardados.'
+}
+
+// Plan y pago: el estado de la cuenta, los tres planes y el acceso al cobro.
+export function PlanPage() {
+  const { token, memberships } = useAuth()
+  const [locationId] = usePosLocationId()
+  const membership = memberships.find((item) => item.business.locations.some((location) => location.id === locationId)) || memberships[0]
+  const businessId = membership?.business.id || ''
+  const [billing, setBilling] = useState<Billing | null>(null)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState('')
+  const paid = new URLSearchParams(window.location.search).get('pago') === 'listo'
+  // El plan que la persona eligió en el sitio antes de registrarse.
+  const wanted = (() => {
+    try {
+      return localStorage.getItem('quadre_plan_interes') || ''
+    } catch {
+      return ''
+    }
+  })()
+
+  useEffect(() => {
+    if (!token || !businessId) return
+    let cancelled = false
+    const load = () =>
+      getBilling({ token, businessId })
+        .then((data) => {
+          if (!cancelled) setBilling(data)
+        })
+        .catch((caught) => {
+          if (!cancelled) setError(caught instanceof Error ? caught.message : 'No se pudo leer tu plan')
+        })
+    load()
+    // Al volver de pagar, Stripe tarda unos segundos en avisar: se vuelve a consultar.
+    const timer = paid ? window.setInterval(load, 3000) : 0
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+    }
+  }, [token, businessId, paid])
+
+  function go(action: () => Promise<{ url: string }>, key: string) {
+    setBusy(key)
+    setError('')
+    action()
+      .then((data) => {
+        window.location.href = data.url
+      })
+      .catch((caught) => {
+        setError(caught instanceof Error ? caught.message : 'No se pudo abrir el cobro')
+        setBusy('')
+      })
+  }
+
+  if (!membership) {
+    return <div className="pos-shell"><p className="pos-alert pos-alert-error">Tu cuenta no tiene un negocio asignado.</p></div>
+  }
+  return (
+    <div className="pos-shell">
+      <header className="pos-top">
+        <div className="pos-brand">
+          <Link to="/pos" className="pos-back">Quadre</Link>
+          <span className="pos-place">{membership.business.name}</span>
+        </div>
+        <PosNav current="plan" />
+      </header>
+      <main className="pos-plan">
+        <h2>Plan y pago</h2>
+        {error && <p className="pos-alert pos-alert-error" role="alert">{error}</p>}
+        {!billing && !error && <p className="pos-hint">Cargando…</p>}
+        {billing && (
+          <>
+            {paid && billing.reason !== 'ACTIVA' && <p className="pos-alert">Recibimos tu pago. Tu plan se activa en unos segundos.</p>}
+            {paid && billing.reason === 'ACTIVA' && <p className="pos-alert">Pago confirmado. Tu plan {billing.planName} ya está activo.</p>}
+            <p className={`pos-plan-status${billing.blocked ? ' is-blocked' : ''}`}>{statusLine(billing)}</p>
+            {billing.subscribed && billing.canManage && (
+              <p>
+                <button type="button" className="pos-btn" disabled={Boolean(busy)} onClick={() => token && go(() => openBillingPortal({ token, businessId }), 'portal')}>
+                  {busy === 'portal' ? 'Abriendo…' : 'Administrar pago, tarjeta y recibos'}
+                </button>
+              </p>
+            )}
+            {!billing.canManage && <p className="pos-hint">El plan lo contrata y lo cambia el dueño del negocio.</p>}
+            <ul className="pos-plan-list">
+              {billing.plans.map((plan) => {
+                const current = billing.subscribed && billing.plan === plan.tier
+                return (
+                  <li key={plan.tier} className={`pos-plan-card${current || (!billing.subscribed && wanted === plan.tier) ? ' is-picked' : ''}`}>
+                    <h3>{plan.name}</h3>
+                    <p className="pos-hint">{plan.tagline}</p>
+                    <p className="pos-plan-price">
+                      <strong className="q-mono">{money.format(plan.price)}</strong>
+                      <span> al mes + IVA</span>
+                      {plan.launch && plan.price < plan.list && <small>Precio de lanzamiento. Precio regular: {money.format(plan.list)}.</small>}
+                    </p>
+                    <ul>
+                      {plan.features.map((feature) => <li key={feature}>{feature}</li>)}
+                    </ul>
+                    {current ? (
+                      <p className="pos-plan-current">Tu plan actual</p>
+                    ) : billing.canManage && !billing.subscribed ? (
+                      <button type="button" className="pos-btn pos-btn-primary pos-btn-block" disabled={Boolean(busy) || !billing.ready} onClick={() => token && go(() => startCheckout({ token, businessId, plan: plan.tier }), plan.tier)}>
+                        {busy === plan.tier ? 'Abriendo el pago…' : `Contratar ${plan.name}`}
+                      </button>
+                    ) : null}
+                  </li>
+                )
+              })}
+            </ul>
+            {billing.subscribed && billing.canManage && <p className="pos-hint">Para cambiar de plan o cancelar, entra a "Administrar pago".</p>}
+            {!billing.ready && billing.canManage && <p className="pos-hint">El pago en línea se activa en breve. Si quieres contratar hoy, escríbenos.</p>}
+            <p className="pos-hint">Precio por sucursal, con usuarios y dispositivos ilimitados. Sin plazo forzoso: cancelas cuando quieras.</p>
+          </>
+        )}
+      </main>
+    </div>
+  )
+}
