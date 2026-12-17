@@ -141,7 +141,7 @@ export function FiscalPanel({ token, locationId }: { token: string; locationId: 
         <section className="pos-card" aria-label="Sellos digitales">
           <h3>Sellos digitales (CSD)</h3>
           <p className="pos-hint">
-            Son los dos archivos que entrega el SAT para facturar, con su contraseña. No es tu e.firma. Se cargan para el RFC {view.fiscal.rfc}, se envían al servicio de timbrado y Quadre no los guarda.
+            Son los dos archivos que entrega el SAT para facturar, con su contraseña. No es tu e.firma. Se cargan para el RFC {view.fiscal.rfc} y sirven para todas tus sucursales que facturen con ese RFC. Se envían al servicio de timbrado y Quadre no los guarda.
             {view.csdAt ? ` Cargados el ${day(view.csdAt)}${view.csdExpires ? `; vencen el ${day(view.csdExpires)}` : ''}.` : ''}
           </p>
           <form onSubmit={uploadCsd}>
@@ -167,7 +167,7 @@ export function FiscalPanel({ token, locationId }: { token: string; locationId: 
                   onClick={() =>
                     void act(async () => {
                       apply(await posApi.removeCsd(token, locationId))
-                      setNotice('Sellos retirados. Las cuentas dejan de llevar el código para facturar.')
+                      setNotice('Sellos retirados. Las sucursales con este RFC dejan de llevar el código para facturar.')
                     })
                   }
                 >
