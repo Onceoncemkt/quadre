@@ -206,9 +206,9 @@ export function FacturaPage() {
                       Tu celular, a 10 dígitos
                       <input className="fx-in" value={contact.phone} maxLength={10} inputMode="numeric" autoComplete="tel-national" onChange={(event) => setContact({ ...contact, phone: event.target.value.replace(/\D/g, '') })} required />
                     </label>
-                    <div className="fx-two">
+                    <div className="fx-two" role="group" aria-label="Tu cumpleaños">
                       <label className="fx-field">
-                        Día de tu cumpleaños
+                        Cumpleaños: día
                         <select className="fx-in" value={contact.day} onChange={(event) => setContact({ ...contact, day: event.target.value })}>
                           <option value="">Día</option>
                           {Array.from({ length: 31 }, (_, index) => <option key={index + 1} value={index + 1}>{index + 1}</option>)}
