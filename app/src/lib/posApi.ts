@@ -44,7 +44,7 @@ export type FiscalView = {
   usage: { used: number; included: number; extra: number }
   regimes: Record<string, string>
 }
-export type InvoiceRow = { id: string; serie: string; folio: number; uuid: string; total: string; rfc: string; name: string; createdAt: string; orderFolio: number | null; url: string | null }
+export type InvoiceRow = { id: string; serie: string; folio: number; uuid: string; total: string; rfc: string; name: string; createdAt: string; orderFolio: number | null; url: string | null; status: 'VIGENTE' | 'CANCELACION_PENDIENTE' | 'CANCELADA'; cancelledAt: string | null }
 export type PublicInvoice = {
   place: string
   folio: number
@@ -64,6 +64,8 @@ export const uploadCsd = (token: string, locationId: string, data: { certificate
   request<FiscalView>(token, 'POST', `/locations/${locationId}/pos/fiscal/csd`, data)
 export const removeCsd = (token: string, locationId: string) => request<FiscalView>(token, 'DELETE', `/locations/${locationId}/pos/fiscal/csd`)
 export const invoices = (token: string, locationId: string) => request<{ invoices: InvoiceRow[] }>(token, 'GET', `/locations/${locationId}/pos/invoices`)
+export const cancelInvoice = (token: string, locationId: string, invoiceId: string, motive: '02' | '03') =>
+  request<{ status: string; message: string }>(token, 'POST', `/locations/${locationId}/pos/invoices/${invoiceId}/cancel`, { motive })
 const invoicePath = (orderId: string, code: string) => `/factura/${encodeURIComponent(orderId)}?c=${encodeURIComponent(code)}`
 export const publicInvoice = (orderId: string, code: string) => publicRequest<PublicInvoice>('GET', invoicePath(orderId, code))
 export const requestInvoice = (orderId: string, code: string, data: InvoiceReceiver) => publicRequest<PublicInvoice>('POST', invoicePath(orderId, code), data)

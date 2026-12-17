@@ -3,7 +3,7 @@ const rateLimit = require('express-rate-limit');
 const { z } = require('zod');
 const { prisma } = require('../lib/prisma');
 const invoicing = require('../lib/invoicing');
-const { HttpError, handler, posAuth, requireLocationAccess, audit, setupRoles, managerRoles } = require('./pos');
+const { HttpError, handler, posAuth, requireLocationAccess, staffFrom, audit, setupRoles, managerRoles } = require('./pos');
 
 const invoicingRouter = express.Router();
 
@@ -142,10 +142,40 @@ invoicingRouter.get(
       ok: true,
       invoices: invoices.map((invoice) => ({
         id: invoice.id, serie: invoice.serie, folio: invoice.folio, uuid: invoice.uuid, total: invoice.total.toFixed(2), rfc: invoice.rfc, name: invoice.name,
-        createdAt: invoice.createdAt, orderFolio: invoice.order ? invoice.order.folio : null,
+        createdAt: invoice.createdAt, orderFolio: invoice.order ? invoice.order.folio : invoice.orderFolio, status: invoice.status, cancelledAt: invoice.cancelledAt,
         url: invoice.orderId ? invoicing.invoiceUrl(invoice.orderId) : null,
       })),
     });
+  }),
+);
+
+// Cancela una factura ante el SAT. Ya cancelada, la cuenta queda libre para facturarse de nuevo.
+invoicingRouter.post(
+  '/locations/:locationId/pos/invoices/:invoiceId/cancel',
+  posAuth,
+  guard(async (req, res) => {
+    const { location } = await requireLocationAccess(req.userId, req.params.locationId, setupRoles);
+    if (await staffFrom(req, location.businessId)) throw new HttpError(403, 'Esto se hace desde la cuenta de administración, sin PIN');
+    const { motive } = z.object({ motive: z.enum(['02', '03']) }).parse(req.body);
+    const invoice = await prisma.posInvoice.findFirst({ where: { id: req.params.invoiceId, locationId: location.id }, include: { order: { select: { folio: true } } } });
+    if (!invoice) throw new HttpError(404, 'Factura no encontrada');
+    if (invoice.status === 'CANCELADA') throw new HttpError(409, 'Esta factura ya está cancelada');
+    const result = await invoicing.cancel(invoice.externalId, motive);
+    const label = `${invoice.serie}${invoice.folio}`;
+    if (result.status === 'canceled') {
+      const updated = await prisma.posInvoice.update({
+        where: { id: invoice.id },
+        data: { status: 'CANCELADA', cancelledAt: new Date(), orderId: null, orderFolio: invoice.order ? invoice.order.folio : invoice.orderFolio },
+      });
+      await audit(req, location, 'FACTURA_CANCELADA', `Factura ${label} de ${invoice.rfc} cancelada`, { amount: invoice.total });
+      return res.json({ ok: true, status: updated.status, message: 'Factura cancelada. La cuenta se puede facturar de nuevo con el QR de su ticket.' });
+    }
+    if (result.status === 'pending') {
+      await prisma.posInvoice.update({ where: { id: invoice.id }, data: { status: 'CANCELACION_PENDIENTE' } });
+      await audit(req, location, 'FACTURA_CANCELADA', `Cancelación solicitada de la factura ${label} de ${invoice.rfc}`, { amount: invoice.total });
+      return res.json({ ok: true, status: 'CANCELACION_PENDIENTE', message: 'Cancelación solicitada. Falta que quien recibió la factura la acepte en el SAT; vuelve a intentar más tarde para confirmar.' });
+    }
+    throw new HttpError(409, result.message || 'El SAT no permitió cancelar esta factura');
   }),
 );
 
@@ -228,7 +258,7 @@ invoicingRouter.post(
       invoice = await prisma.posInvoice.create({
         data: {
           locationId: order.locationId, orderId: order.id, externalId: stamped.externalId, uuid: stamped.uuid, serie: fiscal.serie, folio,
-          total: order.total, rfc: receiver.rfc, name: receiver.name, email: receiver.email || null,
+          total: order.total, rfc: receiver.rfc, name: receiver.name, email: receiver.email || null, orderFolio: order.folio,
         },
       });
     } catch (error) {

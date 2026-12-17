@@ -1269,6 +1269,11 @@ model PosInvoice {
   rfc        String
   name       String
   email      String?
+  // VIGENTE, CANCELACION_PENDIENTE (espera la aceptación de quien la recibió) o CANCELADA.
+  status     String   @default("VIGENTE")
+  cancelledAt DateTime?
+  // Folio de la cuenta, para conservarlo cuando la factura se cancela y la cuenta queda libre.
+  orderFolio Int?
   createdAt  DateTime @default(now())
 
   location   Location  @relation(fields: [locationId], references: [id], onDelete: Cascade)
