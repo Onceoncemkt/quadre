@@ -502,7 +502,7 @@ export default function App() {
         <div className="q-wrap">
           <span>Quadre, punto de venta de restaurantera a restauranteros. Hecho en Tulancingo, Hidalgo.</span>
           <span>
-            <a href="mailto:hola@quadre.mx">hola@quadre.mx</a>
+            <a href="/terminos.html">Términos</a> · <a href="/privacidad.html">Privacidad</a> · <a href="mailto:hola@quadre.mx">hola@quadre.mx</a>
           </span>
         </div>
       </footer>
