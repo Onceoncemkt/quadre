@@ -444,8 +444,8 @@ export default function App() {
         <section className="q-sec dark">
           <div className="q-wrap q-origen">
             <div>
-              <h2 className="q-display q-h2">Nació dentro de dos restaurantes</h2>
-              <p>Quadre se construyó sobre el servicio diario de un sports bar y un restaurante de comfort food en Tulancingo, Hidalgo. Cada función resolvió antes un problema real de un turno real.</p>
+              <h2 className="q-display q-h2">De restaurantera a restauranteros</h2>
+              <p>Quadre lo creó la dueña de dos restaurantes en Tulancingo, Hidalgo, para operar sus propios turnos: un sports bar y un restaurante de comfort food. Cada función resolvió primero un problema real de su caja, su cocina o su nómina, y hoy está lista para la tuya.</p>
             </div>
             <div className="q-lugares">
               <div><b>Donde Siempre</b><span>Comfort food, con salón, para llevar y pedidos a domicilio.</span></div>
@@ -500,7 +500,7 @@ export default function App() {
 
       <footer className="q-pie">
         <div className="q-wrap">
-          <span>Quadre, punto de venta para restaurantes. Hecho en Tulancingo, Hidalgo.</span>
+          <span>Quadre, punto de venta de restaurantera a restauranteros. Hecho en Tulancingo, Hidalgo.</span>
           <span>
             <a href="mailto:hola@quadre.mx">hola@quadre.mx</a>
           </span>
