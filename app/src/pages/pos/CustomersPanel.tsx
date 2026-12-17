@@ -6,6 +6,8 @@ const money = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN
 const day = new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'America/Mexico_City' })
 
 // Directorio de clientes: se llena solo con los pedidos para llevar y a domicilio.
+const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre']
+
 export function CustomersPanel({ token, locationId }: { token: string; locationId: string }) {
   const [customers, setCustomers] = useState<PosCustomer[]>([])
   const [total, setTotal] = useState<number | null>(null)
@@ -85,7 +87,7 @@ export function CustomersPanel({ token, locationId }: { token: string; locationI
               <>
                 <div>
                   <strong>{customer.name}</strong> <span className="q-mono">{customer.phone || 'sin teléfono'}</span>
-                  <small>{[customer.address, customer.notes, customer.orders ? (customer.orders === 1 ? '1 pedido en Quadre' : `${customer.orders} pedidos en Quadre`) : ''].filter(Boolean).join(', ') || 'sin dirección guardada'}</small>
+                  <small>{[customer.birthDay && customer.birthMonth ? `cumple el ${customer.birthDay} de ${MONTHS[customer.birthMonth - 1]}` : '', customer.contactOk ? 'acepta promociones' : '', customer.address, customer.notes, customer.orders ? (customer.orders === 1 ? '1 pedido en Quadre' : `${customer.orders} pedidos en Quadre`) : ''].filter(Boolean).join(', ') || 'sin dirección guardada'}</small>
                 </div>
                 {confirmId === customer.id ? (
                   <div className="pos-inline-form">

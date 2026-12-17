@@ -399,6 +399,7 @@ export default function App() {
                   <li><b>Sobres y saldo de tarjeta</b><span>Renta, luz y nómina apartadas día con día.</span></li>
                   <li><b>Nómina con checador</b><span>Horas, retardos y pago, con el archivo de tu reloj.</span></li>
                   <li><b>Bitácora y alertas</b><span>Cada cancelación y cortesía, con quién y por qué.</span></li>
+                  <li><b>Encuestas por mesero</b><span>Tu cliente califica desde el código de su cuenta y tú ves cómo atiende cada quien.</span></li>
                 </ul>
               </div>
             </div>
@@ -411,7 +412,7 @@ export default function App() {
             <div className="q-incl">
               <div><p className="n">Mesas con mapa</p><p>Dibuja tu salón tal como es, con áreas, formas y número de lugares.</p></div>
               <div><p className="n">Usuarios ilimitados</p><p>Todo tu equipo entra con su propio PIN, en los dispositivos que necesites.</p></div>
-              <div><p className="n">Menú en línea</p><p>Tus clientes piden desde su celular y el pedido llega directo a tu caja, con cero comisión por pedido.</p></div>
+              <div><p className="n">Encuestas en cada cuenta</p><p>Un código al final del ticket: tu cliente califica su visita en un minuto y la respuesta llega ligada a su mesa y a su mesero.</p></div>
             </div>
           </div>
         </section>
@@ -477,6 +478,10 @@ export default function App() {
               <details>
                 <summary>¿Tiene facturación electrónica?</summary>
                 <p>Sí. Cada ticket lleva un QR para que tu cliente genere su factura por su cuenta, y tú tienes el detalle de ventas por día y por forma de pago para tu contabilidad. Salón incluye 100 folios al mes y Dueño 300; en Comanda se agrega como módulo por $99 al mes con 50 folios. Cada folio adicional cuesta $1.</p>
+              </details>
+              <details>
+                <summary>¿Cómo funcionan las encuestas?</summary>
+                <p>Cada cuenta impresa lleva un código. Tu cliente lo escanea, contesta cuatro preguntas y deja un comentario si quiere. Tú ves el promedio general, el de cada mesero y un aviso cuando entra una calificación baja, para atenderla ese mismo día.</p>
               </details>
               <details>
                 <summary>¿Se conecta con Rappi?</summary>

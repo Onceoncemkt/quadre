@@ -4147,3 +4147,6 @@ a.pos-link {
   margin: 0;
   font-weight: 600;
 }
+
+/* Encuestas: una respuesta con alguna calificación de 1 o 2 */
+.pos-report-table tr.is-low td { background: #fbe9e5; }

@@ -170,7 +170,7 @@ function kitchenTicket(printer, { station, table, folio, waiter, items, at = new
 }
 
 // Cuenta para el cliente, con la configuración de impresión de la sucursal.
-function billTicket(printer, { place, settings, table, folio, guests, waiter, items, discount, total, paid = 0, at = new Date(), invoiceUrl = null }) {
+function billTicket(printer, { place, settings, table, folio, guests, waiter, items, discount, total, paid = 0, at = new Date(), invoiceUrl = null, canInvoice = false }) {
   const ticket = new Ticket(printer);
   const big = settings.textSize === 'GRANDE';
   ticket.align('center').bold(true).size(2).line(settings.title || place).size(1).bold(false);
@@ -206,8 +206,8 @@ function billTicket(printer, { place, settings, table, folio, guests, waiter, it
   ticket.align('center');
   String(settings.footer || '').split('\n').map((line) => line.trim()).filter(Boolean).forEach((line) => ticket.line(line));
   if (invoiceUrl) {
-    ticket.rule().bold(true).line('Factura tu consumo').bold(false);
-    ticket.line('Escanea el codigo cuando hayas pagado. Disponible durante este mes.');
+    ticket.rule().bold(true).line(canInvoice ? 'Califica tu visita y factura tu consumo' : 'Califica tu visita').bold(false);
+    ticket.line(canInvoice ? 'Escanea el codigo con tu celular. La factura esta disponible al pagar, durante este mes.' : 'Escanea el codigo con tu celular.');
     ticket.qr(invoiceUrl).line(invoiceUrl.replace(/^https?:\/\//, ''));
   }
   return ticket.cut().toBase64();

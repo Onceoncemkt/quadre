@@ -54,6 +54,18 @@ export type PublicInvoice = {
   invoice: { uuid: string; serie: string; folio: number; name: string } | null
   regimes: Record<string, string>
   uses: Record<string, string>
+  table: string | null
+  waiter: string | null
+  survey: { open: boolean; done: boolean }
+}
+export type SurveyContact = { consent: true; name: string; phone: string; birthDay?: number; birthMonth?: number }
+export type SurveyAnswers = { service: number; food: number; wait: number; recommend: number; comment: string; contact?: SurveyContact }
+export type SurveyResults = {
+  count: number
+  average: number | null
+  questions: { service: number | null; food: number | null; wait: number | null; recommend: number | null }
+  waiters: Array<{ name: string; count: number; service: number | null; average: number | null }>
+  answers: Array<{ id: string; at: string; place: string | null; folio: number | null; waiter: string | null; service: number; food: number; wait: number; recommend: number; comment: string | null; contact: string | null; low: boolean }>
 }
 export type InvoiceReceiver = { rfc: string; name: string; regime: string; zip: string; use: string; email: string }
 
@@ -69,6 +81,9 @@ export const cancelInvoice = (token: string, locationId: string, invoiceId: stri
 const invoicePath = (orderId: string, code: string) => `/factura/${encodeURIComponent(orderId)}?c=${encodeURIComponent(code)}`
 export const publicInvoice = (orderId: string, code: string) => publicRequest<PublicInvoice>('GET', invoicePath(orderId, code))
 export const requestInvoice = (orderId: string, code: string, data: InvoiceReceiver) => publicRequest<PublicInvoice>('POST', invoicePath(orderId, code), data)
+export const sendSurvey = (orderId: string, code: string, data: SurveyAnswers) =>
+  publicRequest<PublicInvoice>('POST', `/factura/${encodeURIComponent(orderId)}/encuesta?c=${encodeURIComponent(code)}`, data)
+export const surveys = (token: string, locationId: string, from: string, to: string) => request<SurveyResults>(token, 'GET', `/locations/${locationId}/pos/surveys?from=${from}&to=${to}`)
 export const invoiceFileUrl = (orderId: string, code: string, format: 'pdf' | 'xml') => `${API_URL}/factura/${encodeURIComponent(orderId)}/${format}?c=${encodeURIComponent(code)}`
 
 export type TableShape = 'CUADRADA' | 'REDONDA' | 'RECTANGULAR' | 'RECTANGULAR_VERTICAL'
@@ -286,7 +301,7 @@ export type Printing = {
 }
 export type AdminConfig = { businessId: string; stations: AdminStation[]; categories: AdminCategory[]; modifierGroups: ModifierGroup[]; print: PrintSettings; staffDiscountPct?: number; managerAddsProducts?: boolean }
 
-export type PosCustomer = { id: string; name: string; phone: string | null; email: string | null; address: string | null; notes: string | null; orders?: number }
+export type PosCustomer = { id: string; name: string; phone: string | null; email: string | null; address: string | null; notes: string | null; orders?: number; birthDay?: number | null; birthMonth?: number | null; contactOk?: boolean }
 export type CustomerHistory = {
   stats: { orders: number; spent: string; averageTicket: string; lastAt: string | null; firstAt: string | null; cancelled: number }
   favorites: Array<{ name: string; quantity: number }>
