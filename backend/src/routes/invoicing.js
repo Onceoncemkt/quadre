@@ -218,7 +218,15 @@ const publicView = (order) => ({
 });
 
 const score = z.coerce.number().int().min(1).max(5);
-const surveySchema = z.object({ service: score, food: score, wait: score, recommend: score, comment: z.string().trim().max(600).optional() });
+// Datos de contacto: opcionales, y solo se guardan si el cliente marcó que acepta ser contactado.
+const contactSchema = z.object({
+  consent: z.literal(true),
+  name: z.string().trim().min(2).max(80),
+  phone: z.string().transform((value) => value.replace(/\D/g, '').slice(-10)).refine((value) => value.length === 10, 'El teléfono lleva 10 dígitos'),
+  birthDay: z.coerce.number().int().min(1).max(31).optional(),
+  birthMonth: z.coerce.number().int().min(1).max(12).optional(),
+});
+const surveySchema = z.object({ service: score, food: score, wait: score, recommend: score, comment: z.string().trim().max(600).optional(), contact: contactSchema.optional() });
 
 invoicingRouter.post(
   '/factura/:orderId/encuesta',
@@ -228,11 +236,22 @@ invoicingRouter.post(
     if (order.status === 'CANCELADA') throw new HttpError(409, 'Esta cuenta se canceló.');
     if (order.survey) throw new HttpError(409, 'Esta cuenta ya tiene su encuesta. Gracias por contestarla.');
     const data = surveySchema.parse(req.body);
+    const contact = data.contact;
+    if (contact) {
+      // Entra al directorio de clientes del negocio; con el mismo teléfono se actualiza el que ya existía.
+      const birthday = contact.birthDay && contact.birthMonth ? { birthDay: contact.birthDay, birthMonth: contact.birthMonth } : {};
+      await prisma.posCustomer.upsert({
+        where: { businessId_phone: { businessId: order.location.businessId, phone: contact.phone } },
+        update: { ...birthday, contactOkAt: new Date() },
+        create: { businessId: order.location.businessId, name: contact.name, phone: contact.phone, source: 'ENCUESTA', ...birthday, contactOkAt: new Date() },
+      });
+    }
     const survey = await prisma.posSurvey.create({
       data: {
         locationId: order.locationId, orderId: order.id, staffId: order.staffId, staffName: order.staff ? order.staff.name : null,
         place: order.table ? order.table.name : order.type === 'ENTREGA' ? 'A domicilio' : order.type === 'PARA_LLEVAR' ? 'Para llevar' : null,
         orderFolio: order.folio, service: data.service, food: data.food, wait: data.wait, recommend: data.recommend, comment: data.comment || null,
+        contactName: contact ? contact.name : null,
       },
     });
     // Una calificación de 1 o 2 queda en la bitácora del día para que la gerencia la vea.
@@ -275,7 +294,7 @@ invoicingRouter.get(
       waiters: [...groups.values()].map((group) => ({ name: group.name, count: group.rows.length, service: avg(group.rows, 'service'), average: mean(group.rows) })).sort((a, b) => b.count - a.count),
       answers: surveys.slice(0, 200).map((row) => ({
         id: row.id, at: row.createdAt, place: row.place, folio: row.orderFolio, waiter: row.staffName, service: row.service, food: row.food, wait: row.wait, recommend: row.recommend,
-        comment: row.comment, low: Math.min(row.service, row.food, row.wait, row.recommend) <= 2,
+        comment: row.comment, contact: row.contactName, low: Math.min(row.service, row.food, row.wait, row.recommend) <= 2,
       })),
     });
   }),

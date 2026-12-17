@@ -93,7 +93,7 @@ export function SurveysView({ token, locationId }: { token: string; locationId: 
                   <td>{answer.place || ''}{answer.folio ? ` (cuenta ${answer.folio})` : ''}</td>
                   <td>{answer.waiter || ''}</td>
                   <td>{answer.service}</td><td>{answer.food}</td><td>{answer.wait}</td><td>{answer.recommend}</td>
-                  <td>{answer.comment || ''}</td>
+                  <td>{answer.comment || ''}{answer.contact ? `${answer.comment ? ' ' : ''}(Dejó sus datos: ${answer.contact})` : ''}</td>
                 </tr>
               ))}
             </tbody>

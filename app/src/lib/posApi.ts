@@ -58,13 +58,14 @@ export type PublicInvoice = {
   waiter: string | null
   survey: { open: boolean; done: boolean }
 }
-export type SurveyAnswers = { service: number; food: number; wait: number; recommend: number; comment: string }
+export type SurveyContact = { consent: true; name: string; phone: string; birthDay?: number; birthMonth?: number }
+export type SurveyAnswers = { service: number; food: number; wait: number; recommend: number; comment: string; contact?: SurveyContact }
 export type SurveyResults = {
   count: number
   average: number | null
   questions: { service: number | null; food: number | null; wait: number | null; recommend: number | null }
   waiters: Array<{ name: string; count: number; service: number | null; average: number | null }>
-  answers: Array<{ id: string; at: string; place: string | null; folio: number | null; waiter: string | null; service: number; food: number; wait: number; recommend: number; comment: string | null; low: boolean }>
+  answers: Array<{ id: string; at: string; place: string | null; folio: number | null; waiter: string | null; service: number; food: number; wait: number; recommend: number; comment: string | null; contact: string | null; low: boolean }>
 }
 export type InvoiceReceiver = { rfc: string; name: string; regime: string; zip: string; use: string; email: string }
 
@@ -300,7 +301,7 @@ export type Printing = {
 }
 export type AdminConfig = { businessId: string; stations: AdminStation[]; categories: AdminCategory[]; modifierGroups: ModifierGroup[]; print: PrintSettings; staffDiscountPct?: number; managerAddsProducts?: boolean }
 
-export type PosCustomer = { id: string; name: string; phone: string | null; email: string | null; address: string | null; notes: string | null; orders?: number }
+export type PosCustomer = { id: string; name: string; phone: string | null; email: string | null; address: string | null; notes: string | null; orders?: number; birthDay?: number | null; birthMonth?: number | null; contactOk?: boolean }
 export type CustomerHistory = {
   stats: { orders: number; spent: string; averageTicket: string; lastAt: string | null; firstAt: string | null; cancelled: number }
   favorites: Array<{ name: string; quantity: number }>

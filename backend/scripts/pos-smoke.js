@@ -2204,16 +2204,19 @@ async function main() {
         const surveyWrong = await call('POST', `/factura/${paidOrder.id}/encuesta?c=0000000000`, { service: 5, food: 5, wait: 5, recommend: 5 }, null);
         const surveyBad = await call('POST', surveyLink, { service: 6, food: 5, wait: 5, recommend: 5 }, null);
         const surveyBefore = await call('GET', link(paidOrder), null, null);
-        const surveySent = await call('POST', surveyLink, { service: 2, food: 5, wait: 4, recommend: 5, comment: 'Tardaron en atender' }, null);
+        const surveyNoConsent = await call('POST', surveyLink, { service: 2, food: 5, wait: 4, recommend: 5, contact: { name: 'Cliente Prueba', phone: '7751234567' } }, null);
+        const surveySent = await call('POST', surveyLink, { service: 2, food: 5, wait: 4, recommend: 5, comment: 'Tardaron en atender', contact: { consent: true, name: 'Cliente Prueba', phone: '775 123 4567', birthDay: 11, birthMonth: 8 } }, null);
+        const savedContact = await prisma.posCustomer.findFirst({ where: { businessId: business.id, phone: '7751234567' } });
         const surveyAgain = await call('POST', surveyLink, { service: 5, food: 5, wait: 5, recommend: 5 }, null);
         const today = new Date(Date.now() - 6 * 3600000).toISOString().slice(0, 10);
         const results = await call('GET', `/locations/${location.id}/pos/surveys?from=${today}&to=${today}`);
         const lowLog = await prisma.posLog.findFirst({ where: { locationId: location.id, action: 'ENCUESTA_BAJA' } });
         check(
-          'encuestas: el cliente califica su cuenta una sola vez con el código del ticket, del 1 al 5; la gerencia ve el promedio, las respuestas con su cuenta y las calificaciones bajas, que además quedan en la bitácora',
+          'encuestas: el cliente califica su cuenta una sola vez con el código del ticket, del 1 al 5; la gerencia ve el promedio, las respuestas con su cuenta y las calificaciones bajas, que además quedan en la bitácora; si deja nombre, celular y cumpleaños y acepta ser contactado entra al directorio de clientes, y sin esa aceptación no se guarda',
           surveyWrong.status === 404 && surveyBad.status === 400 && surveyBefore.json.survey?.open === true && surveySent.status === 201 && surveySent.json.survey?.done === true && surveyAgain.status === 409 &&
             results.json.count === 1 && results.json.average === 4 && results.json.questions?.service === 2 && results.json.answers?.[0]?.low === true && results.json.answers?.[0]?.folio === 990001 &&
-            results.json.answers?.[0]?.comment === 'Tardaron en atender' && Boolean(lowLog),
+            results.json.answers?.[0]?.comment === 'Tardaron en atender' && Boolean(lowLog) &&
+            surveyNoConsent.status === 400 && savedContact?.source === 'ENCUESTA' && savedContact?.birthDay === 11 && savedContact?.birthMonth === 8 && Boolean(savedContact?.contactOkAt) && results.json.answers?.[0]?.contact === 'Cliente Prueba',
           `${surveyWrong.status} ${surveyBad.status} ${JSON.stringify(surveyBefore.json.survey)} ${why(surveySent)} ${surveyAgain.status} ${why(results)} ${Boolean(lowLog)}`,
         );
         const ticketText = (extra) => Buffer.from(billTicket({ paper: 80 }, { place: 'Prueba', settings: { tips: [] }, table: 'Mesa 1', folio: 1, guests: 1, items: [], discount: 0, total: 10, ...extra }), 'base64').toString('latin1');

@@ -38,6 +38,10 @@ const css = `
 .fx input.fx-in,.fx select.fx-in,.fx textarea.fx-in{display:block;width:100%;margin-top:6px;padding:12px;font:inherit;font-weight:400;color:inherit;background:#fff;border:1.5px solid #9aa6ad;border-radius:10px;}
 .fx textarea.fx-in{min-height:96px;resize:vertical;}
 .fx .fx-in:focus-visible,.fx-btn:focus-visible,.fx-choice:focus-visible,.fx-back:focus-visible{outline:3px solid var(--tinta);outline-offset:2px;}
+.fx-opt{background:#fff;border:1.5px solid var(--linea);border-radius:14px;padding:16px;margin-top:18px;}
+.fx-check{display:flex;gap:12px;align-items:flex-start;cursor:pointer;}
+.fx-check input{width:22px;height:22px;margin:2px 0 0;accent-color:#22333d;flex:none;}
+.fx-two{display:grid;grid-template-columns:1fr 1fr;gap:12px;}
 .fx-hint{font-size:14.5px;color:var(--gris);font-weight:400;margin:4px 0 0;}
 .fx-btn{display:block;width:100%;margin-top:20px;padding:16px;font:inherit;font-weight:800;font-size:18px;border-radius:12px;border:2px solid var(--tinta);background:var(--tinta);color:#fff;cursor:pointer;text-align:center;text-decoration:none;}
 .fx-btn:disabled{opacity:.45;cursor:default;}
@@ -64,6 +68,8 @@ const QUESTIONS: Array<{ key: 'service' | 'food' | 'wait' | 'recommend'; label: 
   { key: 'recommend', label: '¿Nos recomendarías?', low: 'Para nada', high: 'Sin duda' },
 ]
 
+const MONTHS = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre']
+
 const money = (value: string) => `$${Number(value).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 
 export function FacturaPage() {
@@ -77,6 +83,8 @@ export function FacturaPage() {
   const [busy, setBusy] = useState(false)
   const [scores, setScores] = useState<Record<string, number>>({})
   const [comment, setComment] = useState('')
+  // Datos de contacto: opcionales, y solo se envían si la persona marca que acepta.
+  const [contact, setContact] = useState({ consent: false, name: '', phone: '', day: '', month: '' })
   const [form, setForm] = useState({ rfc: '', name: '', regime: '', zip: '', use: 'G03', email: '' })
 
   useEffect(() => {
@@ -109,7 +117,7 @@ export function FacturaPage() {
 
   async function submitSurvey(event: FormEvent) {
     event.preventDefault()
-    const sent = await run(() => sendSurvey(orderId, code, { service: scores.service, food: scores.food, wait: scores.wait, recommend: scores.recommend, comment: comment.trim() }), 'No se pudo enviar tu opinión')
+    const sent = await run(() => sendSurvey(orderId, code, { service: scores.service, food: scores.food, wait: scores.wait, recommend: scores.recommend, comment: comment.trim(), ...(contact.consent ? { contact: { consent: true as const, name: contact.name.trim(), phone: contact.phone, ...(contact.day && contact.month ? { birthDay: Number(contact.day), birthMonth: Number(contact.month) } : {}) } } : {}) }), 'No se pudo enviar tu opinión')
     if (sent) setMode('menu')
   }
 
@@ -183,8 +191,43 @@ export function FacturaPage() {
                 ¿Algo que quieras contarnos? (opcional)
                 <textarea className="fx-in" value={comment} maxLength={600} onChange={(event) => setComment(event.target.value)} />
               </label>
+              <div className="fx-opt">
+                <label className="fx-check">
+                  <input type="checkbox" checked={contact.consent} onChange={(event) => setContact({ ...contact, consent: event.target.checked })} />
+                  <span><b>Quiero recibir promociones y un detalle en mi cumpleaños</b> (opcional)</span>
+                </label>
+                {contact.consent && (
+                  <>
+                    <label className="fx-field">
+                      Tu nombre
+                      <input className="fx-in" value={contact.name} maxLength={80} autoComplete="name" onChange={(event) => setContact({ ...contact, name: event.target.value })} required />
+                    </label>
+                    <label className="fx-field">
+                      Tu celular, a 10 dígitos
+                      <input className="fx-in" value={contact.phone} maxLength={10} inputMode="numeric" autoComplete="tel-national" onChange={(event) => setContact({ ...contact, phone: event.target.value.replace(/\D/g, '') })} required />
+                    </label>
+                    <div className="fx-two">
+                      <label className="fx-field">
+                        Día de tu cumpleaños
+                        <select className="fx-in" value={contact.day} onChange={(event) => setContact({ ...contact, day: event.target.value })}>
+                          <option value="">Día</option>
+                          {Array.from({ length: 31 }, (_, index) => <option key={index + 1} value={index + 1}>{index + 1}</option>)}
+                        </select>
+                      </label>
+                      <label className="fx-field">
+                        Mes
+                        <select className="fx-in" value={contact.month} onChange={(event) => setContact({ ...contact, month: event.target.value })}>
+                          <option value="">Mes</option>
+                          {MONTHS.map((month, index) => <option key={month} value={index + 1}>{month}</option>)}
+                        </select>
+                      </label>
+                    </div>
+                    <p className="fx-hint">Al enviar aceptas que {data.place} guarde estos datos y te contacte por WhatsApp o teléfono con promociones. Puedes pedirle que los borre cuando quieras.</p>
+                  </>
+                )}
+              </div>
               {formError && <p className="fx-alert" role="alert">{formError}</p>}
-              <button type="submit" className="fx-btn" disabled={busy || !allAnswered}>{busy ? 'Enviando…' : 'Enviar mi opinión'}</button>
+              <button type="submit" className="fx-btn" disabled={busy || !allAnswered || (contact.consent && (contact.name.trim().length < 2 || contact.phone.length !== 10))}>{busy ? 'Enviando…' : 'Enviar mi opinión'}</button>
               {!allAnswered && <p className="fx-hint">Contesta las cuatro preguntas para enviar.</p>}
             </form>
           )}

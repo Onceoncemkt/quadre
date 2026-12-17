@@ -907,7 +907,12 @@ model PosCustomer {
   email      String?
   address    String?
   notes      String?
-  source     String?  // de dónde llegó: "FUDO", "QUADRE"
+  source     String?  // de dónde llegó: "FUDO", "QUADRE", "ENCUESTA"
+  // Cumpleaños, sin año. Lo deja el cliente en la encuesta.
+  birthDay   Int?
+  birthMonth Int?
+  // Cuándo aceptó que el restaurante lo contacte con promociones. Sin fecha, no ha aceptado.
+  contactOkAt DateTime?
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
 
@@ -1272,6 +1277,8 @@ model PosSurvey {
   wait       Int
   recommend  Int
   comment    String?
+  // Nombre de quien dejó sus datos de contacto junto con la encuesta, si lo hizo.
+  contactName String?
   createdAt  DateTime @default(now())
 
   location   Location  @relation(fields: [locationId], references: [id], onDelete: Cascade)
