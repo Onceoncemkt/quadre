@@ -3,9 +3,13 @@ const { z } = require('zod');
 const { prisma } = require('../lib/prisma');
 const { authMiddleware } = require('../middleware/auth');
 const { requireRole } = require('../middleware/requireRole');
-const { PLANS, TIERS, CYCLES, IVA, catalog, priceOf, yearlyOf, lookupKey, tierOfLookup, billingState, lockedFor } = require('../lib/plans');
+const { PLANS, TIERS, CYCLES, IVA, TRIAL_DAYS, catalog, priceOf, yearlyOf, lookupKey, tierOfLookup, billingState, lockedFor } = require('../lib/plans');
+
+const { generateUniqueBusinessSlug } = require('../lib/slug');
 
 const billingRouter = express.Router();
+// Tope de negocios por dueño, para que nadie abra sucursales sin fin.
+const MAX_BRANCHES = 20;
 
 // Stripe solo se usa si el servidor tiene su llave. Sin ella, la pantalla de planes avisa.
 let stripeClient = null;
@@ -126,6 +130,38 @@ billingRouter.post('/businesses/:businessId/billing/checkout', authMiddleware, r
       session = await open(customer.id);
     }
     res.json({ ok: true, url: session.url });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Otra sucursal del mismo dueño. Cada sucursal es un negocio aparte: lleva su propio menú, mesas,
+// caja y equipo, y su propio plan, que arranca con la prueba gratis y se contrata por separado.
+billingRouter.post('/businesses/:businessId/branches', authMiddleware, requireRole((req) => req.params.businessId, ['OWNER']), async (req, res, next) => {
+  try {
+    const parsed = z.object({ name: z.string().trim().min(2).max(80) }).safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ ok: false, error: 'Escribe el nombre de la sucursal' });
+      return;
+    }
+    const owned = await prisma.membership.findMany({ where: { userId: req.userId, role: 'OWNER' }, select: { business: { select: { name: true } } } });
+    if (owned.length >= MAX_BRANCHES) {
+      res.status(409).json({ ok: false, error: 'Llegaste al máximo de sucursales por cuenta. Escríbenos para ampliarlo.' });
+      return;
+    }
+    if (owned.some((item) => item.business.name.trim().toLowerCase() === parsed.data.name.toLowerCase())) {
+      res.status(409).json({ ok: false, error: 'Ya tienes una sucursal con ese nombre' });
+      return;
+    }
+    const slug = await generateUniqueBusinessSlug(prisma, parsed.data.name);
+    const trialEndsAt = new Date(Date.now() + TRIAL_DAYS * 86400000);
+    const created = await prisma.$transaction(async (tx) => {
+      const business = await tx.business.create({ data: { name: parsed.data.name, slug, status: 'TRIAL', trialEndsAt } });
+      const location = await tx.location.create({ data: { businessId: business.id, name: parsed.data.name } });
+      await tx.membership.create({ data: { userId: req.userId, businessId: business.id, role: 'OWNER' } });
+      return { business, location };
+    });
+    res.status(201).json({ ok: true, business: { id: created.business.id, name: created.business.name, trialEndsAt }, location: { id: created.location.id, name: created.location.name } });
   } catch (error) {
     next(error);
   }

@@ -1250,6 +1250,9 @@ export async function getBilling({ token, businessId }: { token: string; busines
 export async function startCheckout({ token, businessId, plan, cycle = 'MES' }: { token: string; businessId: string; plan: PlanOption['tier']; cycle?: 'MES' | 'ANUAL' }) {
   return request<{ url: string }>(`/businesses/${businessId}/billing/checkout`, { method: 'POST', token, body: { plan, cycle } })
 }
+export async function addBranch({ token, businessId, name }: { token: string; businessId: string; name: string }) {
+  return request<{ business: { id: string; name: string }; location: { id: string; name: string } }>(`/businesses/${businessId}/branches`, { method: 'POST', token, body: { name } })
+}
 export async function openBillingPortal({ token, businessId }: { token: string; businessId: string }) {
   return request<{ url: string }>(`/businesses/${businessId}/billing/portal`, { method: 'POST', token })
 }

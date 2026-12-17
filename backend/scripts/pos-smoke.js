@@ -1816,13 +1816,28 @@ async function main() {
       const signup = await call('POST', '/auth/register', { name: 'Dueña nueva', businessName: `Restaurante de prueba ${Date.now()}`, email: newEmail, password: 'clave-nueva-1' }, null);
       const fresh = await call('GET', `/businesses/${signup.json.business?.id}/billing`, null, signup.json.token);
       const foreign = await call('GET', `/businesses/${business.id}/billing`, null, signup.json.token);
+      // Otra sucursal: la abre el dueño, queda como negocio aparte con su propia prueba, y no se repite el nombre.
+      const branchName = `Sucursal de prueba ${Date.now()}`;
+      const branch = await call('POST', `/businesses/${signup.json.business?.id}/branches`, { name: branchName }, signup.json.token);
+      const branchAgain = await call('POST', `/businesses/${signup.json.business?.id}/branches`, { name: branchName }, signup.json.token);
+      const branchEmpty = await call('POST', `/businesses/${signup.json.business?.id}/branches`, { name: '' }, signup.json.token);
+      const branchForeign = await call('POST', `/businesses/${business.id}/branches`, { name: 'Ajena' }, signup.json.token);
+      const branchBilling = await call('GET', `/businesses/${branch.json.business?.id}/billing`, null, signup.json.token);
+      const branchOwner = await prisma.membership.count({ where: { businessId: branch.json.business?.id || '', role: 'OWNER', user: { email: newEmail } } });
       try {
+        if (branch.json.business?.id) await prisma.business.delete({ where: { id: branch.json.business.id } });
         await prisma.business.delete({ where: { id: signup.json.business?.id } });
         await prisma.user.delete({ where: { email: newEmail } });
       } catch {
         // Si no se puede limpiar, la cuenta de prueba se queda en la base local.
       }
       staffToken = billingStaff;
+      check(
+        'sucursales: el dueño abre otra sucursal que queda como negocio aparte, a su nombre y con sus propios 14 días de prueba y su plan; no se repite el nombre, pide nombre y nadie la abre en un negocio ajeno',
+        branch.status === 201 && Boolean(branch.json.location?.id) && branchAgain.status === 409 && branchEmpty.status === 400 && branchForeign.status === 403 &&
+          branchBilling.status === 200 && branchBilling.json.reason === 'PRUEBA' && branchBilling.json.daysLeft === 14 && branchBilling.json.subscribed === false && branchBilling.json.canManage === true && branchOwner === 1,
+        JSON.stringify({ alta: branch.status, repetida: branchAgain.status, vacia: branchEmpty.status, ajena: branchForeign.status, plan: [branchBilling.status, branchBilling.json.reason, branchBilling.json.daysLeft], dueno: branchOwner }),
+      );
       check(
         'plan y pago: un registro nuevo arranca con 14 días de prueba y sin bloqueo; cada negocio ve sus tres planes con precio y solo su propia cuenta; un plan que no existe no se contrata, y el aviso de pago sin firma no se acepta',
         mine.status === 200 && (mine.json.plans || []).map((plan) => plan.name).join(',') === 'Comanda,Salón,Dueño' && mine.json.canManage === true && badPlan.status === 400 && (noStripe === null || noStripe.status === 503) &&
