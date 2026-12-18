@@ -3,7 +3,7 @@ const { z } = require('zod');
 const { prisma } = require('../lib/prisma');
 const { authMiddleware } = require('../middleware/auth');
 const { requireRole } = require('../middleware/requireRole');
-const { PLANS, TIERS, CYCLES, IVA, TRIAL_DAYS, BRANCH_DISCOUNT, catalog, priceOf, yearlyOf, lookupKey, tierOfLookup, billingState, lockedFor } = require('../lib/plans');
+const { PLANS, TIERS, CYCLES, IVA, TRIAL_DAYS, BRANCH_DISCOUNT, catalog, priceOf, yearlyOf, lookupKey, tierOfLookup, billingState, lockedFor, ADDONS, ADDON_IDS, addonAmount, addonKey, addonOfLookup, addonsOf, addonsFor } = require('../lib/plans');
 
 const { generateUniqueBusinessSlug } = require('../lib/slug');
 
@@ -96,6 +96,8 @@ function present(business, role, extraBranch = false) {
     branchDiscount: extraBranch && !business.stripeSubId ? BRANCH_DISCOUNT : 0,
     // Funciones fuera de su plan, con el nombre del plan que las incluye. Vacío mientras los candados estén apagados.
     locked: lockedFor(business),
+    // Módulos que se contratan aparte: los que aplican a su plan, con cuáles ya tiene.
+    addons: addonsFor(business),
   };
 }
 
@@ -188,6 +190,99 @@ billingRouter.post('/businesses/:businessId/billing/checkout', authMiddleware, r
       session = await open(customer.id);
     }
     res.json({ ok: true, url: session.url });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// El precio de un módulo se crea en Stripe la primera vez, con el mismo periodo que la suscripción.
+async function addonPrice(client, id, cycle) {
+  const key = addonKey(id, cycle);
+  const found = await client.prices.list({ lookup_keys: [key], active: true, limit: 1 });
+  if (found.data[0]) return found.data[0].id;
+  const yearly = cycle === 'ANUAL';
+  const created = await client.prices.create({
+    currency: 'mxn',
+    unit_amount: addonAmount(id, cycle) * 100,
+    recurring: { interval: yearly ? 'year' : 'month' },
+    lookup_key: key,
+    product_data: { name: `Quadre módulo: ${ADDONS[id].name}${yearly ? ' anual' : ''}`, metadata: { quadre_modulo: id } },
+    metadata: { quadre_modulo: id, quadre_cycle: cycle },
+  });
+  return created.id;
+}
+
+// Negocio con suscripción viva, listo para sumar o quitar un módulo. Contesta el error si no se puede.
+async function addonContext(req, res) {
+  const id = String(req.params.addon || req.body?.addon || '').toUpperCase();
+  if (!ADDON_IDS.includes(id)) {
+    res.status(400).json({ ok: false, error: 'Ese módulo no existe' });
+    return null;
+  }
+  const client = stripe();
+  if (!client) {
+    res.status(503).json({ ok: false, error: 'El cobro en línea todavía no está activo. Escríbenos para contratar.' });
+    return null;
+  }
+  const business = await prisma.business.findUnique({ where: { id: req.params.businessId } });
+  if (!business.stripeSubId || !['ACTIVE', 'PAST_DUE'].includes(business.status)) {
+    res.status(409).json({ ok: false, error: 'Primero contrata tu plan. Los módulos se suman a un plan contratado.' });
+    return null;
+  }
+  return { id, client, business };
+}
+
+// Sumar un módulo al plan contratado. Se cobra en ese momento la parte proporcional con la tarjeta guardada
+// y después va en el mismo recibo del plan. Si el cobro no pasa, el módulo no se agrega.
+billingRouter.post('/businesses/:businessId/billing/addons', authMiddleware, requireRole((req) => req.params.businessId, ['OWNER']), async (req, res, next) => {
+  try {
+    const context = await addonContext(req, res);
+    if (!context) return;
+    const { id, client, business } = context;
+    if (!ADDONS[id].tiers.includes(business.plan)) {
+      res.status(400).json({ ok: false, error: `Tu plan ${PLANS[business.plan].name} ya incluye esto o no lo admite como módulo.` });
+      return;
+    }
+    if (addonsOf(business).includes(id)) {
+      res.status(409).json({ ok: false, error: 'Ya tienes este módulo' });
+      return;
+    }
+    const subscription = await client.subscriptions.retrieve(business.stripeSubId);
+    const items = subscription.items?.data || [];
+    if (items.some((item) => addonOfLookup(item.price?.lookup_key) === id)) {
+      await prisma.business.update({ where: { id: business.id }, data: { addons: [...new Set([...addonsOf(business), id])] } });
+      res.json({ ok: true, ...present(await prisma.business.findUnique({ where: { id: business.id } }), req.membership.role) });
+      return;
+    }
+    const cycle = items.some((item) => item.price?.recurring?.interval === 'year') ? 'ANUAL' : 'MES';
+    const price = await addonPrice(client, id, cycle);
+    try {
+      await client.subscriptionItems.create({ subscription: subscription.id, price, quantity: 1, proration_behavior: 'always_invoice', payment_behavior: 'error_if_incomplete' });
+    } catch (error) {
+      if (error?.type === 'StripeCardError' || /payment|card|tarjeta/i.test(String(error?.code || ''))) {
+        res.status(402).json({ ok: false, error: 'No se pudo cobrar a tu tarjeta guardada. Actualízala en "Administrar pago" y vuelve a intentarlo.' });
+        return;
+      }
+      throw error;
+    }
+    const updated = await prisma.business.update({ where: { id: business.id }, data: { addons: [...new Set([...addonsOf(business), id])] } });
+    res.status(201).json({ ok: true, ...present(updated, req.membership.role) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Quitar un módulo: deja de cobrarse y lo no usado del periodo se abona al siguiente recibo.
+billingRouter.delete('/businesses/:businessId/billing/addons/:addon', authMiddleware, requireRole((req) => req.params.businessId, ['OWNER']), async (req, res, next) => {
+  try {
+    const context = await addonContext(req, res);
+    if (!context) return;
+    const { id, client, business } = context;
+    const subscription = await client.subscriptions.retrieve(business.stripeSubId);
+    const item = (subscription.items?.data || []).find((candidate) => addonOfLookup(candidate.price?.lookup_key) === id);
+    if (item) await client.subscriptionItems.del(item.id, { proration_behavior: 'create_prorations' });
+    const updated = await prisma.business.update({ where: { id: business.id }, data: { addons: addonsOf(business).filter((value) => value !== id) } });
+    res.json({ ok: true, ...present(updated, req.membership.role) });
   } catch (error) {
     next(error);
   }
@@ -298,7 +393,10 @@ const statusOf = { active: 'ACTIVE', trialing: 'ACTIVE', past_due: 'PAST_DUE', u
 
 // Lo que cambia en la suscripción de Stripe se refleja en el negocio.
 async function applySubscription(subscription, businessId) {
-  const item = subscription.items?.data?.[0];
+  const items = subscription.items?.data || [];
+  // El plan es el concepto cuyo precio corresponde a un plan; los demás son módulos.
+  const item = items.find((candidate) => tierOfLookup(candidate.price?.lookup_key)) || items[0];
+  const addons = [...new Set(items.map((candidate) => addonOfLookup(candidate.price?.lookup_key)).filter(Boolean))];
   // La fecha de corte vive en la suscripción o, en versiones nuevas de Stripe, en su primer concepto.
   const periodEnd = subscription.current_period_end || item?.current_period_end || null;
   const tier = tierOfLookup(item?.price?.lookup_key) || (TIERS.includes(subscription.metadata?.quadre_plan) ? subscription.metadata.quadre_plan : null);
@@ -311,6 +409,8 @@ async function applySubscription(subscription, businessId) {
       stripeSubId: subscription.id,
       status: statusOf[subscription.status] || business.status,
       ...(tier ? { plan: tier } : {}),
+      // Los módulos son los que trae la suscripción; al cancelarse se quedan sin efecto.
+      ...(items.length ? { addons: ['canceled', 'incomplete_expired'].includes(subscription.status) ? [] : addons } : {}),
       ...(periodEnd ? { currentPeriodEnd: new Date(periodEnd * 1000) } : {}),
     },
   });
@@ -344,7 +444,7 @@ async function billingWebhook(req, res) {
       await applySubscription(object, object.metadata?.quadre_business || null);
       if (['canceled', 'unpaid', 'incomplete_expired'].includes(object.status)) left = object.id;
     } else if (event.type === 'customer.subscription.deleted') {
-      await prisma.business.updateMany({ where: { stripeSubId: object.id }, data: { status: 'CANCELLED' } });
+      await prisma.business.updateMany({ where: { stripeSubId: object.id }, data: { status: 'CANCELLED', addons: [] } });
       left = object.id;
     } else if (event.type === 'invoice.payment_failed' && object.customer) {
       await prisma.business.updateMany({ where: { stripeCustomerId: String(object.customer), status: 'ACTIVE', stripeSubId: { not: null } }, data: { status: 'PAST_DUE' } });

@@ -26,6 +26,11 @@ function load(token: string, businessId: string) {
   return pending
 }
 
+// Tras contratar o quitar un módulo, la siguiente pantalla vuelve a preguntar.
+export function forgetPlanLocks() {
+  cache.clear()
+}
+
 // Devuelve, para una función, el nombre del plan que la incluye, o null si ya la tiene.
 export function usePlanLock(): (feature: PlanFeature) => string | null {
   const { token, memberships } = useAuth()

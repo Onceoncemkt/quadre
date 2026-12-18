@@ -52,6 +52,26 @@ function catalog() {
   return TIERS.map((tier) => ({ tier, name: PLANS[tier].name, tagline: PLANS[tier].tagline, features: PLANS[tier].features, details: PLANS[tier].details, list: PLANS[tier].list, price: priceOf(tier), yearly: yearlyOf(tier), launch: launchOn() }));
 }
 
+// Módulos que se contratan aparte del plan, en pesos al mes sin IVA. Cada uno dice en qué planes
+// se ofrece, qué función abre y cuántos folios de factura suma al mes.
+const ADDONS = {
+  FACTURACION: { id: 'FACTURACION', name: 'Facturación electrónica', price: 99, tiers: ['BASICO'], feature: 'facturacion', folios: 50, text: 'Tu cliente se factura solo con el QR de su ticket. 50 folios al mes.' },
+  MONITOR: { id: 'MONITOR', name: 'Pantalla de cocina y barra', price: 99, tiers: ['BASICO'], feature: 'monitor', folios: 0, text: 'Los pedidos aparecen al momento en cocina y barra y se marcan listos.' },
+  FOLIOS: { id: 'FOLIOS', name: '100 folios más', price: 99, tiers: ['PRO', 'TOTAL'], feature: null, folios: 100, text: '100 facturas más cada mes, además de las de tu plan.' },
+};
+const ADDON_IDS = Object.keys(ADDONS);
+const addonAmount = (id, cycle = 'MES') => ADDONS[id].price * (cycle === 'ANUAL' ? YEAR_MONTHS : 1);
+const addonKey = (id, cycle = 'MES') => `quadre_modulo_${id.toLowerCase()}_${cycle === 'ANUAL' ? 'anual_' : ''}mxn_${addonAmount(id, cycle)}`;
+const addonOfLookup = (key) => ADDON_IDS.find((id) => String(key || '').startsWith(`quadre_modulo_${id.toLowerCase()}_`)) || null;
+const addonsOf = (business) => (Array.isArray(business?.addons) ? business.addons.filter((id) => ADDONS[id]) : []);
+// Folios de factura que suman al mes los módulos contratados.
+const addonFolios = (business) => addonsOf(business).reduce((sum, id) => sum + ADDONS[id].folios, 0);
+// Módulos que este negocio puede ver: los de su plan y los que ya tiene.
+function addonsFor(business) {
+  const active = addonsOf(business);
+  return ADDON_IDS.filter((id) => ADDONS[id].tiers.includes(business.plan) || active.includes(id)).map((id) => ({ id, name: ADDONS[id].name, text: ADDONS[id].text, price: ADDONS[id].price, active: active.includes(id) }));
+}
+
 // Desde qué plan está cada función. Lo que no aparece aquí viene en todos.
 const FEATURES = {
   monitor: 'PRO',
@@ -77,7 +97,7 @@ function effectiveTier(business, now = new Date()) {
   if (business.status === 'TRIAL' && business.trialEndsAt && new Date(business.trialEndsAt).getTime() > now.getTime()) return 'TOTAL';
   return TIERS.includes(business.plan) ? business.plan : 'BASICO';
 }
-const allows = (business, feature) => !FEATURES[feature] || TIERS.indexOf(effectiveTier(business)) >= TIERS.indexOf(FEATURES[feature]);
+const allows = (business, feature) => !FEATURES[feature] || TIERS.indexOf(effectiveTier(business)) >= TIERS.indexOf(FEATURES[feature]) || addonsOf(business).some((id) => ADDONS[id].feature === feature);
 // Funciones que este negocio no tiene, con el nombre del plan que las incluye.
 function lockedFor(business) {
   const locked = {};
@@ -120,4 +140,4 @@ function billingState(business, now = new Date()) {
 }
 
 module.exports = {
-  FEATURES, gatesOn, effectiveTier, allows, lockedFor, PLANS, TIERS, IVA, TRIAL_DAYS, BRANCH_DISCOUNT, catalog, priceOf, yearlyOf, CYCLES, lookupKey, tierOfLookup, billingState, launchOn };
+  FEATURES, gatesOn, effectiveTier, allows, lockedFor, PLANS, TIERS, IVA, TRIAL_DAYS, BRANCH_DISCOUNT, catalog, priceOf, yearlyOf, CYCLES, lookupKey, ADDONS, ADDON_IDS, addonAmount, addonKey, addonOfLookup, addonsOf, addonFolios, addonsFor, tierOfLookup, billingState, launchOn };

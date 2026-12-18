@@ -9,7 +9,9 @@ const appUrl = () => (process.env.APP_URL || 'https://app.quadre.mx').replace(/\
 // Folios incluidos al mes en cada plan. Durante la prueba hay unos cuantos para conocerla.
 const FOLIOS = { BASICO: 0, PRO: 100, TOTAL: 300 };
 const TRIAL_FOLIOS = 10;
-const foliosFor = (business) => (business.status === 'TRIAL' ? Math.max(TRIAL_FOLIOS, FOLIOS[business.plan] || 0) : FOLIOS[business.plan] || 0);
+const { addonFolios } = require('./plans');
+// A los folios del plan se suman los de los módulos contratados.
+const foliosFor = (business) => (business.status === 'TRIAL' ? Math.max(TRIAL_FOLIOS, FOLIOS[business.plan] || 0) : FOLIOS[business.plan] || 0) + addonFolios(business);
 
 // Regímenes y usos más comunes de quien pide factura de un consumo.
 const REGIMES = {

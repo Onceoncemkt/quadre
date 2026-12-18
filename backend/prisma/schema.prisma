@@ -59,6 +59,8 @@ model Business {
   stripeCustomerId String?  @unique
   stripeSubId      String?  @unique
   plan             PlanTier @default(BASICO)
+  // Módulos contratados aparte del plan (FACTURACION, MONITOR, FOLIOS).
+  addons           String[] @default([])
   trialEndsAt      DateTime?
   currentPeriodEnd DateTime?
   defaultMoneyAccountId String?

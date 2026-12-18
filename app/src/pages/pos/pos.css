@@ -4609,3 +4609,76 @@ a.pos-link {
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.01em;
 }
+
+/* Plan y pago: módulos que se contratan aparte */
+.pos-plan-addons {
+  display: grid;
+  gap: 12px;
+  padding-top: 18px;
+  border-top: 2px solid var(--ink);
+  max-width: 760px;
+}
+
+.pos-plan-addons h3,
+.pos-plan-addons .pos-hint {
+  margin: 0;
+}
+
+.pos-addon-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.pos-addon-list > li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px 24px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.pos-addon-list > li > div:first-child {
+  display: grid;
+  gap: 2px;
+  flex: 1 1 280px;
+}
+
+.pos-addon-list > li > div:first-child span {
+  color: var(--muted);
+  font-size: 0.92rem;
+}
+
+.pos-addon-side {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.pos-addon-side small {
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.pos-addon-on {
+  padding: 2px 10px;
+  border: 1px solid var(--ink);
+  border-radius: 999px;
+  background: #c1ff72;
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.pos-addon-confirm {
+  flex: 1 1 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.pos-addon-confirm .pos-hint {
+  flex: 1 1 100%;
+}
