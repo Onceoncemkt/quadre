@@ -575,6 +575,7 @@ export type CostedProduct = {
   variants: Array<{ optionId: string; cost: string; lines: RecipeLine[] }>
 }
 export type Costing = { items: Supply[]; products: CostedProduct[] }
+export type FirstSteps = { steps: Array<{ id: string; done: boolean; count: number }>; printers: number; done: boolean }
 export type StockRow = { itemId: string; name: string; unit: SupplyUnit; category: string | null; expected: number; used: number; minimum: number | null; low: boolean; cost: number; value: number; countedAt: string }
 export type Inventory = { rows: StockRow[]; untracked: Array<{ itemId: string; name: string; unit: SupplyUnit }>; lowCount: number; value: string }
 export type CountResult = { itemId: string; name: string; unit: SupplyUnit; expected: number | null; counted: number; difference: number | null; cost: number }
@@ -632,6 +633,9 @@ export const posApi = {
     },
   ) => request<{ cashStatus: 'CUADRO' | 'FALTANTE'; closing: { difference: string } }>(token, 'POST', `/locations/${locationId}/shift-closings`, payload),
   costing: (token: string, businessId: string) => request<Costing>(token, 'GET', `/businesses/${businessId}/pos/costing`),
+  importMenu: (token: string, businessId: string, rows: Array<{ name: string; price: number; category: string }>) =>
+    request<{ created: number; categoriesCreated: number; skipped: string[]; skippedCount: number }>(token, 'POST', `/businesses/${businessId}/pos/menu-import`, { rows }),
+  firstSteps: (token: string, locationId: string) => request<FirstSteps>(token, 'GET', `/locations/${locationId}/pos/first-steps`),
   inventory: (token: string, locationId: string) => request<Inventory>(token, 'GET', `/locations/${locationId}/pos/inventory`),
   stockEntry: (token: string, locationId: string, payload: { itemId: string; quantity: number; unitCost?: number; note?: string }) =>
     request<{ ok: true }>(token, 'POST', `/locations/${locationId}/pos/inventory/entries`, payload),
