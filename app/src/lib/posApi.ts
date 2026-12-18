@@ -578,6 +578,13 @@ export type Costing = { items: Supply[]; products: CostedProduct[] }
 export type BranchRow = { businessId: string; name: string; orders: number; total: string; tips: string; average: string; share: number; methods: Array<{ method: string; amount: string }>; top: Array<{ name: string; quantity: number }> }
 export type BranchReport = { from: string; to: string; branches: BranchRow[]; total: string; tips: string; orders: number; average: string }
 export type MenuCopyPreview = { create: number; newCategories: number; newGroups: number; same: number; repriceCount: number; reprice: Array<{ name: string; before: string; after: string }>; sample: Array<{ name: string; price: string; category: string }> }
+export type CartaOption = { id: string; name: string; price: string }
+export type CartaGroup = { id: string; name: string; min: number; max: number; options: CartaOption[] }
+export type CartaProduct = { id: string; name: string; price: string; soldOut: boolean; groups: CartaGroup[] }
+export type CartaMenu = { name: string; address: string | null; open: boolean; categories: Array<{ id: string; name: string; products: CartaProduct[] }> }
+export type CartaOrder = { mode: 'RECOGER' | 'DOMICILIO'; name: string; phone: string; address?: string; reference?: string; payment: 'Efectivo' | 'Tarjeta' | 'Transferencia'; cashWith?: string; notes?: string; lines: Array<{ productId: string; quantity: number; optionIds: string[]; note?: string }> }
+export const publicCarta = (slug: string) => publicRequest<CartaMenu>('GET', `/carta/public/${encodeURIComponent(slug)}`)
+export const sendCartaOrder = (slug: string, order: CartaOrder) => publicRequest<{ code: string; total: string }>('POST', `/carta/public/${encodeURIComponent(slug)}/orders`, order)
 export type FirstSteps = { steps: Array<{ id: string; done: boolean; count: number }>; printers: number; done: boolean }
 export type StockRow = { itemId: string; name: string; unit: SupplyUnit; category: string | null; expected: number; used: number; minimum: number | null; low: boolean; cost: number; value: number; countedAt: string }
 export type Inventory = { rows: StockRow[]; untracked: Array<{ itemId: string; name: string; unit: SupplyUnit }>; lowCount: number; value: string }
@@ -642,6 +649,8 @@ export const posApi = {
   menuCopyPreview: (token: string, targetId: string, fromId: string) => request<MenuCopyPreview>(token, 'GET', `/businesses/${targetId}/pos/menu-copy?from=${fromId}`),
   menuCopy: (token: string, targetId: string, fromId: string, updatePrices: boolean) =>
     request<{ created: number; newCategories: number; newGroups: number; repriced: number; same: number }>(token, 'POST', `/businesses/${targetId}/pos/menu-copy`, { from: fromId, updatePrices }),
+  carta: (token: string, locationId: string) => request<{ on: boolean; url: string }>(token, 'GET', `/locations/${locationId}/pos/carta`),
+  saveCarta: (token: string, locationId: string, on: boolean) => request<{ on: boolean; url: string }>(token, 'PUT', `/locations/${locationId}/pos/carta`, { on }),
   firstSteps: (token: string, locationId: string) => request<FirstSteps>(token, 'GET', `/locations/${locationId}/pos/first-steps`),
   inventory: (token: string, locationId: string) => request<Inventory>(token, 'GET', `/locations/${locationId}/pos/inventory`),
   stockEntry: (token: string, locationId: string, payload: { itemId: string; quantity: number; unitCost?: number; note?: string }) =>

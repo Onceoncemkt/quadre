@@ -1,3 +1,4 @@
+import { CartaCard } from './CartaCard'
 import { useCallback, useEffect, useState } from 'react'
 import { API_URL, posApi } from '../../lib/posApi'
 import type { AdminStation, Printing } from '../../lib/posApi'
@@ -250,9 +251,11 @@ export function PrintersPanel({ token, location, stations, onStationsChanged }: 
         </div>
       )}
 
+      <CartaCard token={token} locationId={location.id} canEdit />
+
       <div className="pos-cfg-card">
-        <h3>Pedidos del menú web</h3>
-        <p className="pos-hint">Con estos dos datos, el menú en línea manda los pedidos a esta sucursal. Llegan a Sala para que alguien los acepte, y se imprime un aviso en la impresora de la cuenta.</p>
+        <h3>Pedidos desde tu sitio web</h3>
+        <p className="pos-hint">Si ya tienes un sitio propio con tu menú, con estos dos datos manda sus pedidos a esta sucursal. Llegan a Sala para que alguien los acepte, y se imprime un aviso en la impresora de la cuenta.</p>
         {webKey && (
           <>
             <label className="pos-form-stack">

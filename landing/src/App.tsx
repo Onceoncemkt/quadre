@@ -335,7 +335,7 @@ const plans = [
     price: 449,
     list: 690,
     top: true,
-    features: [{ name: 'Todo lo de Comanda', text: 'Y además:' }, { name: 'Pantalla de cocina y barra', text: 'Los pedidos aparecen al momento y se marcan listos, sin gritos ni papelitos.' }, { name: 'Reservaciones y pedidos programados', text: 'Apartas la mesa y dejas listo el pedido de otro día.' }, { name: 'Pedidos desde tu sitio web', text: 'Los pedidos y reservaciones de tu menú en línea caen directo en tu caja.' }, { name: 'Costo y margen de cada platillo', text: 'Con la receta sabes cuánto te cuesta y cuánto te deja lo que vendes.' }, { name: 'Inventario que se descuenta solo', text: 'Cada venta baja tus insumos y te avisa cuando algo está por acabarse.' }, { name: 'Clientes y proveedores', text: 'Los datos de tus clientes a la mano y cada gasto ligado a su proveedor.' }, { name: 'Facturación electrónica', text: 'Tu cliente se factura solo con el QR de su ticket. 100 folios al mes.' }],
+    features: [{ name: 'Todo lo de Comanda', text: 'Y además:' }, { name: 'Pantalla de cocina y barra', text: 'Los pedidos aparecen al momento y se marcan listos, sin gritos ni papelitos.' }, { name: 'Reservaciones y pedidos programados', text: 'Apartas la mesa y dejas listo el pedido de otro día.' }, { name: 'Carta en línea con pedidos', text: 'Tu menú en una página con tu nombre: tu cliente pide desde su celular y el pedido cae en tu caja.' }, { name: 'Costo y margen de cada platillo', text: 'Con la receta sabes cuánto te cuesta y cuánto te deja lo que vendes.' }, { name: 'Inventario que se descuenta solo', text: 'Cada venta baja tus insumos y te avisa cuando algo está por acabarse.' }, { name: 'Clientes y proveedores', text: 'Los datos de tus clientes a la mano y cada gasto ligado a su proveedor.' }, { name: 'Facturación electrónica', text: 'Tu cliente se factura solo con el QR de su ticket. 100 folios al mes.' }],
   },
   {
     tier: 'TOTAL',
@@ -349,6 +349,9 @@ const plans = [
 
 // Pago anual: se cobran 10 meses y se usan 12.
 const YEAR_MONTHS = 10
+// El precio de lanzamiento vale para quien contrate antes del 1 de marzo de 2027 (hora de México).
+const launchOn = Date.now() < Date.parse('2027-03-01T06:00:00Z')
+const shownPlans = plans.map((plan) => (launchOn ? plan : { ...plan, price: plan.list }))
 
 const included = [
   ['Meseros en su celular', 'Cada mesero comanda con su PIN desde el equipo que ya tiene.'],
@@ -371,7 +374,7 @@ const compare: Array<{ group: string; rows: Array<[string, Cell, Cell, Cell]> }>
       ['Encuestas en cada cuenta', true, true, true],
       ['Pantalla de cocina y barra', 'Módulo, $99', true, true],
       ['Reservaciones y pedidos programados', false, true, true],
-      ['Pedidos desde tu sitio web', false, true, true],
+      ['Carta en línea con pedidos', 'Módulo, $99', true, true],
     ],
   },
   {
@@ -413,7 +416,7 @@ function Plans() {
         <button type="button" className={yearly ? 'on' : ''} aria-pressed={yearly} onClick={() => setYearly(true)}>Pago anual, 2 meses gratis</button>
       </div>
       <div className="q-planes">
-        {plans.map((plan) => (
+        {shownPlans.map((plan) => (
           <article key={plan.tier} className={`q-plan${plan.top ? ' top' : ''}`}>
             <h3>{plan.name}</h3>
             <p className="para">{plan.para}</p>
@@ -421,7 +424,7 @@ function Plans() {
               <span className="q-mono">{money(yearly ? plan.price * YEAR_MONTHS : plan.price)}</span>
               <span>{yearly ? 'al año + IVA' : 'al mes + IVA'}</span>
             </p>
-            <p className="q-antes">{yearly ? `Pagas 10 meses y usas 12: ahorras ${money(plan.price * 2)}.` : <>Precio regular: <s>{money(plan.list)}</s></>}</p>
+            <p className="q-antes">{yearly ? `Pagas 10 meses y usas 12: ahorras ${money(plan.price * 2)}.` : plan.price < plan.list ? <>Precio regular: <s>{money(plan.list)}</s></> : 'Sin plazo forzoso.'}</p>
             <ul>
               {plan.features.map((item) => <li key={item.name}><b>{item.name}</b><span>{item.text}</span></li>)}
             </ul>
@@ -546,11 +549,11 @@ export default function App() {
 
         <section className="q-sec" id="planes" style={{ paddingTop: 0 }}>
           <div className="q-wrap">
-            <h2 className="q-display q-h2">Planes con precio de lanzamiento</h2>
-            <p className="q-sub">Para los primeros 50 restaurantes, con el precio congelado durante 12 meses.</p>
+            <h2 className="q-display q-h2">{launchOn ? 'Planes con precio de lanzamiento' : 'Planes'}</h2>
+            <p className="q-sub">{launchOn ? 'Contrata antes del 1 de marzo de 2027 y tu precio queda congelado durante 12 meses.' : 'Un precio por sucursal, con usuarios y dispositivos ilimitados.'}</p>
             <Plans />
             <p className="q-letra">Precio por sucursal, en pesos mexicanos. Desde tu segunda sucursal, 20% menos en cada una. La prueba de 14 días incluye todas las funciones y empieza sin tarjeta. Sin plazo forzoso: cancelas cuando quieras desde tu cuenta.</p>
-            <p className="q-letra">Módulos que sumas a tu plan por $99 al mes cada uno: en Comanda, facturación electrónica con 50 folios y pantalla de cocina y barra; en Salón y Dueño, 100 folios de factura más.</p>
+            <p className="q-letra">Módulos que sumas a tu plan por $99 al mes cada uno: en Comanda, facturación electrónica con 50 folios, pantalla de cocina y barra, y carta en línea con pedidos; en Salón y Dueño, 100 folios de factura más.</p>
 
             <h3 className="q-display q-h3" id="comparativa">Qué incluye cada plan</h3>
             <div className="q-cmp" role="table" aria-label="Comparativa de planes">

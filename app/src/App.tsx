@@ -12,6 +12,7 @@ import { GastosPage } from './pages/pos/GastosPage'
 import { NominaPage } from './pages/pos/NominaPage'
 import { PlanPage } from './pages/pos/PlanPage'
 import { SucursalesPage } from './pages/pos/SucursalesPage'
+import { CartaPage } from './pages/carta/CartaPage'
 import { PlanPageLock } from './pages/pos/PlanLock'
 import { FacturaPage } from './pages/FacturaPage'
 import { RegisterPage } from './pages/RegisterPage'
@@ -41,6 +42,7 @@ function App() {
         />
         <Route path="/m/:code" element={<TerminalPage />} />
         <Route path="/factura/:orderId" element={<FacturaPage />} />
+        <Route path="/carta/:slug" element={<CartaPage />} />
         <Route
           path="/pos/gastos"
           element={

@@ -17,9 +17,9 @@ const PLANS = {
     list: 690,
     launch: 449,
     tagline: 'Para restaurantes con meseros.',
-    features: ['Todo lo de Comanda', 'Monitor de cocina y barra', 'Reservaciones y pedidos programados', 'Clientes y proveedores', 'Pedidos desde tu sitio web', 'Recetas, costeo e inventario', 'Facturación electrónica con 100 folios al mes'],
+    features: ['Todo lo de Comanda', 'Monitor de cocina y barra', 'Reservaciones y pedidos programados', 'Clientes y proveedores', 'Carta en línea con pedidos', 'Recetas, costeo e inventario', 'Facturación electrónica con 100 folios al mes'],
     // Cada función con lo que le resuelve al restaurante.
-    details: [{ name: 'Todo lo de Comanda', text: 'Y además:' }, { name: 'Pantalla de cocina y barra', text: 'Los pedidos aparecen al momento y se marcan listos, sin gritos ni papelitos.' }, { name: 'Reservaciones y pedidos programados', text: 'Apartas la mesa y dejas listo el pedido de otro día.' }, { name: 'Pedidos desde tu sitio web', text: 'Los pedidos y reservaciones de tu menú en línea caen directo en tu caja.' }, { name: 'Costo y margen de cada platillo', text: 'Con la receta sabes cuánto te cuesta y cuánto te deja lo que vendes.' }, { name: 'Inventario que se descuenta solo', text: 'Cada venta baja tus insumos y te avisa cuando algo está por acabarse.' }, { name: 'Clientes y proveedores', text: 'Los datos de tus clientes a la mano y cada gasto ligado a su proveedor.' }, { name: 'Facturación electrónica', text: 'Tu cliente se factura solo con el QR de su ticket. 100 folios al mes.' }],
+    details: [{ name: 'Todo lo de Comanda', text: 'Y además:' }, { name: 'Pantalla de cocina y barra', text: 'Los pedidos aparecen al momento y se marcan listos, sin gritos ni papelitos.' }, { name: 'Reservaciones y pedidos programados', text: 'Apartas la mesa y dejas listo el pedido de otro día.' }, { name: 'Carta en línea con pedidos', text: 'Tu menú en una página con tu nombre: tu cliente pide desde su celular y el pedido cae en tu caja.' }, { name: 'Costo y margen de cada platillo', text: 'Con la receta sabes cuánto te cuesta y cuánto te deja lo que vendes.' }, { name: 'Inventario que se descuenta solo', text: 'Cada venta baja tus insumos y te avisa cuando algo está por acabarse.' }, { name: 'Clientes y proveedores', text: 'Los datos de tus clientes a la mano y cada gasto ligado a su proveedor.' }, { name: 'Facturación electrónica', text: 'Tu cliente se factura solo con el QR de su ticket. 100 folios al mes.' }],
   },
   TOTAL: {
     tier: 'TOTAL',
@@ -37,8 +37,10 @@ const IVA = 16;
 const TRIAL_DAYS = 14;
 // Descuento permanente para cada sucursal adicional de un dueño que ya paga otra.
 const BRANCH_DISCOUNT = 20;
-// Precio de lanzamiento activo salvo que se apague con QUADRE_PRECIO_LANZAMIENTO=0.
-const launchOn = () => process.env.QUADRE_PRECIO_LANZAMIENTO !== '0';
+// Precio de lanzamiento: para quien contrate antes del 1 de marzo de 2027 (hora de México). Quien ya contrató conserva su precio.
+// Se apaga antes con QUADRE_PRECIO_LANZAMIENTO=0 y la fecha se mueve con QUADRE_LANZAMIENTO_HASTA.
+const launchUntil = () => new Date(process.env.QUADRE_LANZAMIENTO_HASTA || '2027-03-01T06:00:00Z');
+const launchOn = () => process.env.QUADRE_PRECIO_LANZAMIENTO !== '0' && Date.now() < launchUntil().getTime();
 const priceOf = (tier) => (launchOn() ? PLANS[tier].launch : PLANS[tier].list);
 // Pago anual: se cobran 10 meses y se usan 12.
 const YEAR_MONTHS = 10;
@@ -49,7 +51,7 @@ const lookupKey = (tier, cycle = 'MES') => (cycle === 'ANUAL' ? `quadre_${tier.t
 const tierOfLookup = (key) => TIERS.find((tier) => String(key || '').startsWith(`quadre_${tier.toLowerCase()}_`)) || null;
 
 function catalog() {
-  return TIERS.map((tier) => ({ tier, name: PLANS[tier].name, tagline: PLANS[tier].tagline, features: PLANS[tier].features, details: PLANS[tier].details, list: PLANS[tier].list, price: priceOf(tier), yearly: yearlyOf(tier), launch: launchOn() }));
+  return TIERS.map((tier) => ({ tier, name: PLANS[tier].name, tagline: PLANS[tier].tagline, features: PLANS[tier].features, details: PLANS[tier].details, list: PLANS[tier].list, price: priceOf(tier), yearly: yearlyOf(tier), launch: launchOn(), launchUntil: launchOn() ? launchUntil().toISOString() : null }));
 }
 
 // Módulos que se contratan aparte del plan, en pesos al mes sin IVA. Cada uno dice en qué planes
@@ -57,6 +59,7 @@ function catalog() {
 const ADDONS = {
   FACTURACION: { id: 'FACTURACION', name: 'Facturación electrónica', price: 99, tiers: ['BASICO'], feature: 'facturacion', folios: 50, text: 'Tu cliente se factura solo con el QR de su ticket. 50 folios al mes.' },
   MONITOR: { id: 'MONITOR', name: 'Pantalla de cocina y barra', price: 99, tiers: ['BASICO'], feature: 'monitor', folios: 0, text: 'Los pedidos aparecen al momento en cocina y barra y se marcan listos.' },
+  CARTA: { id: 'CARTA', name: 'Carta en línea con pedidos', price: 99, tiers: ['BASICO'], feature: 'menuWeb', folios: 0, text: 'Tu menú en una página con tu nombre: tu cliente pide desde su celular y el pedido cae en tu caja.' },
   FOLIOS: { id: 'FOLIOS', name: '100 folios más', price: 99, tiers: ['PRO', 'TOTAL'], feature: null, folios: 100, text: '100 facturas más cada mes, además de las de tu plan.' },
 };
 const ADDON_IDS = Object.keys(ADDONS);

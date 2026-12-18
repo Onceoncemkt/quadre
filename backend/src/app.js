@@ -20,6 +20,7 @@ const { invoicingRouter } = require('./routes/invoicing');
 const { inventoryRouter } = require('./routes/inventory');
 const { onboardingRouter } = require('./routes/onboarding');
 const { branchesRouter } = require('./routes/branches');
+const { cartaRouter } = require('./routes/carta');
 const { planGate } = require('./lib/planGate');
 
 const app = express();
@@ -80,6 +81,7 @@ app.use(invoicingRouter);
 app.use(inventoryRouter);
 app.use(onboardingRouter);
 app.use(branchesRouter);
+app.use(cartaRouter);
 app.use(posRouter);
 
 app.use((err, _req, res, _next) => {
