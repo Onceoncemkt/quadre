@@ -209,6 +209,8 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
   const [categoryId, setCategoryId] = useState('')
   // Los productos más vendidos del mes, para la pestaña Frecuentes.
   const [frequent, setFrequent] = useState<string[]>([])
+  // La gerencia ve Menú solo si la administración le permitió agregar productos.
+  const [managerMenu, setManagerMenu] = useState(false)
   // Descuento al personal de esta sucursal si paga en la semana.
   const [staffPct, setStaffPct] = useState(50)
   const [picking, setPicking] = useState<MenuProduct | null>(null)
@@ -444,6 +446,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
         setTurn(floor.turn ?? null)
         setCategories(config.categories)
         setFrequent(config.frequent || [])
+        setManagerMenu(Boolean(config.managerAddsProducts))
         setStaffPct(config.staffDiscountPct ?? 50)
         setModifierGroups(config.modifierGroups)
         setPrint(config.print)
@@ -895,6 +898,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
     const config = await posApi.config(token, location.id)
     setCategories(config.categories)
     setFrequent(config.frequent || [])
+        setManagerMenu(Boolean(config.managerAddsProducts))
     setStaffPct(config.staffDiscountPct ?? 50)
     setModifierGroups(config.modifierGroups)
   }, [token, location])
@@ -1443,7 +1447,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
               ['/pos/ventas', 'Ventas'],
               ['/pos/gastos', 'Gastos'],
               ['/pos/nomina', 'Nómina'],
-              ...(canSetupRole(location?.role) ? [['/pos/menu', 'Menú']] : []),
+              ...(canSetupRole(location?.role) || (managerMenu && !staff) ? [['/pos/menu', 'Menú']] : []),
               ['/pos/clientes', 'Clientes'],
               ['/pos/config', 'Configuración'],
             ].map(([to, label]) => (
