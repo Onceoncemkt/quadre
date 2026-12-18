@@ -180,6 +180,9 @@ const css = `
 .q-plan li{padding:8px 0 8px 22px;position:relative;font-size:15.5px;border-top:1px solid var(--linea);}
 .q-plan.top li{border-top-color:var(--lineaD);}
 .q-plan li::before{content:'';position:absolute;left:0;top:16px;width:10px;height:10px;background:var(--cuadro);border:1px solid var(--tinta);}
+.q-plan li b{display:block;font-weight:700;}
+.q-plan li span{display:block;font-size:14.5px;line-height:1.4;color:var(--gris);margin-top:2px;}
+.q-plan.top li span{color:#C9D3D8;}
 .q-plan .q-btn{width:100%;}
 .q-letra{margin-top:20px;font-size:14.5px;color:var(--gris);max-width:760px;}
 
@@ -323,7 +326,7 @@ const plans = [
     para: 'Mostrador, cafetería y local pequeño',
     price: 249,
     list: 390,
-    features: ['Caja, turnos y corte', 'Mesas con mapa del salón', 'Meseros con PIN desde su celular', 'Comandas impresas por estación', 'Cuentas separadas, abonos y propinas', 'Para llevar y a domicilio', 'Descuentos y cortesías con autorización', 'Encuestas en cada cuenta'],
+    features: [{ name: 'Corte de caja guiado', text: 'Te dice cuánto efectivo debe haber y si la caja cuadró, turno por turno.' }, { name: 'Tu salón en pantalla', text: 'Ves qué mesa está libre, cuál sigue abierta y cuál ya pidió la cuenta.' }, { name: 'Meseros desde su celular', text: 'Toman la orden en la mesa con su PIN y llega sola a cocina y barra.' }, { name: 'Comandas por estación', text: 'Cada platillo se imprime donde se prepara: cocina, barra o parrilla.' }, { name: 'Cuentas por persona', text: 'Cada quien paga lo suyo, con abonos, pago mixto y propina.' }, { name: 'Para llevar y a domicilio', text: 'Los pedidos de mostrador y de reparto entran a la misma caja.' }, { name: 'Descuentos con autorización', text: 'Solo quien tú decides puede dar un descuento o una cortesía.' }, { name: 'Encuestas en el ticket', text: 'Tu cliente califica desde su celular y ves cómo atiende cada mesero.' }],
   },
   {
     tier: 'PRO',
@@ -332,7 +335,7 @@ const plans = [
     price: 449,
     list: 690,
     top: true,
-    features: ['Todo lo de Comanda', 'Monitor de cocina y barra', 'Reservaciones y pedidos programados', 'Clientes y proveedores', 'Menú en línea con pedidos', 'Recetas, costeo e inventario', 'Facturación electrónica con 100 folios al mes'],
+    features: [{ name: 'Todo lo de Comanda', text: 'Y además:' }, { name: 'Pantalla de cocina y barra', text: 'Los pedidos aparecen al momento y se marcan listos, sin gritos ni papelitos.' }, { name: 'Reservaciones y pedidos programados', text: 'Apartas la mesa y dejas listo el pedido de otro día.' }, { name: 'Pedidos desde tu sitio web', text: 'Los pedidos y reservaciones de tu menú en línea caen directo en tu caja.' }, { name: 'Costo y margen de cada platillo', text: 'Con la receta sabes cuánto te cuesta y cuánto te deja lo que vendes.' }, { name: 'Inventario que se descuenta solo', text: 'Cada venta baja tus insumos y te avisa cuando algo está por acabarse.' }, { name: 'Clientes y proveedores', text: 'Los datos de tus clientes a la mano y cada gasto ligado a su proveedor.' }, { name: 'Facturación electrónica', text: 'Tu cliente se factura solo con el QR de su ticket. 100 folios al mes.' }],
   },
   {
     tier: 'TOTAL',
@@ -340,7 +343,7 @@ const plans = [
     para: 'Control completo del dinero',
     price: 699,
     list: 1090,
-    features: ['Todo lo de Salón', 'Sobres y saldo de tarjeta', 'Cuentas con socios', 'Nómina con checador', 'Bitácora y alertas', 'Histórico de ventas', 'Facturación electrónica con 300 folios al mes'],
+    features: [{ name: 'Todo lo de Salón', text: 'Y además:' }, { name: 'Sobres para renta, luz y nómina', text: 'Apartas un poco cada noche y llegas a fin de mes con el dinero listo.' }, { name: 'Saldo de tarjeta', text: 'Sabes cuánto de lo cobrado con tarjeta ya te depositaron y cuánto se fue en comisiones.' }, { name: 'Cuentas con socios', text: 'Lo que cada socio puso y retiró, claro y al día.' }, { name: 'Nómina con checador', text: 'Subes el archivo de tu reloj y salen horas, retardos y lo que toca pagar.' }, { name: 'Bitácora y alertas', text: 'Cada cancelación, descuento, cortesía y reimpresión, con quién la hizo y a qué hora.' }, { name: 'Histórico año contra año', text: 'Comparas cada mes con el mismo del año pasado y ves si vas creciendo.' }, { name: 'Facturación electrónica', text: 'Tu cliente se factura solo con el QR de su ticket. 300 folios al mes.' }],
   },
 ]
 
@@ -368,7 +371,7 @@ const compare: Array<{ group: string; rows: Array<[string, Cell, Cell, Cell]> }>
       ['Encuestas en cada cuenta', true, true, true],
       ['Monitor de cocina y barra', false, true, true],
       ['Reservaciones y pedidos programados', false, true, true],
-      ['Menú en línea con pedidos', false, true, true],
+      ['Pedidos desde tu sitio web', false, true, true],
     ],
   },
   {
@@ -377,6 +380,7 @@ const compare: Array<{ group: string; rows: Array<[string, Cell, Cell, Cell]> }>
       ['Turnos y corte de caja', true, true, true],
       ['Descuentos y cortesías con autorización', true, true, true],
       ['Usuarios y dispositivos ilimitados', true, true, true],
+      ['Varias sucursales: ventas juntas y copia de menú', true, true, true],
       ['Clientes y proveedores', false, true, true],
       ['Recetas y costeo', false, true, true],
       ['Inventario con conteo y alertas de mínimo', false, true, true],
@@ -389,8 +393,8 @@ const compare: Array<{ group: string; rows: Array<[string, Cell, Cell, Cell]> }>
       ['Sobres y saldo de tarjeta', false, false, true],
       ['Cuentas con socios', false, false, true],
       ['Nómina con checador', false, false, true],
-      ['Bitácora y alertas', false, false, true],
-      ['Histórico de ventas', false, false, true],
+      ['Bitácora de cancelaciones, descuentos y reimpresiones', false, false, true],
+      ['Histórico de ventas año contra año', false, false, true],
     ],
   },
 ]
@@ -419,7 +423,7 @@ function Plans() {
             </p>
             <p className="q-antes">{yearly ? `Pagas 10 meses y usas 12: ahorras ${money(plan.price * 2)}.` : <>Precio regular: <s>{money(plan.list)}</s></>}</p>
             <ul>
-              {plan.features.map((feature) => <li key={feature}>{feature}</li>)}
+              {plan.features.map((item) => <li key={item.name}><b>{item.name}</b><span>{item.text}</span></li>)}
             </ul>
             <a className={`q-btn${plan.top ? ' lime' : ''}`} href={signup(plan.tier)}>Probar {plan.name} gratis</a>
           </article>
@@ -522,7 +526,7 @@ export default function App() {
                   <li><b>Ventas en vivo</b><span>Lo cobrado y lo que sigue abierto, desde donde estés.</span></li>
                   <li><b>Sobres y saldo de tarjeta</b><span>Renta, luz y nómina apartadas día con día.</span></li>
                   <li><b>Nómina con checador</b><span>Horas, retardos y pago, con el archivo de tu reloj.</span></li>
-                  <li><b>Bitácora y alertas</b><span>Cada cancelación y cortesía, con quién y por qué.</span></li>
+                  <li><b>Bitácora y alertas</b><span>Cada cancelación, descuento, cortesía y reimpresión, con quién la hizo y a qué hora.</span></li>
                   <li><b>Encuestas por mesero</b><span>Tu cliente califica desde el código de su cuenta y tú ves cómo atiende cada quien.</span></li>
                 </ul>
               </div>
@@ -617,7 +621,7 @@ export default function App() {
               </details>
               <details>
                 <summary>¿Puedo tener varias sucursales?</summary>
-                <p>Sí. Cada sucursal lleva su propio menú, sus mesas, su caja y su plan, y tú las ves todas desde una sola cuenta. La agregas desde Plan y pago y empieza con 14 días de prueba. Cada sucursal contrata su plan, y desde la segunda pagas 20% menos mientras mantengas las dos contratadas: dos sucursales en Salón son $449 y $359 al mes, más IVA.</p>
+                <p>Sí. Cada sucursal lleva su propio menú, sus mesas, su caja y su plan, y tú las ves todas desde una sola cuenta, con las ventas de todas en un mismo reporte. El menú de una se copia a otra en un paso. La agregas desde Plan y pago y empieza con 14 días de prueba. Cada sucursal contrata su plan, y desde la segunda pagas 20% menos mientras mantengas las dos contratadas: dos sucursales en Salón son $449 y $359 al mes, más IVA.</p>
               </details>
             </div>
           </div>

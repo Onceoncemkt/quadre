@@ -166,14 +166,16 @@ export function PlanPage() {
                     <h3>{plan.name}</h3>
                     <p className="pos-hint">{plan.tagline}</p>
                     <p className="pos-plan-price">
-                      <strong className="q-mono">{money.format(Math.round((yearly ? plan.yearly : plan.price) * (1 - off / 100)))}</strong>
+                      <strong>{money.format(Math.round((yearly ? plan.yearly : plan.price) * (1 - off / 100)))}</strong>
                       <span>{yearly ? ' al año + IVA' : ' al mes + IVA'}</span>
                       {yearly && <small>Pagas 10 meses y usas 12.</small>}
                       {off > 0 && !billing.subscribed && <small>Precio sin descuento: {money.format(yearly ? plan.yearly : plan.price)}.</small>}
                       {!yearly && plan.launch && plan.price < plan.list && <small>Precio de lanzamiento. Precio regular: {money.format(plan.list)}.</small>}
                     </p>
-                    <ul>
-                      {plan.features.map((feature) => <li key={feature}>{feature}</li>)}
+                    <ul className="pos-plan-features">
+                      {plan.details
+                        ? plan.details.map((item) => <li key={item.name}><b>{item.name}</b><span>{item.text}</span></li>)
+                        : plan.features.map((feature) => <li key={feature}><b>{feature}</b></li>)}
                     </ul>
                     {current ? (
                       <p className="pos-plan-current">Tu plan actual</p>

@@ -8,6 +8,8 @@ const PLANS = {
     launch: 249,
     tagline: 'Para mostrador, cafetería y local pequeño.',
     features: ['Caja, turnos y corte', 'Mesas con mapa del salón', 'Meseros con PIN desde su celular', 'Comandas impresas por estación', 'Cuentas separadas, abonos y propinas', 'Para llevar y a domicilio', 'Descuentos y cortesías con autorización', 'Encuestas en cada cuenta'],
+    // Cada función con lo que le resuelve al restaurante.
+    details: [{ name: 'Corte de caja guiado', text: 'Te dice cuánto efectivo debe haber y si la caja cuadró, turno por turno.' }, { name: 'Tu salón en pantalla', text: 'Ves qué mesa está libre, cuál sigue abierta y cuál ya pidió la cuenta.' }, { name: 'Meseros desde su celular', text: 'Toman la orden en la mesa con su PIN y llega sola a cocina y barra.' }, { name: 'Comandas por estación', text: 'Cada platillo se imprime donde se prepara: cocina, barra o parrilla.' }, { name: 'Cuentas por persona', text: 'Cada quien paga lo suyo, con abonos, pago mixto y propina.' }, { name: 'Para llevar y a domicilio', text: 'Los pedidos de mostrador y de reparto entran a la misma caja.' }, { name: 'Descuentos con autorización', text: 'Solo quien tú decides puede dar un descuento o una cortesía.' }, { name: 'Encuestas en el ticket', text: 'Tu cliente califica desde su celular y ves cómo atiende cada mesero.' }],
   },
   PRO: {
     tier: 'PRO',
@@ -15,7 +17,9 @@ const PLANS = {
     list: 690,
     launch: 449,
     tagline: 'Para restaurantes con meseros.',
-    features: ['Todo lo de Comanda', 'Monitor de cocina y barra', 'Reservaciones y pedidos programados', 'Clientes y proveedores', 'Menú en línea con pedidos', 'Recetas, costeo e inventario', 'Facturación electrónica con 100 folios al mes'],
+    features: ['Todo lo de Comanda', 'Monitor de cocina y barra', 'Reservaciones y pedidos programados', 'Clientes y proveedores', 'Pedidos desde tu sitio web', 'Recetas, costeo e inventario', 'Facturación electrónica con 100 folios al mes'],
+    // Cada función con lo que le resuelve al restaurante.
+    details: [{ name: 'Todo lo de Comanda', text: 'Y además:' }, { name: 'Pantalla de cocina y barra', text: 'Los pedidos aparecen al momento y se marcan listos, sin gritos ni papelitos.' }, { name: 'Reservaciones y pedidos programados', text: 'Apartas la mesa y dejas listo el pedido de otro día.' }, { name: 'Pedidos desde tu sitio web', text: 'Los pedidos y reservaciones de tu menú en línea caen directo en tu caja.' }, { name: 'Costo y margen de cada platillo', text: 'Con la receta sabes cuánto te cuesta y cuánto te deja lo que vendes.' }, { name: 'Inventario que se descuenta solo', text: 'Cada venta baja tus insumos y te avisa cuando algo está por acabarse.' }, { name: 'Clientes y proveedores', text: 'Los datos de tus clientes a la mano y cada gasto ligado a su proveedor.' }, { name: 'Facturación electrónica', text: 'Tu cliente se factura solo con el QR de su ticket. 100 folios al mes.' }],
   },
   TOTAL: {
     tier: 'TOTAL',
@@ -24,6 +28,8 @@ const PLANS = {
     launch: 699,
     tagline: 'Para llevar el control completo del dinero.',
     features: ['Todo lo de Salón', 'Sobres y saldo de tarjeta', 'Cuentas con socios', 'Nómina con checador', 'Bitácora y alertas', 'Histórico de ventas', 'Facturación electrónica con 300 folios al mes'],
+    // Cada función con lo que le resuelve al restaurante.
+    details: [{ name: 'Todo lo de Salón', text: 'Y además:' }, { name: 'Sobres para renta, luz y nómina', text: 'Apartas un poco cada noche y llegas a fin de mes con el dinero listo.' }, { name: 'Saldo de tarjeta', text: 'Sabes cuánto de lo cobrado con tarjeta ya te depositaron y cuánto se fue en comisiones.' }, { name: 'Cuentas con socios', text: 'Lo que cada socio puso y retiró, claro y al día.' }, { name: 'Nómina con checador', text: 'Subes el archivo de tu reloj y salen horas, retardos y lo que toca pagar.' }, { name: 'Bitácora y alertas', text: 'Cada cancelación, descuento, cortesía y reimpresión, con quién la hizo y a qué hora.' }, { name: 'Histórico año contra año', text: 'Comparas cada mes con el mismo del año pasado y ves si vas creciendo.' }, { name: 'Facturación electrónica', text: 'Tu cliente se factura solo con el QR de su ticket. 300 folios al mes.' }],
   },
 };
 const TIERS = Object.keys(PLANS);
@@ -43,7 +49,7 @@ const lookupKey = (tier, cycle = 'MES') => (cycle === 'ANUAL' ? `quadre_${tier.t
 const tierOfLookup = (key) => TIERS.find((tier) => String(key || '').startsWith(`quadre_${tier.toLowerCase()}_`)) || null;
 
 function catalog() {
-  return TIERS.map((tier) => ({ tier, name: PLANS[tier].name, tagline: PLANS[tier].tagline, features: PLANS[tier].features, list: PLANS[tier].list, price: priceOf(tier), yearly: yearlyOf(tier), launch: launchOn() }));
+  return TIERS.map((tier) => ({ tier, name: PLANS[tier].name, tagline: PLANS[tier].tagline, features: PLANS[tier].features, details: PLANS[tier].details, list: PLANS[tier].list, price: priceOf(tier), yearly: yearlyOf(tier), launch: launchOn() }));
 }
 
 // Desde qué plan está cada función. Lo que no aparece aquí viene en todos.

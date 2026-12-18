@@ -19,6 +19,7 @@ const { billingRouter, billingWebhook } = require('./routes/billing');
 const { invoicingRouter } = require('./routes/invoicing');
 const { inventoryRouter } = require('./routes/inventory');
 const { onboardingRouter } = require('./routes/onboarding');
+const { branchesRouter } = require('./routes/branches');
 const { planGate } = require('./lib/planGate');
 
 const app = express();
@@ -78,6 +79,7 @@ app.use(billingRouter);
 app.use(invoicingRouter);
 app.use(inventoryRouter);
 app.use(onboardingRouter);
+app.use(branchesRouter);
 app.use(posRouter);
 
 app.use((err, _req, res, _next) => {

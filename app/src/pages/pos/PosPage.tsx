@@ -1451,6 +1451,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
               ...(canSetupRole(location?.role) || (managerMenu && !staff) ? [['/pos/menu', 'Menú']] : []),
               ['/pos/clientes', 'Clientes'],
               ['/pos/config', 'Configuración'],
+              ...(auth.memberships.filter((item) => item.role === 'OWNER').length > 1 && !staff ? [['/pos/sucursales', 'Sucursales']] : []),
             ].map(([to, label]) => (
               <Link key={to} to={to} className="pos-nav-item" onClick={(event) => { event.preventDefault(); tryLeave(to) }}>{label}</Link>
             ))}
