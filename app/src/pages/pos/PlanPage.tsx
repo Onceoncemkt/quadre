@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link } from 'react-router-dom'
-import { addBranch, getBilling, openBillingPortal, startCheckout } from '../../lib/api'
+import { addBranch, removeBranch, getBilling, openBillingPortal, startCheckout } from '../../lib/api'
 import type { Billing } from '../../lib/api'
 import { usePosLocationId } from '../../lib/posLocation'
 import { useAuth } from '../../state/auth'
@@ -28,6 +28,8 @@ export function PlanPage() {
   const { token, memberships, refreshMe } = useAuth()
   const [locationId, setLocationId] = usePosLocationId()
   const [branchName, setBranchName] = useState('')
+  const [removing, setRemoving] = useState(false)
+  const [removeName, setRemoveName] = useState('')
   const membership = memberships.find((item) => item.business.locations.some((location) => location.id === locationId)) || memberships[0]
   const businessId = membership?.business.id || ''
   const [billing, setBilling] = useState<Billing | null>(null)
@@ -93,6 +95,26 @@ export function PlanPage() {
       setLocationId(created.location.id)
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'No se pudo crear la sucursal')
+    } finally {
+      setBusy('')
+    }
+  }
+
+  // Eliminar la sucursal que se está viendo: pide escribir su nombre y regresa a otra.
+  async function deleteBranch(event: FormEvent) {
+    event.preventDefault()
+    if (!token) return
+    setBusy('remove')
+    setError('')
+    try {
+      await removeBranch({ token, businessId, name: removeName })
+      setRemoving(false)
+      setRemoveName('')
+      setBilling(null)
+      setLocationId('')
+      await refreshMe()
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'No se pudo eliminar la sucursal')
     } finally {
       setBusy('')
     }
@@ -177,6 +199,20 @@ export function PlanPage() {
                   <input id="branch-name" type="text" maxLength={80} minLength={2} required placeholder="Nombre de la sucursal" value={branchName} onChange={(event) => setBranchName(event.target.value)} />
                   <button type="submit" className="pos-btn" disabled={Boolean(busy)}>{busy === 'branch' ? 'Creando…' : 'Agregar sucursal'}</button>
                 </form>
+                {memberships.filter((item) => item.role === 'OWNER').length > 1 && !billing.subscribed && (
+                  <div className="pos-plan-remove">
+                    {!removing && <button type="button" className="pos-link" onClick={() => { setRemoving(true); setRemoveName(''); setError('') }}>Eliminar la sucursal {membership.business.name}</button>}
+                    {removing && (
+                      <form className="pos-inline-form" onSubmit={deleteBranch}>
+                        <p className="pos-hint">Solo se elimina una sucursal sin ventas. Se borran su menú, sus mesas y su equipo, y no se puede deshacer. Escribe <strong>{membership.business.name}</strong> para confirmar.</p>
+                        <label className="pos-sr" htmlFor="remove-name">Nombre de la sucursal a eliminar</label>
+                        <input id="remove-name" type="text" maxLength={80} required placeholder={membership.business.name} value={removeName} onChange={(event) => setRemoveName(event.target.value)} />
+                        <button type="submit" className="pos-btn pos-btn-danger" disabled={Boolean(busy)}>{busy === 'remove' ? 'Eliminando…' : 'Eliminar sucursal'}</button>
+                        <button type="button" className="pos-btn" onClick={() => setRemoving(false)}>Cancelar</button>
+                      </form>
+                    )}
+                  </div>
+                )}
               </section>
             )}
           </>

@@ -4304,6 +4304,13 @@ a.pos-link {
   background: var(--sheet);
 }
 
+.pos-plan-remove {
+  margin-top: 8px;
+}
+
+.pos-plan-remove .pos-hint {
+  flex: 1 1 100%;
+
 /* Importar menú */
 .pos-import {
   display: grid;
