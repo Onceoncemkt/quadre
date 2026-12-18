@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link } from 'react-router-dom'
-import { addBranch, removeBranch, getBilling, openBillingPortal, startCheckout } from '../../lib/api'
+import { addAddon, addBranch, removeAddon, removeBranch, getBilling, openBillingPortal, startCheckout } from '../../lib/api'
+import { forgetPlanLocks } from '../../lib/plan'
 import type { Billing } from '../../lib/api'
 import { usePosLocationId } from '../../lib/posLocation'
 import { useAuth } from '../../state/auth'
@@ -36,6 +37,9 @@ export function PlanPage() {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState('')
   const [cycle, setCycle] = useState<'MES' | 'ANUAL'>('MES')
+  // Módulo que se está por contratar o quitar, en espera de confirmación.
+  const [addonAsk, setAddonAsk] = useState('')
+  const [addonDone, setAddonDone] = useState('')
   const paid = new URLSearchParams(window.location.search).get('pago') === 'listo'
   // El plan que la persona eligió en el sitio antes de registrarse.
   const wanted = (() => {
@@ -124,6 +128,24 @@ export function PlanPage() {
   if (!membership) {
     return <div className="pos-shell"><p className="pos-alert pos-alert-error">Tu cuenta no tiene un negocio asignado.</p></div>
   }
+  async function changeAddon(id: string, name: string, active: boolean) {
+    if (!token) return
+    setBusy(`addon-${id}`)
+    setError('')
+    setAddonDone('')
+    try {
+      const next = active ? await removeAddon({ token, businessId, addon: id }) : await addAddon({ token, businessId, addon: id })
+      setBilling(next)
+      forgetPlanLocks()
+      setAddonDone(active ? `Se quitó el módulo ${name}.` : `Módulo ${name} activo.`)
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'No se pudo cambiar el módulo')
+    } finally {
+      setBusy('')
+      setAddonAsk('')
+    }
+  }
+
   return (
     <div className="pos-shell">
       <header className="pos-top">
@@ -191,6 +213,49 @@ export function PlanPage() {
             {billing.subscribed && billing.canManage && <p className="pos-hint">Para cambiar de plan o cancelar, entra a "Administrar pago".</p>}
             {!billing.ready && billing.canManage && <p className="pos-hint">El pago en línea se activa en breve. Si quieres contratar hoy, escríbenos.</p>}
             <p className="pos-hint">Precio por sucursal, con usuarios y dispositivos ilimitados. Sin plazo forzoso: cancelas cuando quieras.</p>
+            {billing.addons && billing.addons.length > 0 && billing.reason !== 'CORTESIA' && (
+              <section className="pos-plan-addons" aria-label="Módulos">
+                <h3>Módulos</h3>
+                <p className="pos-hint">
+                  {billing.subscribed
+                    ? 'Súmalos a tu plan cuando los necesites. Se cobran en el mismo recibo y los quitas cuando quieras.'
+                    : billing.reason === 'PRUEBA'
+                      ? 'Durante la prueba ya los tienes. Al contratar tu plan podrás sumar los que quieras conservar.'
+                      : 'Se suman a un plan contratado. Elige primero tu plan.'}
+                </p>
+                {addonDone && <p className="pos-alert" role="status">{addonDone}</p>}
+                <ul className="pos-addon-list">
+                  {billing.addons.map((addon) => (
+                    <li key={addon.id}>
+                      <div>
+                        <b>{addon.name}</b>
+                        <span>{addon.text}</span>
+                      </div>
+                      <div className="pos-addon-side">
+                        <strong>{money.format(addon.price)}<small> al mes + IVA</small></strong>
+                        {addon.active && <span className="pos-addon-on">Activo</span>}
+                        {billing.subscribed && billing.canManage && addonAsk !== addon.id && (
+                          <button type="button" className={addon.active ? 'pos-link' : 'pos-btn'} disabled={Boolean(busy)} onClick={() => { setAddonAsk(addon.id); setAddonDone('') }}>{addon.active ? 'Quitar' : 'Agregar'}</button>
+                        )}
+                      </div>
+                      {addonAsk === addon.id && (
+                        <div className="pos-addon-confirm">
+                          <p className="pos-hint">
+                            {addon.active
+                              ? 'Deja de cobrarse y la función se apaga en este momento. Lo que no usaste del periodo se abona a tu siguiente recibo.'
+                              : 'Se cobra ahora a tu tarjeta guardada la parte que corresponde a lo que queda de tu periodo, y después va en el recibo de tu plan. Con pago anual se cobra por año, con los mismos 2 meses gratis.'}
+                          </p>
+                          <button type="button" className={`pos-btn ${addon.active ? 'pos-btn-danger' : 'pos-btn-primary'}`} disabled={Boolean(busy)} onClick={() => changeAddon(addon.id, addon.name, addon.active)}>
+                            {busy === `addon-${addon.id}` ? 'Un momento…' : addon.active ? 'Quitar módulo' : 'Confirmar y pagar'}
+                          </button>
+                          <button type="button" className="pos-btn" disabled={Boolean(busy)} onClick={() => setAddonAsk('')}>Cancelar</button>
+                        </div>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
             {billing.canManage && (
               <section className="pos-plan-branch" aria-label="Otra sucursal">
                 <h3>Otra sucursal</h3>

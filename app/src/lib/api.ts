@@ -1244,6 +1244,7 @@ export type Billing = {
   plans: PlanOption[]
   branchDiscount?: number
   locked?: Record<string, string>
+  addons?: Array<{ id: string; name: string; text: string; price: number; active: boolean }>
 }
 export async function getBilling({ token, businessId }: { token: string; businessId: string }) {
   return request<Billing>(`/businesses/${businessId}/billing`, { token })
@@ -1256,6 +1257,12 @@ export async function addBranch({ token, businessId, name }: { token: string; bu
 }
 export async function removeBranch({ token, businessId, name }: { token: string; businessId: string; name: string }) {
   return request<{ ok: true }>(`/businesses/${businessId}/branches`, { method: 'DELETE', token, body: { name } })
+}
+export async function addAddon({ token, businessId, addon }: { token: string; businessId: string; addon: string }) {
+  return request<Billing>(`/businesses/${businessId}/billing/addons`, { method: 'POST', token, body: { addon } })
+}
+export async function removeAddon({ token, businessId, addon }: { token: string; businessId: string; addon: string }) {
+  return request<Billing>(`/businesses/${businessId}/billing/addons/${addon}`, { method: 'DELETE', token })
 }
 export async function openBillingPortal({ token, businessId }: { token: string; businessId: string }) {
   return request<{ url: string }>(`/businesses/${businessId}/billing/portal`, { method: 'POST', token })

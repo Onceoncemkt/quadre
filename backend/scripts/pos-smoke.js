@@ -2378,6 +2378,13 @@ async function main() {
         const offPartners = await call('GET', `/locations/${location.id}/pos/partners`);
         const offBilling = await call('GET', `/businesses/${business.id}/billing`);
         process.env.QUADRE_CANDADOS = '1';
+        // Módulos: Comanda con el módulo de monitor y el de facturación abre esas funciones y suma folios.
+        const plansLib = require('../src/lib/plans');
+        const invoicingLib = require('../src/lib/invoicing');
+        const plain = await prisma.business.findUnique({ where: { id: business.id } });
+        const withAddons = { ...plain, addons: ['MONITOR', 'FACTURACION'] };
+        const addonNoSub = await call('POST', `/businesses/${business.id}/billing/addons`, { addon: 'MONITOR' });
+        const addonUnknown = await call('POST', `/businesses/${business.id}/billing/addons`, { addon: 'OTRO' });
         const basicPartners = await call('GET', `/locations/${location.id}/pos/partners`);
         const basicBooking = await call('POST', `/locations/${location.id}/pos/reservations`, {});
         const basicFloor = await call('GET', `/locations/${location.id}/pos/floor`);
@@ -2388,12 +2395,16 @@ async function main() {
         await prisma.business.update({ where: { id: business.id }, data: { status: 'TRIAL', plan: 'BASICO', trialEndsAt: new Date(Date.now() + 5 * 86400000) } });
         const trialPartners = await call('GET', `/locations/${location.id}/pos/partners`);
         check(
-          'candados por plan: apagados no frenan nada; encendidos, Comanda no entra a socios ni reservaciones pero sigue operando la sala con su enlace de meseros, el costeo va desde Salón, Salón sí reserva y no ve socios, durante la prueba se usa todo, y el precio anual son 10 meses',
+          'candados por plan: apagados no frenan nada; encendidos, Comanda no entra a socios ni reservaciones pero sigue operando la sala con su enlace de meseros, el costeo va desde Salón, Salón sí reserva y no ve socios, durante la prueba se usa todo, y el precio anual son 10 meses; los módulos de Comanda abren monitor y facturación con 50 folios, los folios extra suman 100, y un módulo no se agrega sin plan contratado',
           offPartners.status === 200 && Object.keys(offBilling.json.locked || {}).length === 0 &&
             basicPartners.status === 402 && basicPartners.json.code === 'PLAN' && basicPartners.json.plan === 'Dueño' && basicBooking.status === 402 && basicBooking.json.plan === 'Salón' && basicFloor.status === 200 &&
             basicBilling.json.locked?.sobres === 'Dueño' && basicBilling.json.locked?.monitor === 'Salón' && basicBilling.json.locked?.costeo === 'Salón' && basicBilling.json.locked?.inventario === 'Salón' && !basicBilling.json.locked?.enlaceMeseros &&
             basicBilling.json.plans?.length === 3 && basicBilling.json.plans.every((plan) => plan.yearly === plan.price * 10) &&
-            proPartners.status === 402 && proBooking.status !== 402 && trialPartners.status === 200,
+            proPartners.status === 402 && proBooking.status !== 402 && trialPartners.status === 200 &&
+            !plansLib.allows(plain, 'monitor') && plansLib.allows(withAddons, 'monitor') && plansLib.allows(withAddons, 'facturacion') && !plansLib.allows(withAddons, 'socios') &&
+            invoicingLib.foliosFor(plain) === 0 && invoicingLib.foliosFor(withAddons) === 50 && invoicingLib.foliosFor({ ...plain, plan: 'PRO', addons: ['FOLIOS'] }) === 200 &&
+            basicBilling.json.addons?.map((addon) => addon.id).join(',') === 'FACTURACION,MONITOR' && basicBilling.json.addons.every((addon) => addon.price === 99 && addon.active === false) &&
+            plansLib.addonOfLookup(plansLib.addonKey('FOLIOS', 'ANUAL')) === 'FOLIOS' && plansLib.tierOfLookup(plansLib.addonKey('MONITOR')) === null && [409, 503].includes(addonNoSub.status) && addonUnknown.status === 400,
           `${why(offPartners)} ${why(basicPartners)} ${why(basicBooking)} ${basicFloor.status} ${JSON.stringify(basicBilling.json.locked)} ${proPartners.status} ${proBooking.status} ${trialPartners.status}`,
         );
       } finally {

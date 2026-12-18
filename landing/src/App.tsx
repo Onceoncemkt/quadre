@@ -369,7 +369,7 @@ const compare: Array<{ group: string; rows: Array<[string, Cell, Cell, Cell]> }>
       ['Cuentas separadas, abonos y propinas', true, true, true],
       ['Para llevar y a domicilio', true, true, true],
       ['Encuestas en cada cuenta', true, true, true],
-      ['Monitor de cocina y barra', false, true, true],
+      ['Pantalla de cocina y barra', 'Módulo, $99', true, true],
       ['Reservaciones y pedidos programados', false, true, true],
       ['Pedidos desde tu sitio web', false, true, true],
     ],
@@ -384,7 +384,7 @@ const compare: Array<{ group: string; rows: Array<[string, Cell, Cell, Cell]> }>
       ['Clientes y proveedores', false, true, true],
       ['Recetas y costeo', false, true, true],
       ['Inventario con conteo y alertas de mínimo', false, true, true],
-      ['Facturación electrónica', 'Módulo, $99', '100 folios', '300 folios'],
+      ['Facturación electrónica', 'Módulo, $99: 50 folios', '100 folios', '300 folios'],
     ],
   },
   {
@@ -550,6 +550,7 @@ export default function App() {
             <p className="q-sub">Para los primeros 50 restaurantes, con el precio congelado durante 12 meses.</p>
             <Plans />
             <p className="q-letra">Precio por sucursal, en pesos mexicanos. Desde tu segunda sucursal, 20% menos en cada una. La prueba de 14 días incluye todas las funciones y empieza sin tarjeta. Sin plazo forzoso: cancelas cuando quieras desde tu cuenta.</p>
+            <p className="q-letra">Módulos que sumas a tu plan por $99 al mes cada uno: en Comanda, facturación electrónica con 50 folios y pantalla de cocina y barra; en Salón y Dueño, 100 folios de factura más.</p>
 
             <h3 className="q-display q-h3" id="comparativa">Qué incluye cada plan</h3>
             <div className="q-cmp" role="table" aria-label="Comparativa de planes">
