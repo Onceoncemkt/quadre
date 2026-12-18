@@ -13,6 +13,7 @@ import { PosNav } from './PosNav'
 import { ModifiersPanel } from './ModifiersPanel'
 import { CostingPanel } from './CostingPanel'
 import { InventoryPanel } from './InventoryPanel'
+import { MenuImport } from './MenuImport'
 import { getPosStaff } from '../../lib/posStaff'
 import { useAuth } from '../../state/auth'
 import { Toast } from './Toast'
@@ -976,6 +977,7 @@ export function ConfigPage({ section = 'config' }: { section?: 'menu' | 'cliente
         </p>
       )}
 
+      {canSetup && tab === 'menu' && token && businessId && location && <MenuImport token={token} businessId={businessId} onDone={async () => setConfig(await posApi.adminConfig(token, location.id))} />}
       {canSetup && tab === 'menu' && (
         <div className="pos-body">
           <section className="pos-card" aria-label="Categorías">
