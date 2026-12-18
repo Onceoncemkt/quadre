@@ -18,6 +18,7 @@ const RULES = [
   { re: /^\/locations\/([^/]+)\/pos\/reservations$/, feature: 'reservaciones', by: 'location', methods: WRITE },
   { re: /^\/pos\/web\/([^/]+)\/reservations$/, feature: 'reservaciones', by: 'webKey' },
   { re: /^\/locations\/([^/]+)\/pos\/carta$/, feature: 'menuWeb', by: 'location', methods: WRITE },
+  { re: /^\/businesses\/([^/]+)\/pos\/carta-photos\//, feature: 'menuWeb', by: 'business', methods: WRITE },
   { re: /^\/pos\/web\/([^/]+)\/orders$/, feature: 'menuWeb', by: 'webKey' },
   { re: /^\/locations\/([^/]+)\/pos\/web-key$/, feature: 'menuWeb', by: 'location', methods: WRITE },
   { re: /^\/pos\/stations\/([^/]+)\/tickets$/, feature: 'monitor', by: 'station' },

@@ -6,7 +6,7 @@ const rateLimit = require('express-rate-limit');
 const { z } = require('zod');
 const { prisma } = require('../lib/prisma');
 const { allows } = require('../lib/plans');
-const { HttpError, handler, posAuth, requireLocationAccess, managerRoles, setupRoles, createWebOrder, isSoldOut, soldToday, openTurnOf, turnIsStale } = require('./pos');
+const { HttpError, handler, posAuth, requireLocationAccess, requireBusinessAccess, managerRoles, setupRoles, createWebOrder, isSoldOut, soldToday, openTurnOf, turnIsStale } = require('./pos');
 
 const cartaRouter = express.Router();
 // Tope de pedidos por conexión, para que nadie inunde la caja.
@@ -58,7 +58,7 @@ const menuOf = (businessId) =>
       products: {
         where: { active: true },
         orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
-        include: { modifierGroups: { orderBy: { sortOrder: 'asc' }, include: { group: { include: { options: { where: { active: true }, orderBy: { sortOrder: 'asc' } } } } } } },
+        include: { photo: { select: { updatedAt: true } }, modifierGroups: { orderBy: { sortOrder: 'asc' }, include: { group: { include: { options: { where: { active: true }, orderBy: { sortOrder: 'asc' } } } } } } },
       },
     },
   });
@@ -90,6 +90,8 @@ cartaRouter.get(
             name: product.name,
             price: money(product.price),
             soldOut: isSoldOut(product),
+            // Versión de la foto, para que el navegador pida la nueva cuando cambie.
+            photo: product.photo ? product.photo.updatedAt.getTime() : null,
             groups: product.modifierGroups
               .filter((link) => link.group.active && link.group.options.length > 0)
               .map((link) => ({ id: link.group.id, name: link.group.name, min: link.group.minSelect, max: link.group.maxSelect, options: link.group.options.map((option) => ({ id: option.id, name: option.name, price: money(option.priceDelta) })) })),
@@ -97,6 +99,75 @@ cartaRouter.get(
         }))
         .filter((category) => category.products.length > 0),
     });
+  }),
+);
+
+// ---------- Fotos de los productos ----------
+const PHOTO_MAX = 220 * 1024;
+// Solo imágenes de verdad: se reconoce por sus primeros bytes, no por lo que diga quien la manda.
+function imageKind(buffer) {
+  if (buffer.length > 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) return 'image/jpeg';
+  if (buffer.length > 8 && buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'image/png';
+  if (buffer.length > 12 && buffer.subarray(0, 4).toString('latin1') === 'RIFF' && buffer.subarray(8, 12).toString('latin1') === 'WEBP') return 'image/webp';
+  return null;
+}
+
+// Productos del negocio con su foto, para administrarlas.
+cartaRouter.get(
+  '/businesses/:businessId/pos/carta-photos',
+  posAuth,
+  handler(async (req, res) => {
+    await requireBusinessAccess(req.userId, req.params.businessId, managerRoles);
+    const categories = await prisma.menuCategory.findMany({
+      where: { businessId: req.params.businessId, active: true },
+      orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
+      include: { products: { where: { active: true }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }], select: { id: true, name: true, photo: { select: { updatedAt: true } } } } },
+    });
+    res.json({ ok: true, categories: categories.filter((category) => category.products.length > 0).map((category) => ({ id: category.id, name: category.name, products: category.products.map((product) => ({ id: product.id, name: product.name, photo: product.photo ? product.photo.updatedAt.getTime() : null })) })) });
+  }),
+);
+
+async function ownProduct(req) {
+  await requireBusinessAccess(req.userId, req.params.businessId, setupRoles);
+  const product = await prisma.menuProduct.findFirst({ where: { id: req.params.productId, businessId: req.params.businessId }, select: { id: true } });
+  if (!product) throw new HttpError(404, 'Producto no encontrado');
+  return product;
+}
+
+cartaRouter.put(
+  '/businesses/:businessId/pos/carta-photos/:productId',
+  posAuth,
+  handler(async (req, res) => {
+    const product = await ownProduct(req);
+    const match = /^data:image\/[a-z+]+;base64,([A-Za-z0-9+/=]+)$/.exec(String(req.body?.image || ''));
+    if (!match) throw new HttpError(400, 'Elige una foto en JPG, PNG o WebP');
+    const data = Buffer.from(match[1], 'base64');
+    const mime = imageKind(data);
+    if (!mime) throw new HttpError(400, 'Elige una foto en JPG, PNG o WebP');
+    if (data.length > PHOTO_MAX) throw new HttpError(413, 'La foto pesa demasiado. Prueba con otra o recórtala.');
+    const saved = await prisma.menuPhoto.upsert({ where: { productId: product.id }, create: { productId: product.id, data, mime }, update: { data, mime } });
+    res.json({ ok: true, photo: saved.updatedAt.getTime() });
+  }),
+);
+
+cartaRouter.delete(
+  '/businesses/:businessId/pos/carta-photos/:productId',
+  posAuth,
+  handler(async (req, res) => {
+    const product = await ownProduct(req);
+    await prisma.menuPhoto.deleteMany({ where: { productId: product.id } });
+    res.json({ ok: true, photo: null });
+  }),
+);
+
+// La foto, tal cual, para la carta. Pública: la dirección lleva la versión, así que se puede guardar un buen rato.
+cartaRouter.get(
+  '/carta/photo/:productId',
+  handler(async (req, res) => {
+    const photo = await prisma.menuPhoto.findUnique({ where: { productId: req.params.productId } });
+    if (!photo) throw new HttpError(404, 'Sin foto');
+    res.set({ 'Content-Type': photo.mime, 'Cache-Control': 'public, max-age=604800, immutable', 'Cross-Origin-Resource-Policy': 'cross-origin', 'X-Content-Type-Options': 'nosniff' });
+    res.end(Buffer.from(photo.data));
   }),
 );
 

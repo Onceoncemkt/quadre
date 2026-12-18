@@ -4780,3 +4780,47 @@ a.pos-link {
     gap: 8mm;
   }
 }
+
+/* Fotos de la carta */
+.pos-photo-block h2 {
+  margin: 8px 0 4px;
+  font-size: 20px;
+}
+
+.pos-photo-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.pos-photo-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.pos-photo-list img,
+.pos-photo-empty {
+  width: 72px;
+  height: 72px;
+  flex: none;
+  border-radius: 10px;
+  object-fit: cover;
+  background: var(--rule);
+}
+
+.pos-photo-list strong {
+  flex: 1 1 180px;
+}
+
+.pos-photo-list label.pos-btn {
+  cursor: pointer;
+}
+
+.pos-photo-list label.pos-btn:focus-within {
+  outline: 3px solid var(--ink);
+  outline-offset: 2px;
+}
