@@ -1254,6 +1254,9 @@ export async function startCheckout({ token, businessId, plan, cycle = 'MES' }: 
 export async function addBranch({ token, businessId, name }: { token: string; businessId: string; name: string }) {
   return request<{ business: { id: string; name: string }; location: { id: string; name: string } }>(`/businesses/${businessId}/branches`, { method: 'POST', token, body: { name } })
 }
+export async function removeBranch({ token, businessId, name }: { token: string; businessId: string; name: string }) {
+  return request<{ ok: true }>(`/businesses/${businessId}/branches`, { method: 'DELETE', token, body: { name } })
+}
 export async function openBillingPortal({ token, businessId }: { token: string; businessId: string }) {
   return request<{ url: string }>(`/businesses/${businessId}/billing/portal`, { method: 'POST', token })
 }

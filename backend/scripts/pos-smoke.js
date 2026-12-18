@@ -1836,8 +1836,17 @@ async function main() {
         branchToCharge([]),
       ];
       const branchOwner = await prisma.membership.count({ where: { businessId: branch.json.business?.id || '', role: 'OWNER', user: { email: newEmail } } });
+      // Eliminar: pide el nombre exacto, no deja borrar la que tiene plan contratado ni una ajena, y la vacía sí se va.
+      const dropUrl = `/businesses/${branch.json.business?.id}/branches`;
+      const dropWrong = await call('DELETE', dropUrl, { name: 'Otro nombre' }, signup.json.token);
+      const dropPaid = await call('DELETE', `/businesses/${signup.json.business?.id}/branches`, { name: signup.json.business?.name }, signup.json.token);
+      const dropForeign = await call('DELETE', `/businesses/${business.id}/branches`, { name: business.name }, signup.json.token);
+      const dropped = await call('DELETE', dropUrl, { name: branchName.toUpperCase() }, signup.json.token);
+      const droppedGone = await prisma.business.count({ where: { id: branch.json.business?.id || '' } });
+      await prisma.business.update({ where: { id: signup.json.business?.id }, data: { status: 'TRIAL', stripeSubId: null } });
+      const dropLast = await call('DELETE', `/businesses/${signup.json.business?.id}/branches`, { name: signup.json.business?.name }, signup.json.token);
       try {
-        if (branch.json.business?.id) await prisma.business.delete({ where: { id: branch.json.business.id } });
+        if (branch.json.business?.id) await prisma.business.deleteMany({ where: { id: branch.json.business.id } });
         await prisma.business.delete({ where: { id: signup.json.business?.id } });
         await prisma.user.delete({ where: { email: newEmail } });
       } catch {
@@ -1845,10 +1854,11 @@ async function main() {
       }
       staffToken = billingStaff;
       check(
-        'sucursales: el dueño abre otra sucursal que queda como negocio aparte, a su nombre y con sus propios 14 días de prueba y su plan; no se repite el nombre, pide nombre y nadie la abre en un negocio ajeno; cuando la primera ya paga, la adicional contrata con 20% de descuento, y si la de precio completo deja de pagar, la más antigua que queda pierde el descuento',
+        'sucursales: el dueño abre otra sucursal que queda como negocio aparte, a su nombre y con sus propios 14 días de prueba y su plan; no se repite el nombre, pide nombre y nadie la abre en un negocio ajeno; cuando la primera ya paga, la adicional contrata con 20% de descuento, y si la de precio completo deja de pagar, la más antigua que queda pierde el descuento; una sucursal vacía se elimina escribiendo su nombre, pero no la que tiene plan contratado, ni una ajena, ni la última',
         branch.status === 201 && Boolean(branch.json.location?.id) && branchAgain.status === 409 && branchEmpty.status === 400 && branchForeign.status === 403 &&
-          branchBilling.status === 200 && branchBilling.json.reason === 'PRUEBA' && branchBilling.json.daysLeft === 14 && branchBilling.json.subscribed === false && branchBilling.json.canManage === true && branchBilling.json.branchDiscount === 0 && branchDiscounted.json.branchDiscount === 20 && firstBilling.json.branchDiscount === 0 && JSON.stringify(rebalance) === JSON.stringify(['b', null, 'b', null]) && branchOwner === 1,
-        JSON.stringify({ alta: branch.status, repetida: branchAgain.status, vacia: branchEmpty.status, ajena: branchForeign.status, plan: [branchBilling.status, branchBilling.json.reason, branchBilling.json.daysLeft], dueno: branchOwner, reacomodo: rebalance, descuento: [branchBilling.json.branchDiscount, branchDiscounted.json.branchDiscount, firstBilling.json.branchDiscount] }),
+          branchBilling.status === 200 && branchBilling.json.reason === 'PRUEBA' && branchBilling.json.daysLeft === 14 && branchBilling.json.subscribed === false && branchBilling.json.canManage === true && branchBilling.json.branchDiscount === 0 && branchDiscounted.json.branchDiscount === 20 && firstBilling.json.branchDiscount === 0 && JSON.stringify(rebalance) === JSON.stringify(['b', null, 'b', null]) && branchOwner === 1 &&
+          dropWrong.status === 400 && dropPaid.status === 409 && dropForeign.status === 403 && dropped.status === 200 && droppedGone === 0 && dropLast.status === 409,
+        JSON.stringify({ alta: branch.status, repetida: branchAgain.status, vacia: branchEmpty.status, ajena: branchForeign.status, plan: [branchBilling.status, branchBilling.json.reason, branchBilling.json.daysLeft], dueno: branchOwner, eliminar: [dropWrong.status, dropPaid.status, dropForeign.status, dropped.status, droppedGone, dropLast.status], reacomodo: rebalance, descuento: [branchBilling.json.branchDiscount, branchDiscounted.json.branchDiscount, firstBilling.json.branchDiscount] }),
       );
       check(
         'plan y pago: un registro nuevo arranca con 14 días de prueba y sin bloqueo; cada negocio ve sus tres planes con precio y solo su propia cuenta; un plan que no existe no se contrata, y el aviso de pago sin firma no se acepta',

@@ -4303,3 +4303,11 @@ a.pos-link {
   border-radius: 8px;
   background: var(--sheet);
 }
+
+.pos-plan-remove {
+  margin-top: 8px;
+}
+
+.pos-plan-remove .pos-hint {
+  flex: 1 1 100%;
+}
