@@ -13,6 +13,9 @@ import { NominaPage } from './pages/pos/NominaPage'
 import { PlanPage } from './pages/pos/PlanPage'
 import { SucursalesPage } from './pages/pos/SucursalesPage'
 import { CartaPage } from './pages/carta/CartaPage'
+import { CartaQrPage } from './pages/pos/CartaQrPage'
+import { DemoPage } from './pages/DemoPage'
+import { StatusBars } from './components/StatusBars'
 import { PlanPageLock } from './pages/pos/PlanLock'
 import { FacturaPage } from './pages/FacturaPage'
 import { RegisterPage } from './pages/RegisterPage'
@@ -27,6 +30,7 @@ function App() {
   }, [bannerVisible])
   return (
     <>
+      <StatusBars />
       <Routes>
         {/* Por ahora Quadre abre directo en el punto de venta; el resto sigue en /app. */}
         <Route path="/" element={<Navigate to="/pos" replace />} />
@@ -43,6 +47,15 @@ function App() {
         <Route path="/m/:code" element={<TerminalPage />} />
         <Route path="/factura/:orderId" element={<FacturaPage />} />
         <Route path="/carta/:slug" element={<CartaPage />} />
+        <Route path="/demo" element={<DemoPage />} />
+        <Route
+          path="/pos/carta-qr"
+          element={
+            <ProtectedRoute>
+              <CartaQrPage />
+            </ProtectedRoute>
+          }
+        />
         <Route
           path="/pos/gastos"
           element={

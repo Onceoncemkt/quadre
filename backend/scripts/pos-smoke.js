@@ -1079,14 +1079,22 @@ async function main() {
       const cartaList = await call('GET', `/locations/${location.id}/pos/web-orders`);
       const cartaRow = cartaList.json.orders?.find((row) => row.code === cartaSent.json.code);
       await call('POST', `/pos/web-orders/${cartaRow?.id}/reject`);
+      // Desde la mesa: el código QR liga el pedido a la mesa y no pide nombre ni teléfono.
+      const qrTable = await prisma.posTable.findFirst({ where: { active: true, area: { locationId: location.id, active: true } } });
+      const cartaAtTable = await call('GET', `/carta/public/${slug}?mesa=${qrTable?.id}`, null, null);
+      const cartaNoTable = await call('POST', `/carta/public/${slug}/orders`, { mode: 'MESA', lines: cartaBody.lines }, null);
+      const cartaFromTable = await call('POST', `/carta/public/${slug}/orders`, { mode: 'MESA', tableId: qrTable?.id, lines: cartaBody.lines }, null);
+      const tableRow = (await call('GET', `/locations/${location.id}/pos/web-orders`)).json.orders?.find((row) => row.code === cartaFromTable.json.code);
+      await call('POST', `/pos/web-orders/${tableRow?.id}/reject`);
       const cartaShut = await call('PUT', `/locations/${location.id}/pos/carta`, { on: false });
       const cartaGone = await call('GET', `/carta/public/${slug}`, null, null);
       staffToken = held;
       check(
-        'carta en línea: apagada no existe; encendida muestra el menú de hoy con precios y opciones, el pedido pide nombre, teléfono y dirección si es a domicilio, cobra el precio del menú y llega a Sala a esperar que lo acepten',
+        'carta en línea: apagada no existe; encendida muestra el menú de hoy con precios y opciones, el pedido pide nombre, teléfono y dirección si es a domicilio, cobra el precio del menú y llega a Sala a esperar que lo acepten; con el código de una mesa el pedido va a esa mesa sin pedir datos',
         cartaOff.status === 404 && cartaOn.status === 200 && cartaOn.json.on === true && cartaOn.json.url?.endsWith(`/carta/${slug}`) && carta.status === 200 && carta.json.open === true && Boolean(simple) &&
           cartaNoPhone.status === 400 && cartaNoAddress.status === 400 && cartaGhost.status === 409 && cartaSent.status === 201 && cartaSent.json.total === (Number(simple.price) * 2).toFixed(2) &&
-          cartaRow?.customerName === 'Rosa' && cartaRow?.total === cartaSent.json.total && cartaRow?.mode === 'RECOGER' && String(cartaRow?.notes || '').includes('7751234567') && cartaShut.json.on === false && cartaGone.status === 404,
+          cartaRow?.customerName === 'Rosa' && cartaRow?.total === cartaSent.json.total && cartaRow?.mode === 'RECOGER' && String(cartaRow?.notes || '').includes('7751234567') && cartaShut.json.on === false && cartaGone.status === 404 &&
+          cartaAtTable.json.table?.name === qrTable?.name && cartaNoTable.status === 400 && cartaFromTable.status === 201 && tableRow?.mode === 'MESA' && tableRow?.customerName === qrTable?.name,
         `${cartaOff.status} ${why(cartaOn)} ${carta.status} ${carta.json.open} ${cartaNoPhone.status} ${cartaNoAddress.status} ${cartaGhost.status} ${why(cartaSent)} ${JSON.stringify(cartaRow || null).slice(0, 200)} ${cartaGone.status}`,
       );
     }
@@ -1940,6 +1948,28 @@ async function main() {
         mine.status === 200 && (mine.json.plans || []).map((plan) => plan.name).join(',') === 'Comanda,Salón,Dueño' && mine.json.canManage === true && badPlan.status === 400 && (noStripe === null || noStripe.status === 503) &&
           [400, 503].includes(hook.status) && signup.status === 201 && fresh.status === 200 && fresh.json.reason === 'PRUEBA' && fresh.json.daysLeft === 14 && fresh.json.blocked === false && foreign.status === 403,
         JSON.stringify({ mio: mine.status, planes: (mine.json.plans || []).length, malo: badPlan.status, sinStripe: noStripe?.status, aviso: hook.status, registro: signup.status, nuevo: [fresh.status, fresh.json.reason, fresh.json.daysLeft], ajeno: foreign.status }),
+      );
+    }
+
+    console.log('\nDemostración');
+    {
+      const { removeDemo } = require('../src/routes/demo');
+      const demo = await call('POST', '/demo/start', {}, null);
+      const demoMe = await call('GET', '/me', null, demo.json.token || 'x');
+      const demoPlace = demoMe.json.memberships?.[0]?.business;
+      const demoFloor = await call('GET', `/locations/${demoPlace?.locations?.[0]?.id}/pos/floor`, null, demo.json.token || 'x');
+      const demoSales = await call('GET', `/locations/${demoPlace?.locations?.[0]?.id}/pos/sales`, null, demo.json.token || 'x');
+      const demoTables = (demoFloor.json.areas || []).flatMap((area) => area.tables);
+      const demoRow = await prisma.business.findUnique({ where: { id: demoPlace?.id || '' } });
+      if (demoRow) await removeDemo(demoRow);
+      const demoGone = await prisma.business.findUnique({ where: { id: demoPlace?.id || '' } });
+      const demoUsers = await prisma.user.count({ where: { email: demoMe.json.user?.email || 'x' } });
+      check(
+        'demostración: sin registrarse se abre un restaurante de ejemplo propio, con su menú, sus mesas en el mapa, el turno abierto, cuentas cobradas y mesas a medio servicio; al vencer se borra con todo y su usuario',
+        demo.status === 201 && demo.json.complete === true && demoMe.status === 200 && demoMe.json.user?.email?.endsWith('@demo.quadre.mx') && demoPlace?.name === 'Casa Olmo' &&
+          demoTables.length === 9 && demoTables.filter((table) => table.order).length === 2 && demoTables.every((table) => table.posX !== null) && Boolean(demoFloor.json.turn) &&
+          demoSales.status === 200 && demoSales.json.byMethod?.length === 3 && demoGone === null && demoUsers === 0,
+        `${why(demo)} ${demo.json.complete} ${demoMe.status} ${demoTables.length} ${demoTables.filter((table) => table.order).length} ${Boolean(demoFloor.json.turn)} ${JSON.stringify(demoSales.json).slice(0, 160)}`,
       );
     }
 

@@ -468,9 +468,9 @@ export default function App() {
             </p>
             <div className="q-cta">
               <a className="q-btn big" href={signup()}>Empieza gratis 14 días</a>
-              <a className="q-btn big line" href="#planes">Ver planes</a>
+              <a className="q-btn big line" href={`${APP}/demo`}>Probar la demo</a>
             </div>
-            <p className="q-note">Sin tarjeta para empezar. Usuarios y dispositivos ilimitados en todos los planes.</p>
+            <p className="q-note">La demo abre un restaurante de ejemplo sin registrarte. Sin tarjeta para empezar y con usuarios ilimitados en todos los planes.</p>
           </div>
           <TableDemo />
         </section>

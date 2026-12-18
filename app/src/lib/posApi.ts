@@ -581,9 +581,10 @@ export type MenuCopyPreview = { create: number; newCategories: number; newGroups
 export type CartaOption = { id: string; name: string; price: string }
 export type CartaGroup = { id: string; name: string; min: number; max: number; options: CartaOption[] }
 export type CartaProduct = { id: string; name: string; price: string; soldOut: boolean; groups: CartaGroup[] }
-export type CartaMenu = { name: string; address: string | null; open: boolean; categories: Array<{ id: string; name: string; products: CartaProduct[] }> }
-export type CartaOrder = { mode: 'RECOGER' | 'DOMICILIO'; name: string; phone: string; address?: string; reference?: string; payment: 'Efectivo' | 'Tarjeta' | 'Transferencia'; cashWith?: string; notes?: string; lines: Array<{ productId: string; quantity: number; optionIds: string[]; note?: string }> }
-export const publicCarta = (slug: string) => publicRequest<CartaMenu>('GET', `/carta/public/${encodeURIComponent(slug)}`)
+export type CartaMenu = { table?: { id: string; name: string } | null; name: string; address: string | null; open: boolean; categories: Array<{ id: string; name: string; products: CartaProduct[] }> }
+export type CartaOrder = { mode: 'RECOGER' | 'DOMICILIO' | 'MESA'; tableId?: string; name?: string; phone?: string; address?: string; reference?: string; payment?: 'Efectivo' | 'Tarjeta' | 'Transferencia'; cashWith?: string; notes?: string; lines: Array<{ productId: string; quantity: number; optionIds: string[]; note?: string }> }
+export const publicCarta = (slug: string, tableId = '') => publicRequest<CartaMenu>('GET', `/carta/public/${encodeURIComponent(slug)}${tableId ? `?mesa=${encodeURIComponent(tableId)}` : ''}`)
+export const startDemo = () => publicRequest<{ token: string; complete: boolean; hours: number }>('POST', '/demo/start', {})
 export const sendCartaOrder = (slug: string, order: CartaOrder) => publicRequest<{ code: string; total: string }>('POST', `/carta/public/${encodeURIComponent(slug)}/orders`, order)
 export type FirstSteps = { steps: Array<{ id: string; done: boolean; count: number }>; printers: number; done: boolean }
 export type StockRow = { itemId: string; name: string; unit: SupplyUnit; category: string | null; expected: number; used: number; minimum: number | null; low: boolean; cost: number; value: number; countedAt: string }

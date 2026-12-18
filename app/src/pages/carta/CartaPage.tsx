@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
-import { useParams } from 'react-router-dom'
+import { useParams, useSearchParams } from 'react-router-dom'
 import { publicCarta, sendCartaOrder } from '../../lib/posApi'
 import type { CartaMenu, CartaOrder, CartaProduct } from '../../lib/posApi'
 import './carta.css'
@@ -16,6 +16,8 @@ const rule = (min: number, max: number) => (min > 0 ? (max === min ? `Elige ${mi
 // Carta pública de un restaurante: el menú de hoy y el pedido para recoger o a domicilio.
 export function CartaPage() {
   const { slug = '' } = useParams()
+  const [search] = useSearchParams()
+  const tableParam = search.get('mesa') || ''
   const [menu, setMenu] = useState<CartaMenu | null>(null)
   const [missing, setMissing] = useState('')
   const [lines, setLines] = useState<Line[]>([])
@@ -32,7 +34,7 @@ export function CartaPage() {
 
   useEffect(() => {
     let cancelled = false
-    publicCarta(slug)
+    publicCarta(slug, tableParam)
       .then((data) => {
         if (cancelled) return
         setMenu(data)
@@ -44,7 +46,10 @@ export function CartaPage() {
     return () => {
       cancelled = true
     }
-  }, [slug])
+  }, [slug, tableParam])
+
+  // Con el código de una mesa, el pedido va a la cuenta de esa mesa.
+  const table = menu?.table || null
 
   const total = useMemo(() => lines.reduce((sum, line) => sum + line.unit * line.quantity, 0), [lines])
   const count = lines.reduce((sum, line) => sum + line.quantity, 0)
@@ -90,7 +95,13 @@ export function CartaPage() {
     setBusy(true)
     setError('')
     try {
-      const reply = await sendCartaOrder(slug, {
+      const reply = await sendCartaOrder(slug, table ? {
+        mode: 'MESA',
+        tableId: table.id,
+        ...(form.name.trim() ? { name: form.name.trim() } : {}),
+        ...(form.notes.trim() ? { notes: form.notes.trim() } : {}),
+        lines: lines.map((line) => ({ productId: line.product.id, quantity: line.quantity, optionIds: line.optionIds, ...(line.note ? { note: line.note } : {}) })),
+      } : {
         mode,
         name: form.name.trim(),
         phone: form.phone.trim(),
@@ -121,16 +132,16 @@ export function CartaPage() {
       <header className="carta-head">
         <div className="carta-wrap">
           <h1>{menu.name}</h1>
-          {menu.address && <p>{menu.address}</p>}
+          {table ? <p>Estás en {table.name}. Tu pedido llega a tu mesero.</p> : menu.address && <p>{menu.address}</p>}
         </div>
       </header>
 
       {step === 'listo' && sent && (
         <div className="carta-wrap carta-done">
-          <h2>Recibimos tu pedido</h2>
-          <p className="carta-code">{sent.code}</p>
-          <p>Total: <strong>{money.format(Number(sent.total))}</strong>. {mode === 'DOMICILIO' ? 'Si hay costo de envío, te lo confirmamos por teléfono.' : 'Menciona este código al recoger.'}</p>
-          <p className="carta-soft">El restaurante lo está revisando. Si necesita confirmar algo, te llama al número que dejaste.</p>
+          <h2>{table ? 'Tu mesero ya tiene tu pedido' : 'Recibimos tu pedido'}</h2>
+          {!table && <p className="carta-code">{sent.code}</p>}
+          <p>Total: <strong>{money.format(Number(sent.total))}</strong>. {table ? `Se suma a la cuenta de ${table.name}.` : mode === 'DOMICILIO' ? 'Si hay costo de envío, te lo confirmamos por teléfono.' : 'Menciona este código al recoger.'}</p>
+          <p className="carta-soft">{table ? 'En cuanto lo acepte sale a cocina. Puedes pedir algo más después.' : 'El restaurante lo está revisando. Si necesita confirmar algo, te llama al número que dejaste.'}</p>
           <button type="button" className="carta-btn" onClick={() => { setStep('menu'); setSent(null) }}>Volver a la carta</button>
         </div>
       )}
@@ -195,6 +206,13 @@ export function CartaPage() {
           {lines.length === 0 && <p className="carta-soft">Tu pedido está vacío.</p>}
           <p className="carta-total"><span>Total</span><strong>{money.format(total)}</strong></p>
 
+          {table && (
+            <>
+              <label>Tu nombre (opcional)<input maxLength={60} autoComplete="given-name" {...field('name')} /></label>
+              <label>Notas para tu mesero (opcional)<input maxLength={300} {...field('notes')} /></label>
+            </>
+          )}
+          {!table && (<>
           <fieldset>
             <legend>¿Cómo lo quieres?</legend>
             <div className="carta-choice">
@@ -222,8 +240,9 @@ export function CartaPage() {
           </fieldset>
           {payment === 'Efectivo' && <label>¿Con cuánto pagas? (opcional)<input inputMode="numeric" maxLength={20} placeholder="Para llevarte cambio" {...field('cashWith')} /></label>}
           <label>Notas para el restaurante (opcional)<input maxLength={300} {...field('notes')} /></label>
+          </>)}
           {error && <p className="carta-error" role="alert">{error}</p>}
-          <button type="submit" className="carta-btn" disabled={busy || lines.length === 0}>{busy ? 'Enviando…' : `Enviar pedido por ${money.format(total)}`}</button>
+          <button type="submit" className="carta-btn" disabled={busy || lines.length === 0}>{busy ? 'Enviando…' : table ? `Enviar a mi mesero: ${money.format(total)}` : `Enviar pedido por ${money.format(total)}`}</button>
         </form>
       )}
 
