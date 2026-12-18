@@ -5906,4 +5906,4 @@ posRouter.post(
   }),
 );
 
-module.exports = { posRouter, surveyDigest, turnDigest, HttpError, handler, posAuth, requireLocationAccess, staffFrom, audit, setupRoles, managerRoles, recipesByProduct, requireBusinessAccess };
+module.exports = { posRouter, surveyDigest, turnDigest, HttpError, handler, posAuth, requireLocationAccess, staffFrom, audit, setupRoles, managerRoles, recipesByProduct, requireBusinessAccess, mexicoDayRange };

@@ -11,6 +11,7 @@ import { VentasPage } from './pages/pos/VentasPage'
 import { GastosPage } from './pages/pos/GastosPage'
 import { NominaPage } from './pages/pos/NominaPage'
 import { PlanPage } from './pages/pos/PlanPage'
+import { SucursalesPage } from './pages/pos/SucursalesPage'
 import { PlanPageLock } from './pages/pos/PlanLock'
 import { FacturaPage } from './pages/FacturaPage'
 import { RegisterPage } from './pages/RegisterPage'
@@ -63,6 +64,14 @@ function App() {
           element={
             <ProtectedRoute>
               <VentasPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/pos/sucursales"
+          element={
+            <ProtectedRoute>
+              <SucursalesPage />
             </ProtectedRoute>
           }
         />

@@ -1856,6 +1856,32 @@ async function main() {
         branchToCharge([]),
       ];
       const branchOwner = await prisma.membership.count({ where: { businessId: branch.json.business?.id || '', role: 'OWNER', user: { email: newEmail } } });
+      // Multisucursal: el menú de la primera se copia a la nueva, sin repetir, y el reporte suma las sucursales del dueño.
+      const copyUrl = `/businesses/${branch.json.business?.id}/pos/menu-copy`;
+      const copyPreview = await call('GET', `${copyUrl}?from=${newBiz}`, null, signup.json.token);
+      const copied = await call('POST', copyUrl, { from: newBiz }, signup.json.token);
+      const copiedAgain = await call('POST', copyUrl, { from: newBiz }, signup.json.token);
+      await prisma.menuProduct.updateMany({ where: { businessId: branch.json.business?.id || '', name: 'Flan' }, data: { price: 99 } });
+      const copyDiff = await call('GET', `${copyUrl}?from=${newBiz}`, null, signup.json.token);
+      const copyKeep = await call('POST', copyUrl, { from: newBiz }, signup.json.token);
+      const flanKept = await prisma.menuProduct.findFirst({ where: { businessId: branch.json.business?.id || '', name: 'Flan' } });
+      const copyPrices = await call('POST', copyUrl, { from: newBiz, updatePrices: true }, signup.json.token);
+      const flanSynced = await prisma.menuProduct.findFirst({ where: { businessId: branch.json.business?.id || '', name: 'Flan' }, include: { category: true } });
+      const copyForeign = await call('POST', copyUrl, { from: business.id }, signup.json.token);
+      const copySelf = await call('POST', copyUrl, { from: branch.json.business?.id }, signup.json.token);
+      const groupReport = await call('GET', `/pos/branches/report?from=${today}&to=${today}`, null, signup.json.token);
+      const mainReport = await call('GET', `/pos/branches/report?from=${today}&to=${today}`, null, token);
+      const mainRow = mainReport.json.branches?.find((row) => row.businessId === business.id);
+      check(
+        'multisucursal: el menú de una sucursal se copia a otra del mismo dueño con sus categorías, sin repetir ni tocar lo que ya había; los precios distintos solo se igualan si se pide; no se copia de un negocio ajeno, y el reporte suma las ventas de todas las sucursales del dueño',
+        copyPreview.status === 200 && copyPreview.json.create === 3 && copyPreview.json.newCategories === 3 && copied.status === 201 && copied.json.created === 3 && copiedAgain.json.created === 0 && copiedAgain.json.same === 3 &&
+          copyDiff.json.repriceCount === 1 && copyDiff.json.reprice?.[0]?.after === '45.00' && copyKeep.json.repriced === 0 && Number(flanKept?.price) === 99 &&
+          copyPrices.json.repriced === 1 && Number(flanSynced?.price) === 45 && flanSynced?.category?.name === 'General' && copyForeign.status === 403 && copySelf.status === 400 &&
+          groupReport.status === 200 && groupReport.json.branches?.length === 2 && groupReport.json.total === '0.00' &&
+          mainReport.status === 200 && Number(mainRow?.total) > 0 && mainRow?.orders > 0 && Number(mainReport.json.total) >= Number(mainRow?.total) &&
+          Math.abs(mainRow.methods.reduce((sum, row) => sum + Number(row.amount), 0) - Number(mainRow.total)) < 0.01 && mainRow.top?.length > 0,
+        JSON.stringify({ vista: copyPreview.json, copia: copied.json, otra: copiedAgain.json, dif: copyDiff.json.repriceCount, igualar: copyPrices.json, ajeno: copyForeign.status, misma: copySelf.status, grupo: [groupReport.status, groupReport.json.branches?.length, groupReport.json.total], principal: mainRow }),
+      );
       // Eliminar: pide el nombre exacto, no deja borrar la que tiene plan contratado ni una ajena, y la vacía sí se va.
       const dropUrl = `/businesses/${branch.json.business?.id}/branches`;
       const dropWrong = await call('DELETE', dropUrl, { name: 'Otro nombre' }, signup.json.token);

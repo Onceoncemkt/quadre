@@ -4,7 +4,7 @@ import { useAuth } from '../../state/auth'
 import { setPosStaff } from '../../lib/posStaff'
 import { usePosCanSetup } from '../../lib/posLocation'
 
-export type PosSection = 'ventas' | 'gastos' | 'nomina' | 'menu' | 'clientes' | 'config' | 'plan'
+export type PosSection = 'ventas' | 'gastos' | 'nomina' | 'menu' | 'clientes' | 'config' | 'plan' | 'sucursales'
 
 const sections: Array<{ id: PosSection; label: string; to: string }> = [
   { id: 'ventas', label: 'Ventas', to: '/pos/ventas' },
@@ -14,6 +14,7 @@ const sections: Array<{ id: PosSection; label: string; to: string }> = [
   { id: 'clientes', label: 'Clientes', to: '/pos/clientes' },
   { id: 'config', label: 'Configuración', to: '/pos/config' },
   { id: 'plan', label: 'Plan', to: '/pos/plan' },
+  { id: 'sucursales', label: 'Sucursales', to: '/pos/sucursales' },
 ]
 
 // Menú principal de las pantallas de administración. Va ordenado por uso:
@@ -21,7 +22,10 @@ const sections: Array<{ id: PosSection; label: string; to: string }> = [
 export function PosNav({ current }: { current: PosSection }) {
   // El plan solo lo ve quien puede configurar. En Menú, la gerencia solo agrega productos si se lo permitieron.
   const canSetup = usePosCanSetup()
-  const visible = sections.filter((section) => canSetup || section.id !== 'plan')
+  // Sucursales solo aparece a quien es dueño de más de una.
+  const { memberships } = useAuth()
+  const manyBranches = memberships.filter((item) => item.role === 'OWNER').length > 1
+  const visible = sections.filter((section) => (section.id === 'sucursales' ? manyBranches : canSetup || section.id !== 'plan'))
   return (
     <nav className="pos-nav" aria-label="Secciones del punto de venta">
       <Link to="/pos" className="pos-nav-item">Sala</Link>
