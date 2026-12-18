@@ -1816,6 +1816,26 @@ async function main() {
       const signup = await call('POST', '/auth/register', { name: 'Dueña nueva', businessName: `Restaurante de prueba ${Date.now()}`, email: newEmail, password: 'clave-nueva-1' }, null);
       const fresh = await call('GET', `/businesses/${signup.json.business?.id}/billing`, null, signup.json.token);
       const foreign = await call('GET', `/businesses/${business.id}/billing`, null, signup.json.token);
+      // Arranque de la cuenta nueva: primeros pasos en ceros, menú importado de una vez y sin repetir.
+      const newBiz = signup.json.business?.id;
+      const newLoc = signup.json.business?.location?.id;
+      const stepsEmpty = await call('GET', `/locations/${newLoc}/pos/first-steps`, null, signup.json.token);
+      const menuRows = [{ name: 'Taco de pastor', price: 25, category: 'Tacos' }, { name: 'taco de  PASTOR', price: 30, category: 'Tacos' }, { name: 'Agua de horchata', price: '35.5', category: 'bebidas' }, { name: 'Flan', price: 45 }];
+      const imported = await call('POST', `/businesses/${newBiz}/pos/menu-import`, { rows: menuRows }, signup.json.token);
+      const importedAgain = await call('POST', `/businesses/${newBiz}/pos/menu-import`, { rows: menuRows }, signup.json.token);
+      const importEmpty = await call('POST', `/businesses/${newBiz}/pos/menu-import`, { rows: [] }, signup.json.token);
+      const importForeign = await call('POST', `/businesses/${business.id}/pos/menu-import`, { rows: menuRows }, signup.json.token);
+      const importedMenu = await prisma.menuProduct.findMany({ where: { businessId: newBiz || '' }, include: { category: true }, orderBy: { name: 'asc' } });
+      const stepsAfter = await call('GET', `/locations/${newLoc}/pos/first-steps`, null, signup.json.token);
+      check(
+        'primeros pasos: una cuenta nueva ve qué le falta; el menú se importa de una vez con nombre, precio y categoría, crea las categorías que faltan, no repite productos y solo lo hace la administración del negocio',
+        stepsEmpty.status === 200 && stepsEmpty.json.done === false && stepsEmpty.json.steps?.every((step) => step.done === false) &&
+          imported.status === 201 && imported.json.created === 3 && imported.json.categoriesCreated === 3 && imported.json.skippedCount === 1 &&
+          importedAgain.status === 201 && importedAgain.json.created === 0 && importedAgain.json.skippedCount === 4 && importEmpty.status === 400 && importForeign.status === 403 &&
+          importedMenu.map((product) => `${product.name}|${Number(product.price)}|${product.category.name}`).join(';') === 'Agua de horchata|35.5|bebidas;Flan|45|General;Taco de pastor|25|Tacos' &&
+          stepsAfter.json.steps?.find((step) => step.id === 'menu')?.done === true && stepsAfter.json.steps?.find((step) => step.id === 'mesas')?.done === false && stepsAfter.json.done === false,
+        JSON.stringify({ vacio: [stepsEmpty.status, stepsEmpty.json.done], alta: [imported.status, imported.json], otra: importedAgain.json, sin: importEmpty.status, ajeno: importForeign.status, menu: importedMenu.length, pasos: stepsAfter.json.steps }),
+      );
       // Otra sucursal: la abre el dueño, queda como negocio aparte con su propia prueba, y no se repite el nombre.
       const branchName = `Sucursal de prueba ${Date.now()}`;
       const branch = await call('POST', `/businesses/${signup.json.business?.id}/branches`, { name: branchName }, signup.json.token);

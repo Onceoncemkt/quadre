@@ -35,6 +35,7 @@ import { PinLock } from './PinLock'
 import { Toast } from './Toast'
 import { SignOut } from './PosNav'
 import { PlanLock } from './PlanLock'
+import { FirstSteps } from './FirstSteps'
 import { usePosLocationId } from '../../lib/posLocation'
 import { canSetupRole } from '../../lib/posLocation'
 import './pos.css'
@@ -209,6 +210,8 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
   const [categoryId, setCategoryId] = useState('')
   // Los productos más vendidos del mes, para la pestaña Frecuentes.
   const [frequent, setFrequent] = useState<string[]>([])
+  // La gerencia ve Menú solo si la administración le permitió agregar productos.
+  const [managerMenu, setManagerMenu] = useState(false)
   // Descuento al personal de esta sucursal si paga en la semana.
   const [staffPct, setStaffPct] = useState(50)
   const [picking, setPicking] = useState<MenuProduct | null>(null)
@@ -444,6 +447,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
         setTurn(floor.turn ?? null)
         setCategories(config.categories)
         setFrequent(config.frequent || [])
+        setManagerMenu(Boolean(config.managerAddsProducts))
         setStaffPct(config.staffDiscountPct ?? 50)
         setModifierGroups(config.modifierGroups)
         setPrint(config.print)
@@ -895,6 +899,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
     const config = await posApi.config(token, location.id)
     setCategories(config.categories)
     setFrequent(config.frequent || [])
+        setManagerMenu(Boolean(config.managerAddsProducts))
     setStaffPct(config.staffDiscountPct ?? 50)
     setModifierGroups(config.modifierGroups)
   }, [token, location])
@@ -1443,7 +1448,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
               ['/pos/ventas', 'Ventas'],
               ['/pos/gastos', 'Gastos'],
               ['/pos/nomina', 'Nómina'],
-              ...(canSetupRole(location?.role) ? [['/pos/menu', 'Menú']] : []),
+              ...(canSetupRole(location?.role) || (managerMenu && !staff) ? [['/pos/menu', 'Menú']] : []),
               ['/pos/clientes', 'Clientes'],
               ['/pos/config', 'Configuración'],
             ].map(([to, label]) => (
@@ -1514,6 +1519,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
         </div>
       </header>
 
+      {token && location && canSetupRole(location.role) && !staff && !session && <FirstSteps key={location.id} token={token} locationId={location.id} />}
       {error && <p className="pos-alert pos-alert-error" role="alert">{error}</p>}
       <Toast text={notice} onDone={() => setNotice('')} />
 
