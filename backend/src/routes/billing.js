@@ -225,6 +225,46 @@ billingRouter.post('/businesses/:businessId/branches', authMiddleware, requireRo
   }
 });
 
+// Eliminar una sucursal vacía. Solo el dueño, solo si no tiene ventas ni una suscripción viva,
+// y nunca la última que le queda. Pide el nombre exacto para no borrar por error.
+billingRouter.delete('/businesses/:businessId/branches', authMiddleware, requireRole((req) => req.params.businessId, ['OWNER']), async (req, res, next) => {
+  try {
+    const business = await prisma.business.findUnique({ where: { id: req.params.businessId } });
+    if (!business) {
+      res.status(404).json({ ok: false, error: 'Sucursal no encontrada' });
+      return;
+    }
+    if (String(req.body?.name || '').trim().toLowerCase() !== business.name.trim().toLowerCase()) {
+      res.status(400).json({ ok: false, error: 'Escribe el nombre de la sucursal tal como aparece para confirmar' });
+      return;
+    }
+    const others = await prisma.membership.count({ where: { userId: req.userId, role: 'OWNER', businessId: { not: business.id } } });
+    if (!others) {
+      res.status(409).json({ ok: false, error: 'Es tu única sucursal: no se puede eliminar' });
+      return;
+    }
+    if (business.stripeSubId && business.status !== 'CANCELLED') {
+      res.status(409).json({ ok: false, error: 'Esta sucursal tiene un plan contratado. Cancélalo primero en "Administrar pago".' });
+      return;
+    }
+    const orders = await prisma.posOrder.count({ where: { location: { businessId: business.id } } });
+    if (orders > 0) {
+      res.status(409).json({ ok: false, error: 'Esta sucursal ya tiene ventas registradas y no se puede eliminar' });
+      return;
+    }
+    try {
+      await prisma.business.delete({ where: { id: business.id } });
+    } catch (error) {
+      console.error('No se pudo eliminar la sucursal', business.id, error.message);
+      res.status(409).json({ ok: false, error: 'Esta sucursal ya tiene información registrada y no se puede eliminar desde aquí. Escríbenos y la damos de baja.' });
+      return;
+    }
+    res.json({ ok: true });
+  } catch (error) {
+    next(error);
+  }
+});
+
 // Cambiar tarjeta, cambiar de plan, ver recibos o cancelar: el portal de Stripe.
 billingRouter.post('/businesses/:businessId/billing/portal', authMiddleware, requireRole((req) => req.params.businessId, ['OWNER']), async (req, res, next) => {
   try {
