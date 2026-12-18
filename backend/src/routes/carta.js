@@ -71,9 +71,13 @@ cartaRouter.get(
     if (!found) throw new HttpError(404, 'Esta carta no está disponible');
     const { business, location } = found;
     const [categories, turn] = await Promise.all([menuOf(business.id), openTurnOf(location.id)]);
+    // Con el código de una mesa, el pedido va a la cuenta de esa mesa.
+    const tableId = typeof req.query.mesa === 'string' ? req.query.mesa : '';
+    const table = tableId ? await prisma.posTable.findFirst({ where: { id: tableId, active: true, area: { locationId: location.id, active: true } }, select: { id: true, name: true } }) : null;
     res.set('Cache-Control', 'no-store');
     res.json({
       ok: true,
+      table,
       name: location.name || business.name,
       address: location.address || null,
       open: Boolean(turn && !turnIsStale(turn)),
@@ -98,12 +102,13 @@ cartaRouter.get(
 
 const text = (max) => z.string().trim().max(max).optional();
 const orderSchema = z.object({
-  mode: z.enum(['RECOGER', 'DOMICILIO']),
-  name: z.string().trim().min(2).max(60),
-  phone: z.string().trim().regex(/^[0-9 +()-]{8,20}$/),
+  mode: z.enum(['RECOGER', 'DOMICILIO', 'MESA']),
+  tableId: z.string().min(1).max(40).optional(),
+  name: text(60),
+  phone: text(20),
   address: text(300),
   reference: text(300),
-  payment: z.enum(['Efectivo', 'Tarjeta', 'Transferencia']),
+  payment: z.enum(['Efectivo', 'Tarjeta', 'Transferencia']).optional(),
   cashWith: text(20),
   notes: text(300),
   lines: z.array(z.object({ productId: z.string().min(1).max(40), quantity: z.number().int().min(1).max(50), optionIds: z.array(z.string().min(1).max(40)).max(20).default([]), note: text(120) })).min(1).max(40),
@@ -120,6 +125,10 @@ cartaRouter.post(
     const parsed = orderSchema.safeParse(req.body);
     if (!parsed.success) throw new HttpError(400, 'Revisa tu nombre, tu teléfono y tu pedido');
     const data = parsed.data;
+    const atTable = data.mode === 'MESA';
+    if (atTable && !data.tableId) throw new HttpError(400, 'Escanea de nuevo el código de tu mesa');
+    // Para recoger o a domicilio hacen falta nombre, celular y forma de pago; en la mesa, no.
+    if (!atTable && (!data.name || data.name.length < 2 || !/^[0-9 +()-]{8,20}$/.test(data.phone || '') || !data.payment)) throw new HttpError(400, 'Revisa tu nombre, tu teléfono y tu pedido');
     if (data.mode === 'DOMICILIO' && !data.address) throw new HttpError(400, 'Escribe la dirección de entrega');
     const turn = await openTurnOf(location.id);
     if (!turn || turnIsStale(turn)) throw new HttpError(409, 'En este momento no estamos recibiendo pedidos. Vuelve a intentarlo en nuestro horario de servicio.');
@@ -152,12 +161,13 @@ cartaRouter.post(
     const result = await createWebOrder(location, {
       code,
       mode: data.mode,
-      name: data.name,
+      name: data.name || undefined,
+      tableId: atTable ? data.tableId : undefined,
       address: data.mode === 'DOMICILIO' ? data.address : undefined,
       reference: data.mode === 'DOMICILIO' ? data.reference : undefined,
-      payment: data.payment,
-      cashWith: data.payment === 'Efectivo' ? data.cashWith : undefined,
-      notes: [`Tel. ${data.phone}`, data.notes].filter(Boolean).join('. '),
+      payment: atTable ? undefined : data.payment,
+      cashWith: !atTable && data.payment === 'Efectivo' ? data.cashWith : undefined,
+      notes: [atTable ? null : `Tel. ${data.phone}`, data.notes].filter(Boolean).join('. ') || undefined,
       lines,
     });
     const total = lines.reduce((sum, line) => sum + line.unitPrice * line.quantity, 0);

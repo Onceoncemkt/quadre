@@ -4688,3 +4688,95 @@ a.pos-link {
   flex-wrap: wrap;
   gap: 10px;
 }
+
+/* Demostración: pantalla de espera */
+.pos-demo-wait {
+  min-height: 100vh;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 14px;
+  padding: 24px;
+  text-align: center;
+}
+
+.pos-demo-wait h1 {
+  margin: 0;
+  font-size: 40px;
+}
+
+/* Códigos QR de las mesas: hoja para imprimir */
+.pos-qr {
+  width: min(1000px, 100%);
+  margin: 0 auto;
+  padding: 24px 16px 48px;
+  display: grid;
+  gap: 18px;
+}
+
+.pos-qr-top {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: end;
+  gap: 14px;
+}
+
+.pos-qr-top h1,
+.pos-qr-top .pos-hint {
+  margin: 0;
+}
+
+.pos-qr-actions {
+  display: flex;
+  gap: 10px;
+}
+
+.pos-qr-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 14px;
+}
+
+.pos-qr-grid li {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 18px 14px;
+  background: #fff;
+  border: 2px solid #22333d;
+  text-align: center;
+  break-inside: avoid;
+}
+
+.pos-qr-grid strong {
+  font-size: 24px;
+}
+
+.pos-qr-grid img {
+  width: 100%;
+  max-width: 240px;
+  height: auto;
+}
+
+.pos-qr-grid small {
+  color: var(--muted);
+}
+
+@media print {
+  .pos-qr-top {
+    display: none;
+  }
+
+  .pos-qr {
+    padding: 0;
+  }
+
+  .pos-qr-grid {
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8mm;
+  }
+}

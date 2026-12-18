@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { posApi } from '../../lib/posApi'
+import { Link } from 'react-router-dom'
 import { PlanLock } from './PlanLock'
 
 // Carta en línea: se enciende aquí y se comparte su dirección.
@@ -68,6 +69,7 @@ export function CartaCard({ token, locationId, canEdit }: { token: string; locat
               {carta.on && <a className="pos-btn" href={carta.url} target="_blank" rel="noreferrer">Ver mi carta</a>}
               {canEdit && <button type="button" className={`pos-btn${carta.on ? '' : ' pos-btn-primary'}`} disabled={busy} onClick={toggle}>{busy ? 'Guardando…' : carta.on ? 'Apagar la carta' : 'Publicar mi carta'}</button>}
             </div>
+            {carta.on && <p className="pos-hint">Para que tus clientes pidan desde su mesa, <Link to="/pos/carta-qr">imprime el código QR de cada mesa</Link>: el pedido le llega a su mesero y se suma a la cuenta.</p>}
             {carta.on && <p className="pos-hint">Ponla en tu Instagram, en WhatsApp y en Google Maps. Con varias sucursales en la misma cuenta, cada una publica la suya desde su sesión.</p>}
           </>
         )}
