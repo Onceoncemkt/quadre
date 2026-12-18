@@ -43,6 +43,39 @@ async function branchCoupon(client) {
   }
 }
 
+// De las sucursales que siguen pagando, dice a cuál hay que quitarle el descuento: si ninguna
+// paga precio completo, la más antigua deja de tenerlo. Así el 20% solo vive mientras haya otra a precio completo.
+function branchToCharge(paying) {
+  if (!paying.length || paying.some((branch) => !branch.discounted)) return null;
+  return [...paying].sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt))[0];
+}
+
+const couponOf = (discount) => (typeof discount === 'string' ? null : discount?.coupon?.id || discount?.source?.coupon?.id || (typeof discount?.source?.coupon === 'string' ? discount.source.coupon : null));
+
+// Cuando una sucursal deja de pagar, revisa a sus hermanas y le quita el descuento a la que toque.
+async function rebalanceBranches(client, businessId) {
+  const owners = await prisma.membership.findMany({ where: { businessId, role: 'OWNER' }, select: { userId: true } });
+  if (!owners.length) return null;
+  const siblings = await prisma.business.findMany({
+    where: { id: { not: businessId }, stripeSubId: { not: null }, status: { in: ['ACTIVE', 'PAST_DUE'] }, memberships: { some: { role: 'OWNER', userId: { in: owners.map((owner) => owner.userId) } } } },
+    select: { id: true, name: true, stripeSubId: true, createdAt: true },
+  });
+  if (!siblings.length) return null;
+  const coupon = `quadre_sucursal_${BRANCH_DISCOUNT}`;
+  const paying = [];
+  for (const sibling of siblings) {
+    const subscription = await client.subscriptions.retrieve(sibling.stripeSubId, { expand: ['discounts'] });
+    const applied = [...(subscription.discounts || []), ...(subscription.discount ? [subscription.discount] : [])].map(couponOf);
+    paying.push({ ...sibling, discounted: applied.includes(coupon) });
+  }
+  const target = branchToCharge(paying);
+  if (!target) return null;
+  // Sin descuentos: el siguiente cobro de esa sucursal ya sale a precio completo.
+  await client.subscriptions.update(target.stripeSubId, { discounts: '' });
+  console.log(`Sucursal ${target.name}: se quitó el descuento de sucursal adicional porque ya no hay otra a precio completo`);
+  return target.id;
+}
+
 function present(business, role, extraBranch = false) {
   const state = billingState(business);
   return {
@@ -260,6 +293,8 @@ async function billingWebhook(req, res) {
   }
   try {
     const object = event.data.object;
+    // Suscripción que dejó de pagar en este aviso, si la hay.
+    let left = null;
     if (event.type === 'checkout.session.completed' && object.mode === 'subscription' && object.subscription) {
       const subscription = await client.subscriptions.retrieve(String(object.subscription));
       const businessId = object.client_reference_id || object.metadata?.quadre_business;
@@ -267,10 +302,21 @@ async function billingWebhook(req, res) {
       await applySubscription(subscription, businessId);
     } else if (event.type === 'customer.subscription.created' || event.type === 'customer.subscription.updated') {
       await applySubscription(object, object.metadata?.quadre_business || null);
+      if (['canceled', 'unpaid', 'incomplete_expired'].includes(object.status)) left = object.id;
     } else if (event.type === 'customer.subscription.deleted') {
       await prisma.business.updateMany({ where: { stripeSubId: object.id }, data: { status: 'CANCELLED' } });
+      left = object.id;
     } else if (event.type === 'invoice.payment_failed' && object.customer) {
       await prisma.business.updateMany({ where: { stripeCustomerId: String(object.customer), status: 'ACTIVE', stripeSubId: { not: null } }, data: { status: 'PAST_DUE' } });
+    }
+    if (left) {
+      // El descuento de sucursal adicional depende de que otra pague completo: se revisa aparte para no tumbar el aviso.
+      try {
+        const gone = await prisma.business.findFirst({ where: { stripeSubId: left }, select: { id: true } });
+        if (gone) await rebalanceBranches(client, gone.id);
+      } catch (error) {
+        console.error('No se pudo revisar el descuento de las otras sucursales:', error.message);
+      }
     }
     res.json({ ok: true });
   } catch (error) {
@@ -279,4 +325,4 @@ async function billingWebhook(req, res) {
   }
 }
 
-module.exports = { billingRouter, billingWebhook, applySubscription };
+module.exports = { billingRouter, billingWebhook, applySubscription, branchToCharge };

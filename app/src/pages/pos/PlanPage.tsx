@@ -134,7 +134,7 @@ export function PlanPage() {
                 <button type="button" className={`pos-tab${cycle === 'ANUAL' ? ' is-active' : ''}`} aria-pressed={cycle === 'ANUAL'} onClick={() => setCycle('ANUAL')}>Pago anual, 2 meses gratis</button>
               </div>
             )}
-            {off > 0 && !billing.subscribed && <p className="pos-alert">Por ser una sucursal adicional, este plan tiene {off}% de descuento permanente. Ya está aplicado en los precios.</p>}
+            {off > 0 && !billing.subscribed && <p className="pos-alert">Por ser una sucursal adicional, este plan tiene {off}% de descuento mientras tu otra sucursal siga contratada. Ya está aplicado en los precios.</p>}
             <ul className="pos-plan-list">
               {billing.plans.map((plan) => {
                 const current = billing.subscribed && billing.plan === plan.tier
@@ -170,7 +170,7 @@ export function PlanPage() {
             {billing.canManage && (
               <section className="pos-plan-branch" aria-label="Otra sucursal">
                 <h3>Otra sucursal</h3>
-                <p className="pos-hint">Cada sucursal lleva su propio menú, sus mesas, su caja y su plan, y las ves todas con esta misma cuenta. La nueva empieza con 14 días de prueba y después se contrata aparte, con 20% de descuento permanente mientras tengas otra sucursal pagando.</p>
+                <p className="pos-hint">Cada sucursal lleva su propio menú, sus mesas, su caja y su plan, y las ves todas con esta misma cuenta. La nueva empieza con 14 días de prueba y después se contrata aparte, con 20% de descuento mientras tengas otra sucursal pagando precio completo.</p>
                 {memberships.length > 1 && <p className="pos-hint">Tus sucursales: {memberships.map((item) => item.business.name).join(', ')}.</p>}
                 <form className="pos-inline-form" onSubmit={createBranch}>
                   <label className="pos-sr" htmlFor="branch-name">Nombre de la sucursal</label>
