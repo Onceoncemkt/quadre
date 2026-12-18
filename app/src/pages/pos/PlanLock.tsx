@@ -13,7 +13,7 @@ export function PlanNotice({ name, plan }: { name: string; plan: string }) {
   return (
     <section className="pos-card" aria-label={`${name}: disponible en el plan ${plan}`}>
       <h3>{name} está en el plan {plan}</h3>
-      <p className="pos-hint">Tu plan actual no incluye esta función. Al cambiar de plan se activa al momento y conservas todo lo que ya tienes. La pantalla de cocina y la facturación también se contratan como módulo.</p>
+      <p className="pos-hint">Tu plan actual no incluye esta función. Al cambiar de plan se activa al momento y conservas todo lo que ya tienes. La pantalla de cocina, la facturación y la carta en línea también se contratan como módulo.</p>
       {canSetup ? <Link className="pos-btn pos-btn-primary" to="/pos/plan">Ver planes</Link> : <p className="pos-hint">Pide a la persona dueña de la cuenta que revise los planes.</p>}
     </section>
   )

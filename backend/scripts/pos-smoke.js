@@ -1062,6 +1062,35 @@ async function main() {
     await call('POST', `/pos/orders/${webOrder?.id}/pay`, { payments: [{ method: 'EFECTIVO', amount: 533 }] });
     check('rechazar un pedido web lo quita de la lista', webSecond?.total === '488.00' && webRejected.status === 200 && webEmpty.json.orders?.length === 0, why(webRejected));
 
+    console.log('\nCarta en línea');
+    {
+      const held = staffToken;
+      staffToken = '';
+      const slug = `prueba-pos-${stamp}`;
+      const cartaOff = await call('GET', `/carta/public/${slug}`, null, null);
+      const cartaOn = await call('PUT', `/locations/${location.id}/pos/carta`, { on: true });
+      const carta = await call('GET', `/carta/public/${slug}`, null, null);
+      const simple = (carta.json.categories || []).flatMap((category) => category.products).find((product) => !product.soldOut && product.groups.every((group) => group.min === 0));
+      const cartaBody = { mode: 'RECOGER', name: 'Rosa', phone: '7751234567', payment: 'Efectivo', lines: [{ productId: simple?.id || 'x', quantity: 2, optionIds: [] }] };
+      const cartaNoPhone = await call('POST', `/carta/public/${slug}/orders`, { ...cartaBody, phone: '' }, null);
+      const cartaNoAddress = await call('POST', `/carta/public/${slug}/orders`, { ...cartaBody, mode: 'DOMICILIO' }, null);
+      const cartaGhost = await call('POST', `/carta/public/${slug}/orders`, { ...cartaBody, lines: [{ productId: 'no-existe', quantity: 1, optionIds: [] }] }, null);
+      const cartaSent = await call('POST', `/carta/public/${slug}/orders`, cartaBody, null);
+      const cartaList = await call('GET', `/locations/${location.id}/pos/web-orders`);
+      const cartaRow = cartaList.json.orders?.find((row) => row.code === cartaSent.json.code);
+      await call('POST', `/pos/web-orders/${cartaRow?.id}/reject`);
+      const cartaShut = await call('PUT', `/locations/${location.id}/pos/carta`, { on: false });
+      const cartaGone = await call('GET', `/carta/public/${slug}`, null, null);
+      staffToken = held;
+      check(
+        'carta en línea: apagada no existe; encendida muestra el menú de hoy con precios y opciones, el pedido pide nombre, teléfono y dirección si es a domicilio, cobra el precio del menú y llega a Sala a esperar que lo acepten',
+        cartaOff.status === 404 && cartaOn.status === 200 && cartaOn.json.on === true && cartaOn.json.url?.endsWith(`/carta/${slug}`) && carta.status === 200 && carta.json.open === true && Boolean(simple) &&
+          cartaNoPhone.status === 400 && cartaNoAddress.status === 400 && cartaGhost.status === 409 && cartaSent.status === 201 && cartaSent.json.total === (Number(simple.price) * 2).toFixed(2) &&
+          cartaRow?.customerName === 'Rosa' && cartaRow?.total === cartaSent.json.total && cartaRow?.mode === 'RECOGER' && String(cartaRow?.notes || '').includes('7751234567') && cartaShut.json.on === false && cartaGone.status === 404,
+        `${cartaOff.status} ${why(cartaOn)} ${carta.status} ${carta.json.open} ${cartaNoPhone.status} ${cartaNoAddress.status} ${cartaGhost.status} ${why(cartaSent)} ${JSON.stringify(cartaRow || null).slice(0, 200)} ${cartaGone.status}`,
+      );
+    }
+
     console.log('\nAlertas');
     const heldToken = staffToken;
     staffToken = '';
@@ -2403,7 +2432,7 @@ async function main() {
             proPartners.status === 402 && proBooking.status !== 402 && trialPartners.status === 200 &&
             !plansLib.allows(plain, 'monitor') && plansLib.allows(withAddons, 'monitor') && plansLib.allows(withAddons, 'facturacion') && !plansLib.allows(withAddons, 'socios') &&
             invoicingLib.foliosFor(plain) === 0 && invoicingLib.foliosFor(withAddons) === 50 && invoicingLib.foliosFor({ ...plain, plan: 'PRO', addons: ['FOLIOS'] }) === 200 &&
-            basicBilling.json.addons?.map((addon) => addon.id).join(',') === 'FACTURACION,MONITOR' && basicBilling.json.addons.every((addon) => addon.price === 99 && addon.active === false) &&
+            basicBilling.json.addons?.map((addon) => addon.id).join(',') === 'FACTURACION,MONITOR,CARTA' && basicBilling.json.addons.every((addon) => addon.price === 99 && addon.active === false) &&
             plansLib.addonOfLookup(plansLib.addonKey('FOLIOS', 'ANUAL')) === 'FOLIOS' && plansLib.tierOfLookup(plansLib.addonKey('MONITOR')) === null && [409, 503].includes(addonNoSub.status) && addonUnknown.status === 400,
           `${why(offPartners)} ${why(basicPartners)} ${why(basicBooking)} ${basicFloor.status} ${JSON.stringify(basicBilling.json.locked)} ${proPartners.status} ${proBooking.status} ${trialPartners.status}`,
         );

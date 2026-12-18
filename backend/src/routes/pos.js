@@ -4570,6 +4570,54 @@ const presentWebOrder = (row) => ({
   ...row.payload,
 });
 
+// Guarda un pedido que llega de fuera (el sitio del restaurante o la carta en línea) y avisa en caja.
+async function createWebOrder(location, input) {
+  const data = webOrderSchema.parse(input);
+  const { code, mode, ...payload } = data;
+  let name = data.name || '';
+  delete payload.name;
+  if (mode === 'MESA') {
+    const table = data.tableId ? await prisma.posTable.findFirst({ where: { id: data.tableId, active: true, area: { locationId: location.id, active: true } } }) : null;
+    if (!table) throw new HttpError(404, 'No encontramos esa mesa. Pídele ayuda a tu mesero.');
+    // Solo con el restaurante abierto, y un pedido a la vez por mesa: así nadie llena de pedidos una mesa ajena.
+    const liveTurn = await openTurnOf(location.id);
+    if (!liveTurn || turnIsStale(liveTurn)) throw new HttpError(409, 'En este momento no estamos recibiendo pedidos desde la mesa. Llama a tu mesero.');
+    const waiting = await prisma.posWebOrder.findFirst({ where: { locationId: location.id, status: 'PENDIENTE', mode: 'MESA', payload: { path: ['tableId'], equals: table.id } }, select: { id: true } });
+    if (waiting) throw new HttpError(409, 'Ya hay un pedido de esta mesa esperando a tu mesero. En cuanto lo acepte puedes mandar otro.');
+    payload.tableName = table.name;
+    payload.guest = name || null;
+    name = table.name;
+    // En mesa no hay envío ni contenedores, aunque el sitio los mande.
+    delete payload.containers;
+    delete payload.deliveryFee;
+    delete payload.deliveryKm;
+    data.containers = undefined;
+  } else if (!name) throw new HttpError(400, 'Falta el nombre de quien pide');
+  // El mismo pedido puede llegar dos veces (doble toque): se queda el primero.
+  const existing = await prisma.posWebOrder.findUnique({ where: { locationId_code: { locationId: location.id, code } } });
+  if (existing) return { code, repeated: true };
+  const total = webOrderTotalCents(data);
+  await prisma.posWebOrder.create({
+    data: { locationId: location.id, code, mode, customerName: name, total: fromCents(total), payload },
+  });
+  // Aviso impreso en caja, para que nadie tenga que estar viendo la pantalla.
+  try {
+    if (location.posBillPrinterId && mode !== 'MESA') {
+      const printer = await prisma.posPrinter.findUnique({ where: { id: location.posBillPrinterId } });
+      if (printer) {
+        await queueJob(
+          printer,
+          `Pedido web ${code}`,
+          webOrderTicket(printer, { code, mode, name, total: fromCents(total), lines: data.lines, payment: data.payment, address: data.address }),
+        );
+      }
+    }
+  } catch (error) {
+    console.error('No se pudo imprimir el aviso del pedido web', error);
+  }
+  return { code, repeated: false };
+}
+
 // Lo llama el sitio del menú cuando el cliente manda su pedido. Es público:
 // la llave de la sucursal y el límite de intentos lo protegen del abuso.
 posRouter.post(
@@ -4589,53 +4637,8 @@ posRouter.post(
         throw new HttpError(400, 'El pedido llegó incompleto');
       }
     }
-    const data = webOrderSchema.parse(body);
-    const { code, mode, ...payload } = data;
-    let name = data.name || '';
-    delete payload.name;
-    if (mode === 'MESA') {
-      const table = data.tableId ? await prisma.posTable.findFirst({ where: { id: data.tableId, active: true, area: { locationId: location.id, active: true } } }) : null;
-      if (!table) throw new HttpError(404, 'No encontramos esa mesa. Pídele ayuda a tu mesero.');
-      // Solo con el restaurante abierto, y un pedido a la vez por mesa: así nadie llena de pedidos una mesa ajena.
-      const liveTurn = await openTurnOf(location.id);
-      if (!liveTurn || turnIsStale(liveTurn)) throw new HttpError(409, 'En este momento no estamos recibiendo pedidos desde la mesa. Llama a tu mesero.');
-      const waiting = await prisma.posWebOrder.findFirst({ where: { locationId: location.id, status: 'PENDIENTE', mode: 'MESA', payload: { path: ['tableId'], equals: table.id } }, select: { id: true } });
-      if (waiting) throw new HttpError(409, 'Ya hay un pedido de esta mesa esperando a tu mesero. En cuanto lo acepte puedes mandar otro.');
-      payload.tableName = table.name;
-      payload.guest = name || null;
-      name = table.name;
-      // En mesa no hay envío ni contenedores, aunque el sitio los mande.
-      delete payload.containers;
-      delete payload.deliveryFee;
-      delete payload.deliveryKm;
-      data.containers = undefined;
-    } else if (!name) throw new HttpError(400, 'Falta el nombre de quien pide');
-    // El mismo pedido puede llegar dos veces (doble toque): se queda el primero.
-    const existing = await prisma.posWebOrder.findUnique({ where: { locationId_code: { locationId: location.id, code } } });
-    if (existing) {
-      res.json({ ok: true, code, repeated: true });
-      return;
-    }
-    const total = webOrderTotalCents(data);
-    await prisma.posWebOrder.create({
-      data: { locationId: location.id, code, mode, customerName: name, total: fromCents(total), payload },
-    });
-    // Aviso impreso en caja, para que nadie tenga que estar viendo la pantalla.
-    try {
-      if (location.posBillPrinterId && mode !== 'MESA') {
-        const printer = await prisma.posPrinter.findUnique({ where: { id: location.posBillPrinterId } });
-        if (printer) {
-          await queueJob(
-            printer,
-            `Pedido web ${code}`,
-            webOrderTicket(printer, { code, mode, name, total: fromCents(total), lines: data.lines, payment: data.payment, address: data.address }),
-          );
-        }
-      }
-    } catch (error) {
-      console.error('No se pudo imprimir el aviso del pedido web', error);
-    }
-    res.status(201).json({ ok: true, code });
+    const result = await createWebOrder(location, body);
+    res.status(result.repeated ? 200 : 201).json({ ok: true, ...result });
   }),
 );
 
@@ -4651,7 +4654,7 @@ posRouter.get(
       orderBy: { createdAt: 'desc' },
       take: 40,
     });
-    res.json({ ok: true, enabled: Boolean(location.webOrderKey), orders: rows.filter((row) => row.status === 'PENDIENTE').map(presentWebOrder) });
+    res.json({ ok: true, enabled: Boolean(location.webOrderKey || location.cartaOn), orders: rows.filter((row) => row.status === 'PENDIENTE').map(presentWebOrder) });
   }),
 );
 
@@ -5906,4 +5909,4 @@ posRouter.post(
   }),
 );
 
-module.exports = { posRouter, surveyDigest, turnDigest, HttpError, handler, posAuth, requireLocationAccess, staffFrom, audit, setupRoles, managerRoles, recipesByProduct, requireBusinessAccess, mexicoDayRange };
+module.exports = { posRouter, surveyDigest, turnDigest, HttpError, handler, posAuth, requireLocationAccess, staffFrom, audit, setupRoles, managerRoles, recipesByProduct, requireBusinessAccess, mexicoDayRange, createWebOrder, webLimiter, isSoldOut, soldToday, openTurnOf, turnIsStale };

@@ -192,7 +192,7 @@ export function PlanPage() {
                       <span>{yearly ? ' al año + IVA' : ' al mes + IVA'}</span>
                       {yearly && <small>Pagas 10 meses y usas 12.</small>}
                       {off > 0 && !billing.subscribed && <small>Precio sin descuento: {money.format(yearly ? plan.yearly : plan.price)}.</small>}
-                      {!yearly && plan.launch && plan.price < plan.list && <small>Precio de lanzamiento. Precio regular: {money.format(plan.list)}.</small>}
+                      {!yearly && plan.launch && plan.price < plan.list && <small>Precio de lanzamiento{plan.launchUntil ? ` si contratas antes del ${dateText.format(new Date(plan.launchUntil))}` : ''}. Precio regular: {money.format(plan.list)}.</small>}
                     </p>
                     <ul className="pos-plan-features">
                       {plan.details

@@ -1227,7 +1227,7 @@ export async function updateBusinessMember({ token, businessId, memberId, role }
 }
 
 // Plan y pago del negocio.
-export type PlanOption = { tier: 'BASICO' | 'PRO' | 'TOTAL'; name: string; tagline: string; features: string[]; details?: Array<{ name: string; text: string }>; list: number; price: number; yearly: number; launch: boolean }
+export type PlanOption = { tier: 'BASICO' | 'PRO' | 'TOTAL'; name: string; tagline: string; features: string[]; details?: Array<{ name: string; text: string }>; list: number; price: number; yearly: number; launch: boolean; launchUntil?: string | null }
 export type Billing = {
   plan: PlanOption['tier']
   planName: string

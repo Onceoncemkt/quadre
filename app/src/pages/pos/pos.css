@@ -4682,3 +4682,9 @@ a.pos-link {
 .pos-addon-confirm .pos-hint {
   flex: 1 1 100%;
 }
+
+.pos-carta-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
