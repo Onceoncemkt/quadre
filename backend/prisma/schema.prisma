@@ -898,12 +898,22 @@ model MenuProduct {
 
   business   Business     @relation(fields: [businessId], references: [id], onDelete: Cascade)
   category   MenuCategory @relation(fields: [categoryId], references: [id])
+  photo      MenuPhoto?
   modifierGroups MenuProductModifierGroup[]
   orderItems PosOrderItem[]
   recipe     RecipeLine[]
 
   @@unique([businessId, name])
   @@index([categoryId])
+}
+
+// Foto de un producto para la carta en línea. Se guarda ya reducida, una por producto.
+model MenuPhoto {
+  productId String      @id
+  product   MenuProduct @relation(fields: [productId], references: [id], onDelete: Cascade)
+  data      Bytes
+  mime      String
+  updatedAt DateTime    @updatedAt
 }
 
 // Directorio de clientes del negocio, para pedidos para llevar y a domicilio.

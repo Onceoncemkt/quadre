@@ -1079,6 +1079,18 @@ async function main() {
       const cartaList = await call('GET', `/locations/${location.id}/pos/web-orders`);
       const cartaRow = cartaList.json.orders?.find((row) => row.code === cartaSent.json.code);
       await call('POST', `/pos/web-orders/${cartaRow?.id}/reject`);
+      // Fotos: se suben por producto, salen en la carta y se pueden quitar; lo que no es imagen no entra.
+      const photoUrl = `/businesses/${business.id}/pos/carta-photos/${simple?.id}`;
+      const tinyJpeg = `data:image/jpeg;base64,${Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(600, 7)]).toString('base64')}`;
+      const photoFake = await call('PUT', photoUrl, { image: `data:image/jpeg;base64,${Buffer.from('esto no es una foto').toString('base64')}` });
+      const photoBig = await call('PUT', photoUrl, { image: `data:image/jpeg;base64,${Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(240 * 1024, 7)]).toString('base64')}` });
+      const photoSaved = await call('PUT', photoUrl, { image: tinyJpeg });
+      const photoList = await call('GET', `/businesses/${business.id}/pos/carta-photos`);
+      const photoInMenu = (await call('GET', `/carta/public/${slug}`, null, null)).json.categories?.flatMap((category) => category.products).find((product) => product.id === simple?.id);
+      const photoFile = await fetch(`${base}/carta/photo/${simple?.id}`);
+      const photoBytes = Buffer.from(await photoFile.arrayBuffer());
+      const photoGone = await call('DELETE', photoUrl);
+      const photoAfter = await fetch(`${base}/carta/photo/${simple?.id}`);
       // Desde la mesa: el código QR liga el pedido a la mesa y no pide nombre ni teléfono.
       const qrTable = await prisma.posTable.findFirst({ where: { active: true, area: { locationId: location.id, active: true } } });
       const cartaAtTable = await call('GET', `/carta/public/${slug}?mesa=${qrTable?.id}`, null, null);
@@ -1090,10 +1102,13 @@ async function main() {
       const cartaGone = await call('GET', `/carta/public/${slug}`, null, null);
       staffToken = held;
       check(
-        'carta en línea: apagada no existe; encendida muestra el menú de hoy con precios y opciones, el pedido pide nombre, teléfono y dirección si es a domicilio, cobra el precio del menú y llega a Sala a esperar que lo acepten; con el código de una mesa el pedido va a esa mesa sin pedir datos',
+        'carta en línea: apagada no existe; encendida muestra el menú de hoy con precios y opciones, el pedido pide nombre, teléfono y dirección si es a domicilio, cobra el precio del menú y llega a Sala a esperar que lo acepten; con el código de una mesa el pedido va a esa mesa sin pedir datos; cada producto lleva su foto, que solo acepta imágenes de tamaño razonable y se puede quitar',
         cartaOff.status === 404 && cartaOn.status === 200 && cartaOn.json.on === true && cartaOn.json.url?.endsWith(`/carta/${slug}`) && carta.status === 200 && carta.json.open === true && Boolean(simple) &&
           cartaNoPhone.status === 400 && cartaNoAddress.status === 400 && cartaGhost.status === 409 && cartaSent.status === 201 && cartaSent.json.total === (Number(simple.price) * 2).toFixed(2) &&
           cartaRow?.customerName === 'Rosa' && cartaRow?.total === cartaSent.json.total && cartaRow?.mode === 'RECOGER' && String(cartaRow?.notes || '').includes('7751234567') && cartaShut.json.on === false && cartaGone.status === 404 &&
+          photoFake.status === 400 && photoBig.status === 413 && photoSaved.status === 200 && photoSaved.json.photo > 0 && photoInMenu?.photo === photoSaved.json.photo &&
+          photoList.json.categories?.flatMap((category) => category.products).find((product) => product.id === simple?.id)?.photo === photoSaved.json.photo &&
+          photoFile.status === 200 && photoFile.headers.get('content-type') === 'image/jpeg' && photoBytes.length === 604 && photoGone.json.photo === null && photoAfter.status === 404 &&
           cartaAtTable.json.table?.name === qrTable?.name && cartaNoTable.status === 400 && cartaFromTable.status === 201 && tableRow?.mode === 'MESA' && tableRow?.customerName === qrTable?.name,
         `${cartaOff.status} ${why(cartaOn)} ${carta.status} ${carta.json.open} ${cartaNoPhone.status} ${cartaNoAddress.status} ${cartaGhost.status} ${why(cartaSent)} ${JSON.stringify(cartaRow || null).slice(0, 200)} ${cartaGone.status}`,
       );

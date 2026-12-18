@@ -580,7 +580,9 @@ export type BranchReport = { from: string; to: string; branches: BranchRow[]; to
 export type MenuCopyPreview = { create: number; newCategories: number; newGroups: number; same: number; repriceCount: number; reprice: Array<{ name: string; before: string; after: string }>; sample: Array<{ name: string; price: string; category: string }> }
 export type CartaOption = { id: string; name: string; price: string }
 export type CartaGroup = { id: string; name: string; min: number; max: number; options: CartaOption[] }
-export type CartaProduct = { id: string; name: string; price: string; soldOut: boolean; groups: CartaGroup[] }
+export type CartaProduct = { id: string; name: string; price: string; soldOut: boolean; photo?: number | null; groups: CartaGroup[] }
+export type CartaPhotoList = { categories: Array<{ id: string; name: string; products: Array<{ id: string; name: string; photo: number | null }> }> }
+export const cartaPhotoUrl = (productId: string, version: number) => `${API_URL}/carta/photo/${encodeURIComponent(productId)}?v=${version}`
 export type CartaMenu = { table?: { id: string; name: string } | null; name: string; address: string | null; open: boolean; categories: Array<{ id: string; name: string; products: CartaProduct[] }> }
 export type CartaOrder = { mode: 'RECOGER' | 'DOMICILIO' | 'MESA'; tableId?: string; name?: string; phone?: string; address?: string; reference?: string; payment?: 'Efectivo' | 'Tarjeta' | 'Transferencia'; cashWith?: string; notes?: string; lines: Array<{ productId: string; quantity: number; optionIds: string[]; note?: string }> }
 export const publicCarta = (slug: string, tableId = '') => publicRequest<CartaMenu>('GET', `/carta/public/${encodeURIComponent(slug)}${tableId ? `?mesa=${encodeURIComponent(tableId)}` : ''}`)
@@ -650,6 +652,9 @@ export const posApi = {
   menuCopyPreview: (token: string, targetId: string, fromId: string) => request<MenuCopyPreview>(token, 'GET', `/businesses/${targetId}/pos/menu-copy?from=${fromId}`),
   menuCopy: (token: string, targetId: string, fromId: string, updatePrices: boolean) =>
     request<{ created: number; newCategories: number; newGroups: number; repriced: number; same: number }>(token, 'POST', `/businesses/${targetId}/pos/menu-copy`, { from: fromId, updatePrices }),
+  cartaPhotos: (token: string, businessId: string) => request<CartaPhotoList>(token, 'GET', `/businesses/${businessId}/pos/carta-photos`),
+  saveCartaPhoto: (token: string, businessId: string, productId: string, image: string) => request<{ photo: number }>(token, 'PUT', `/businesses/${businessId}/pos/carta-photos/${productId}`, { image }),
+  removeCartaPhoto: (token: string, businessId: string, productId: string) => request<{ photo: null }>(token, 'DELETE', `/businesses/${businessId}/pos/carta-photos/${productId}`),
   carta: (token: string, locationId: string) => request<{ on: boolean; url: string }>(token, 'GET', `/locations/${locationId}/pos/carta`),
   saveCarta: (token: string, locationId: string, on: boolean) => request<{ on: boolean; url: string }>(token, 'PUT', `/locations/${locationId}/pos/carta`, { on }),
   firstSteps: (token: string, locationId: string) => request<FirstSteps>(token, 'GET', `/locations/${locationId}/pos/first-steps`),
