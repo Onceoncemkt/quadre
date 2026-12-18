@@ -4453,3 +4453,23 @@ a.pos-link {
   color: var(--muted);
   font-size: 14px;
 }
+
+.pos-first-min {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px 18px;
+  padding-top: 10px;
+  padding-bottom: 10px;
+  border-width: 1px;
+}
+
+.pos-first-min p {
+  margin: 0;
+}
+
+.pos-first-actions {
+  display: flex;
+  gap: 18px;
+}
