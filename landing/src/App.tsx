@@ -617,7 +617,7 @@ export default function App() {
               </details>
               <details>
                 <summary>¿Puedo tener varias sucursales?</summary>
-                <p>Sí. Cada sucursal lleva su propio menú, sus mesas, su caja y su plan, y tú las ves todas desde una sola cuenta. La agregas desde Plan y pago y empieza con 14 días de prueba. Cada sucursal contrata su plan, y desde la segunda pagas 20% menos de forma permanente: dos sucursales en Salón son $449 y $359 al mes, más IVA.</p>
+                <p>Sí. Cada sucursal lleva su propio menú, sus mesas, su caja y su plan, y tú las ves todas desde una sola cuenta. La agregas desde Plan y pago y empieza con 14 días de prueba. Cada sucursal contrata su plan, y desde la segunda pagas 20% menos mientras mantengas las dos contratadas: dos sucursales en Salón son $449 y $359 al mes, más IVA.</p>
               </details>
             </div>
           </div>

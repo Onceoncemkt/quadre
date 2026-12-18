@@ -1827,6 +1827,14 @@ async function main() {
       await prisma.business.update({ where: { id: signup.json.business?.id }, data: { status: 'ACTIVE', stripeSubId: `sub_prueba_${Date.now()}` } });
       const branchDiscounted = await call('GET', `/businesses/${branch.json.business?.id}/billing`, null, signup.json.token);
       const firstBilling = await call('GET', `/businesses/${signup.json.business?.id}/billing`, null, signup.json.token);
+      // Si la que pagaba completo se va, la más antigua de las que quedan pierde el descuento; si queda una a precio completo, nadie cambia.
+      const { branchToCharge } = require('../src/routes/billing');
+      const rebalance = [
+        branchToCharge([{ id: 'b', discounted: true, createdAt: '2026-02-01' }, { id: 'c', discounted: true, createdAt: '2026-03-01' }])?.id,
+        branchToCharge([{ id: 'a', discounted: false, createdAt: '2026-01-01' }, { id: 'b', discounted: true, createdAt: '2026-02-01' }]),
+        branchToCharge([{ id: 'b', discounted: true, createdAt: '2026-02-01' }])?.id,
+        branchToCharge([]),
+      ];
       const branchOwner = await prisma.membership.count({ where: { businessId: branch.json.business?.id || '', role: 'OWNER', user: { email: newEmail } } });
       try {
         if (branch.json.business?.id) await prisma.business.delete({ where: { id: branch.json.business.id } });
@@ -1837,10 +1845,10 @@ async function main() {
       }
       staffToken = billingStaff;
       check(
-        'sucursales: el dueño abre otra sucursal que queda como negocio aparte, a su nombre y con sus propios 14 días de prueba y su plan; no se repite el nombre, pide nombre y nadie la abre en un negocio ajeno; cuando la primera ya paga, la adicional contrata con 20% de descuento',
+        'sucursales: el dueño abre otra sucursal que queda como negocio aparte, a su nombre y con sus propios 14 días de prueba y su plan; no se repite el nombre, pide nombre y nadie la abre en un negocio ajeno; cuando la primera ya paga, la adicional contrata con 20% de descuento, y si la de precio completo deja de pagar, la más antigua que queda pierde el descuento',
         branch.status === 201 && Boolean(branch.json.location?.id) && branchAgain.status === 409 && branchEmpty.status === 400 && branchForeign.status === 403 &&
-          branchBilling.status === 200 && branchBilling.json.reason === 'PRUEBA' && branchBilling.json.daysLeft === 14 && branchBilling.json.subscribed === false && branchBilling.json.canManage === true && branchBilling.json.branchDiscount === 0 && branchDiscounted.json.branchDiscount === 20 && firstBilling.json.branchDiscount === 0 && branchOwner === 1,
-        JSON.stringify({ alta: branch.status, repetida: branchAgain.status, vacia: branchEmpty.status, ajena: branchForeign.status, plan: [branchBilling.status, branchBilling.json.reason, branchBilling.json.daysLeft], dueno: branchOwner, descuento: [branchBilling.json.branchDiscount, branchDiscounted.json.branchDiscount, firstBilling.json.branchDiscount] }),
+          branchBilling.status === 200 && branchBilling.json.reason === 'PRUEBA' && branchBilling.json.daysLeft === 14 && branchBilling.json.subscribed === false && branchBilling.json.canManage === true && branchBilling.json.branchDiscount === 0 && branchDiscounted.json.branchDiscount === 20 && firstBilling.json.branchDiscount === 0 && JSON.stringify(rebalance) === JSON.stringify(['b', null, 'b', null]) && branchOwner === 1,
+        JSON.stringify({ alta: branch.status, repetida: branchAgain.status, vacia: branchEmpty.status, ajena: branchForeign.status, plan: [branchBilling.status, branchBilling.json.reason, branchBilling.json.daysLeft], dueno: branchOwner, reacomodo: rebalance, descuento: [branchBilling.json.branchDiscount, branchDiscounted.json.branchDiscount, firstBilling.json.branchDiscount] }),
       );
       check(
         'plan y pago: un registro nuevo arranca con 14 días de prueba y sin bloqueo; cada negocio ve sus tres planes con precio y solo su propia cuenta; un plan que no existe no se contrata, y el aviso de pago sin firma no se acepta',
