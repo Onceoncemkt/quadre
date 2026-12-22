@@ -30,6 +30,8 @@ const app = express();
 app.set('trust proxy', 1);
 // Los avisos de Stripe llegan sin interpretar: su firma se calcula sobre el cuerpo tal cual.
 app.post('/billing/webhook', express.raw({ type: 'application/json' }), billingWebhook);
+// Las fotos de la carta llegan como texto y pesan más que el resto de las peticiones.
+app.use(/^\/businesses\/[^/]+\/pos\/carta-photos\/[^/]+$/, express.json({ limit: '400kb' }));
 app.use(express.json());
 
 function isAllowedOrigin(origin) {

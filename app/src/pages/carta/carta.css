@@ -436,3 +436,33 @@
   margin: 14px 0 0;
   justify-content: center;
 }
+
+/* Fotos de los productos */
+.carta-list button.has-photo {
+  grid-template-columns: 64px minmax(0, 1fr) auto auto;
+}
+
+.carta-list img {
+  width: 64px;
+  height: 64px;
+  object-fit: cover;
+  border-radius: 10px;
+  background: var(--linea);
+}
+
+.carta-sheet-photo {
+  width: 100%;
+  max-height: 240px;
+  object-fit: cover;
+  border-radius: 12px;
+}
+
+@media (max-width: 380px) {
+  .carta-list button.has-photo .carta-add {
+    display: none;
+  }
+
+  .carta-list button.has-photo {
+    grid-template-columns: 64px minmax(0, 1fr) auto;
+  }
+}

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useParams, useSearchParams } from 'react-router-dom'
-import { publicCarta, sendCartaOrder } from '../../lib/posApi'
+import { cartaPhotoUrl, publicCarta, sendCartaOrder } from '../../lib/posApi'
 import type { CartaMenu, CartaOrder, CartaProduct } from '../../lib/posApi'
 import './carta.css'
 
@@ -161,7 +161,8 @@ export function CartaPage() {
                 <ul className="carta-list">
                   {category.products.map((product) => (
                     <li key={product.id}>
-                      <button type="button" disabled={product.soldOut || !menu.open} onClick={() => open(product)}>
+                      <button type="button" className={product.photo ? 'has-photo' : undefined} disabled={product.soldOut || !menu.open} onClick={() => open(product)}>
+                        {product.photo && <img src={cartaPhotoUrl(product.id, product.photo)} alt="" width={64} height={64} loading="lazy" />}
                         <span className="carta-name">{product.name}{product.soldOut && <em>Agotado por hoy</em>}</span>
                         <span className="carta-price">{money.format(Number(product.price))}</span>
                         {!product.soldOut && menu.open && <span className="carta-add" aria-hidden="true">Agregar</span>}
@@ -249,6 +250,7 @@ export function CartaPage() {
       {picking && (
         <div className="carta-sheet" role="dialog" aria-modal="true" aria-label={picking.name}>
           <div className="carta-sheet-box">
+            {picking.photo && <img className="carta-sheet-photo" src={cartaPhotoUrl(picking.id, picking.photo)} alt="" />}
             <h2>{picking.name}</h2>
             {picking.groups.map((group) => (
               <fieldset key={group.id}>

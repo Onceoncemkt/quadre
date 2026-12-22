@@ -14,6 +14,7 @@ import { PlanPage } from './pages/pos/PlanPage'
 import { SucursalesPage } from './pages/pos/SucursalesPage'
 import { CartaPage } from './pages/carta/CartaPage'
 import { CartaQrPage } from './pages/pos/CartaQrPage'
+import { CartaFotosPage } from './pages/pos/CartaFotosPage'
 import { DemoPage } from './pages/DemoPage'
 import { HqPage } from './pages/HqPage'
 import { StatusBars } from './components/StatusBars'
@@ -54,6 +55,14 @@ function App() {
           element={
             <ProtectedRoute>
               <HqPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/pos/carta-fotos"
+          element={
+            <ProtectedRoute>
+              <CartaFotosPage />
             </ProtectedRoute>
           }
         />
