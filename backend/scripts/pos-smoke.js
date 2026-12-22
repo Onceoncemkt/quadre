@@ -1988,6 +1988,25 @@ async function main() {
       );
     }
 
+    console.log('\nHQ');
+    {
+      const held = staffToken;
+      staffToken = '';
+      const hqDenied = await call('GET', '/hq/accounts');
+      const before = process.env.SUPER_ADMIN_EMAILS;
+      process.env.SUPER_ADMIN_EMAILS = `prueba-pos-${stamp}@quadre.test`;
+      const hq = await call('GET', '/hq/accounts');
+      process.env.SUPER_ADMIN_EMAILS = before || '';
+      staffToken = held;
+      const mine = hq.json.accounts?.find((account) => account.id === business.id);
+      check(
+        'HQ: solo la cuenta que opera Quadre ve la lista de negocios, con su dueño, su plan, en qué va su prueba y hasta dónde llegó (menú, turno, ventas); las demostraciones no cuentan como registros',
+        hqDenied.status === 403 && hq.status === 200 && Boolean(mine) && mine.owner?.email === `prueba-pos-${stamp}@quadre.test` && mine.products > 0 && mine.turns > 0 && mine.orders > 0 && mine.stage === 'VENDIENDO' &&
+          hq.json.totals.accounts === hq.json.accounts.length && hq.json.accounts.every((account) => !String(account.name).startsWith('demo-')) && hq.json.totals.signupsWeek >= 1 && typeof hq.json.totals.monthly === 'number',
+        `${hqDenied.status} ${hq.status} ${JSON.stringify(mine || null).slice(0, 300)} ${JSON.stringify(hq.json.totals || null)}`,
+      );
+    }
+
     console.log('\nContraseña');
     const { hashPassword } = require('../src/lib/auth');
     const passUser = await prisma.user.create({ data: { email: `prueba-clave-${stamp}@quadre.test`, passwordHash: await hashPassword('clave-vieja-1'), name: 'Prueba clave' } });
