@@ -1,0 +1,167 @@
+.hq {
+  width: min(1280px, 100%);
+  margin: 0 auto;
+  padding: 24px 16px 60px;
+  display: grid;
+  gap: 18px;
+}
+
+.hq h2 {
+  margin: 0;
+}
+
+.hq .pos-hint {
+  margin: 0;
+}
+
+.hq-figures {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 12px;
+  margin: 0;
+}
+
+.hq-figures > div {
+  padding: 16px 18px;
+  background: #fff;
+  border: 2px solid #22333d;
+  border-radius: 12px;
+}
+
+.hq-figures dt {
+  font-weight: 600;
+}
+
+.hq-figures dd {
+  margin: 4px 0 2px;
+  font-size: 40px;
+  font-weight: 800;
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+}
+
+.hq-figures small {
+  color: #55656e;
+  font-size: 14px;
+}
+
+.hq-tools {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: end;
+  gap: 12px 20px;
+}
+
+.hq-tools .pos-tab {
+  flex: 0 1 auto;
+}
+
+.hq-search {
+  display: grid;
+  gap: 4px;
+  font-weight: 600;
+  flex: 1 1 240px;
+  max-width: 340px;
+}
+
+.hq-search input {
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid #22333d;
+  border-radius: 8px;
+  background: #fff;
+  font: inherit;
+}
+
+.hq-scroll {
+  overflow-x: auto;
+  border: 1px solid #dcded4;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.hq-table {
+  width: 100%;
+  min-width: 980px;
+  border-collapse: collapse;
+  font-size: 15px;
+}
+
+.hq-table th,
+.hq-table td {
+  padding: 12px 14px;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid #dcded4;
+  font-weight: 400;
+}
+
+.hq-table thead th {
+  font-weight: 700;
+  background: #f7f7f2;
+  white-space: nowrap;
+}
+
+.hq-table tbody tr:last-child th,
+.hq-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.hq-table span {
+  display: block;
+  color: #55656e;
+  font-size: 13.5px;
+  margin-top: 2px;
+}
+
+.hq-table a {
+  color: #22333d;
+  font-weight: 600;
+  word-break: break-all;
+}
+
+.hq-table .hq-state {
+  display: inline-block;
+  margin: 0;
+  padding: 3px 10px;
+  border: 1px solid #22333d;
+  border-radius: 999px;
+  color: #22333d;
+  font-size: 13.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.hq-state.is-activa {
+  background: #c1ff72;
+}
+
+.hq-state.is-prueba {
+  background: #fff;
+}
+
+.hq-state.is-cortesia {
+  background: #e8e9e2;
+}
+
+.hq-state.is-prueba_vencida,
+.hq-state.is-vencida,
+.hq-state.is-cancelada,
+.hq-state.is-pago_pendiente,
+.hq-state.is-pago_incompleto {
+  background: #22333d;
+  color: #f7f7f2;
+}
+
+.hq > * {
+  min-width: 0;
+}
+
+.hq-tools .pos-tabs {
+  flex-wrap: wrap;
+}
+
+.hq-table .hq-state {
+  white-space: normal;
+}
