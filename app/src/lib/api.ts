@@ -1264,6 +1264,11 @@ export async function addAddon({ token, businessId, addon }: { token: string; bu
 export async function removeAddon({ token, businessId, addon }: { token: string; businessId: string; addon: string }) {
   return request<Billing>(`/businesses/${businessId}/billing/addons/${addon}`, { method: 'DELETE', token })
 }
+export type HqAccount = { id: string; name: string; createdAt: string; owner: { name: string; email: string; phone: string | null } | null; plan: string; addons: string[]; reason: string; daysLeft: number | null; monthly: number; locations: number; products: number; turns: number; orders: number; ordersWeek: number; lastTurnAt: string | null; lastOrderAt: string | null; stage: 'SIN_MENU' | 'CON_MENU' | 'ABRIO_TURNO' | 'VENDIENDO' }
+export type HqData = { totals: { accounts: number; signupsWeek: number; signupsMonth: number; trials: number; trialsEnding: number; paying: number; courtesy: number; expired: number; monthly: number; demosToday: number }; accounts: HqAccount[] }
+export async function getHq({ token }: { token: string }) {
+  return request<HqData>('/hq/accounts', { method: 'GET', token })
+}
 export async function openBillingPortal({ token, businessId }: { token: string; businessId: string }) {
   return request<{ url: string }>(`/businesses/${businessId}/billing/portal`, { method: 'POST', token })
 }
