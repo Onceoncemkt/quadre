@@ -191,7 +191,8 @@ export type TipLog = {
 }
 
 type WaiterFigures = { sales: string; orders: number; averageTicket: string; tips: string; tipsNotCash: string; discounts: string; tipDue: string; tipDelivered: string }
-export type WaiterSales = { from: string; to: string; totals: WaiterFigures; waiters: Array<WaiterFigures & { name: string; worked: number; share: number; days: Array<WaiterFigures & { day: string }> }> }
+export type TipBase = 'PROPINAS' | 'VENTA'
+export type WaiterSales = { from: string; to: string; tipBase?: TipBase; totals: WaiterFigures; waiters: Array<WaiterFigures & { name: string; worked: number; share: number; days: Array<WaiterFigures & { day: string }> }> }
 
 // Reporte del día para la administración.
 export type DayReport = {
@@ -200,7 +201,7 @@ export type DayReport = {
   lastWeek: { total: string; orders: number; change: number | null }
   byHour: Array<{ hour: number; total: string; orders: number; lastWeek: string }>
   byWaiter: Array<{ name: string; sales: string; orders: number; averageTicket: string; tips: string; discounts: string; cancelled: number; cancelledAmount: string; deliveryMinutes: number | null; delivered: number; tipsNotCash: string; tipShare: string; tipKeeps: string; tipDelivered: string; tipDeliveredBy: string | null }>
-  tipShare: { percent: number; pool: string }
+  tipShare: { percent: number; pool: string; base?: TipBase }
   kitchen: {
     byStation: Array<{ name: string; items: number; averageMinutes: number | null; late: number; lateAfter: number }>
     slowest: Array<{ name: string; items: number; averageMinutes: number | null }>
@@ -507,6 +508,7 @@ export type MySales = {
   tips: string
   // Parte de sus propinas que hoy entrega a barra y cocina.
   tipSharePct?: number
+  tipShareBase?: 'PROPINAS' | 'VENTA'
   tipShare?: string
   open: number
   openTotal: string
@@ -946,8 +948,8 @@ export const posApi = {
   turns: (token: string, locationId: string) => request<{ turns: ClosedTurn[] }>(token, 'GET', `/locations/${locationId}/pos/turns`),
   fixTurn: (token: string, locationId: string, turnId: string, countedCash: number, notes: string) =>
     request<{ turn: ClosedTurn }>(token, 'PATCH', `/locations/${locationId}/pos/turns/${turnId}`, { countedCash, notes }),
-  tipShare: (token: string, locationId: string) => request<{ days: number[]; today: number }>(token, 'GET', `/locations/${locationId}/pos/tip-share`),
-  saveTipShare: (token: string, locationId: string, days: number[]) => request<{ days: number[] }>(token, 'PUT', `/locations/${locationId}/pos/tip-share`, { days }),
+  tipShare: (token: string, locationId: string) => request<{ base?: TipBase; days: number[]; today: number }>(token, 'GET', `/locations/${locationId}/pos/tip-share`),
+  saveTipShare: (token: string, locationId: string, days: number[], base: TipBase) => request<{ base: TipBase; days: number[] }>(token, 'PUT', `/locations/${locationId}/pos/tip-share`, { days, base }),
   tipHandover: (token: string, locationId: string, date: string, waiter: string, amount: number) =>
     request<{ waiter: string; delivered: string; by: string }>(token, 'PUT', `/locations/${locationId}/pos/tip-handover`, { date, waiter, amount }),
   waiterSales: (token: string, locationId: string, from: string, to: string) => request<WaiterSales>(token, 'GET', `/locations/${locationId}/pos/waiter-sales?from=${from}&to=${to}`),

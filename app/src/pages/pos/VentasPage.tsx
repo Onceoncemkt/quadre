@@ -798,7 +798,7 @@ function DayReportView({ token, locationId, date }: { token: string; locationId:
 
       <h3>Reparto de propinas</h3>
       <p className="pos-hint">
-        Cada mesero se queda sus propinas y este día entrega el {tipShare.percent}% a barra y cocina. En total les toca {fmt(tipShare.pool)}. El porcentaje de cada día se cambia en Configuración, en Equipo.
+        Cada mesero se queda sus propinas y este día entrega el {tipShare.percent}% de {tipShare.base === 'VENTA' ? 'su venta' : 'sus propinas'} a barra y cocina. En total les toca {fmt(tipShare.pool)}. El porcentaje de cada día se cambia en Configuración, en Equipo.
       </p>
       <p className="pos-hint">El detalle por mesero y lo que cada quien entregó está en la pestaña Propinas.</p>
 
@@ -942,7 +942,7 @@ function TipsView({ token, locationId, date }: { token: string; locationId: stri
     <section className="pos-report" aria-label="Propinas">
       <h3>Propinas del día</h3>
       <p className="pos-hint">
-        Cada mesero se queda sus propinas y este día entrega el {report.tipShare.percent}% a barra y cocina. Anota en "Entregó" lo que cada quien dejó; se guarda al salir de la casilla.
+        Cada mesero se queda sus propinas y este día entrega el {report.tipShare.percent}% de {report.tipShare.base === 'VENTA' ? 'su venta' : 'sus propinas'} a barra y cocina. Anota en "Entregó" lo que cada quien dejó; se guarda al salir de la casilla.
       </p>
       {error && <p className="pos-alert pos-alert-error" role="alert">{error}</p>}
       {!report.byWaiter.length && !extras.length && <p className="pos-hint">Nadie tuvo cuentas este día.</p>}

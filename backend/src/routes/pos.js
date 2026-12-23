@@ -5391,10 +5391,20 @@ function mexicoDayRange(dateString) {
 // Cada mesero se queda sus propinas y entrega un porcentaje a barra y cocina.
 // El porcentaje depende del día: de domingo (0) a sábado (6).
 const defaultTipShare = [15, 15, 10, 10, 10, 10, 15];
-function tipShareOf(location) {
-  const saved = Array.isArray(location.posTipShare) ? location.posTipShare : [];
-  return defaultTipShare.map((fallback, day) => (Number.isInteger(saved[day]) && saved[day] >= 0 && saved[day] <= 100 ? saved[day] : fallback));
+// Se guarda como lista (sobre las propinas) o como { base, days }. La base dice sobre qué
+// se aplica el porcentaje: las propinas del mesero o su venta.
+const tipBases = ['PROPINAS', 'VENTA'];
+function tipBaseOf(location) {
+  const saved = location.posTipShare;
+  return saved && !Array.isArray(saved) && tipBases.includes(saved.base) ? saved.base : 'PROPINAS';
 }
+function tipShareOf(location) {
+  const stored = location.posTipShare;
+  const saved = Array.isArray(stored) ? stored : stored && Array.isArray(stored.days) ? stored.days : [];
+  return defaultTipShare.map((fallback, day) => (typeof saved[day] === 'number' && Number.isFinite(saved[day]) && saved[day] >= 0 && saved[day] <= 100 ? saved[day] : fallback));
+}
+// Lo que toca entregar de un día: el porcentaje sobre la venta o sobre las propinas, según la base.
+const tipDueOf = (location, salesCents, tipCents, pct) => tipCut(tipBaseOf(location) === 'VENTA' ? salesCents : tipCents, pct);
 // Día de la semana, en hora de México, de una fecha "AAAA-MM-DD".
 const weekdayOf = (date) => new Date(`${date}T12:00:00.000-06:00`).getUTCDay();
 const tipCut = (tipCents, pct) => Math.round((tipCents * pct) / 100);
@@ -5404,7 +5414,7 @@ posRouter.get(
   posAuth,
   handler(async (req, res) => {
     const { location } = await requireLocationAccess(req.userId, req.params.locationId);
-    res.json({ ok: true, days: tipShareOf(location), today: tipShareOf(location)[weekdayOf(mexicoToday())] });
+    res.json({ ok: true, base: tipBaseOf(location), days: tipShareOf(location), today: tipShareOf(location)[weekdayOf(mexicoToday())] });
   }),
 );
 
@@ -5414,10 +5424,12 @@ posRouter.put(
   handler(async (req, res) => {
     const { location } = await requireLocationAccess(req.userId, req.params.locationId, setupRoles);
     if (await staffFrom(req, location.businessId)) throw new HttpError(403, 'Esto se cambia desde la cuenta de administración, sin PIN');
-    const { days } = z.object({ days: z.array(z.coerce.number().int().min(0).max(100)).length(7) }).parse(req.body);
-    await prisma.location.update({ where: { id: location.id }, data: { posTipShare: days } });
-    await audit(req, location, 'REPARTO_PROPINAS', `Parte para barra y cocina, de domingo a sábado: ${days.map((value) => `${value}%`).join(', ')}`);
-    res.json({ ok: true, days });
+    const input = z.object({ days: z.array(z.coerce.number().min(0).max(100)).length(7), base: z.enum(tipBases).optional() }).parse(req.body);
+    const days = input.days.map((value) => Math.round(value * 100) / 100);
+    const base = input.base || tipBaseOf(location);
+    await prisma.location.update({ where: { id: location.id }, data: { posTipShare: { base, days } } });
+    await audit(req, location, 'REPARTO_PROPINAS', `Parte para barra y cocina, sobre ${base === 'VENTA' ? 'la venta' : 'las propinas'} de cada mesero, de domingo a sábado: ${days.map((value) => `${value}%`).join(', ')}`);
+    res.json({ ok: true, base, days });
   }),
 );
 
@@ -5490,7 +5502,7 @@ posRouter.get(
       const sum = empty();
       const days = [...waiter.days.values()].sort((a, b) => (a.day < b.day ? 1 : -1));
       // Lo que toca entregar se calcula día por día, con el porcentaje de ese día de la semana.
-      days.forEach((row) => { row.due = tipCut(row.tips, share[weekdayOf(row.day)]); add(sum, row); });
+      days.forEach((row) => { row.due = tipDueOf(location, row.sales, row.tips, share[weekdayOf(row.day)]); add(sum, row); });
       add(totals, sum);
       return { name: waiter.name, cents: sum.sales, worked: days.filter((row) => row.orders > 0).length, ...shape(sum), days: days.map((row) => ({ day: row.day, ...shape(row) })) };
     });
@@ -5498,6 +5510,7 @@ posRouter.get(
       ok: true,
       from,
       to,
+      tipBase: tipBaseOf(location),
       totals: shape(totals),
       waiters: list.sort((a, b) => b.cents - a.cents).map(({ cents, ...row }) => ({ ...row, share: totals.sales > 0 ? Math.round((cents / totals.sales) * 1000) / 10 : 0 })),
     });
@@ -5521,7 +5534,7 @@ posRouter.get(
     const [orders, notes] = await Promise.all([
       prisma.posOrder.findMany({
         where: { locationId: location.id, status: 'PAGADA', type: { notIn: tabTypes }, openedAt: { gte: start.start, lt: end.end } },
-        select: { openedAt: true, staff: { select: { name: true } }, openedBy: { select: { name: true } }, payments: { select: { tip: true } } },
+        select: { openedAt: true, total: true, staff: { select: { name: true } }, openedBy: { select: { name: true } }, payments: { select: { tip: true } } },
       }),
       prisma.posTipHandover.findMany({ where: { locationId: location.id, day: { gte: from, lte: to } } }),
     ]);
@@ -5529,36 +5542,39 @@ posRouter.get(
     const rows = new Map();
     const rowOf = (day, waiter) => {
       const key = `${day}|${waiter}`;
-      if (!rows.has(key)) rows.set(key, { day, waiter, tips: 0, due: 0, delivered: 0, by: null, percent: share[weekdayOf(day)] });
+      if (!rows.has(key)) rows.set(key, { day, waiter, sales: 0, tips: 0, due: 0, delivered: 0, by: null, percent: share[weekdayOf(day)] });
       return rows.get(key);
     };
     orders.forEach((order) => {
       const day = new Date(new Date(order.openedAt).getTime() - 6 * 60 * 60 * 1000).toISOString().slice(0, 10);
       const row = rowOf(day, order.staff ? order.staff.name : order.openedBy ? order.openedBy.name : 'Sin mesero');
       row.tips += order.payments.reduce((sum, payment) => sum + toCents(payment.tip), 0);
+      row.sales += toCents(order.total);
     });
     notes.forEach((note) => {
       const row = rowOf(note.day, note.waiter);
       row.delivered = toCents(note.amount);
       row.by = note.byName;
     });
-    const list = [...rows.values()].map((row) => ({ ...row, due: tipCut(row.tips, row.percent) })).sort((a, b) => (a.day === b.day ? a.waiter.localeCompare(b.waiter) : a.day < b.day ? 1 : -1));
+    const list = [...rows.values()].map((row) => ({ ...row, due: tipDueOf(location, row.sales, row.tips, row.percent) })).sort((a, b) => (a.day === b.day ? a.waiter.localeCompare(b.waiter) : a.day < b.day ? 1 : -1));
     const sum = (key) => list.reduce((total, row) => total + row[key], 0);
     const byWaiter = new Map();
     list.forEach((row) => {
-      const total = byWaiter.get(row.waiter) || { waiter: row.waiter, days: 0, tips: 0, due: 0, delivered: 0 };
+      const total = byWaiter.get(row.waiter) || { waiter: row.waiter, days: 0, sales: 0, tips: 0, due: 0, delivered: 0 };
       total.days += 1;
+      total.sales += row.sales;
       total.tips += row.tips;
       total.due += row.due;
       total.delivered += row.delivered;
       byWaiter.set(row.waiter, total);
     });
-    const money4 = (row) => ({ ...row, tips: fromCents(row.tips), due: fromCents(row.due), delivered: fromCents(row.delivered), difference: fromCents(row.delivered - row.due) });
+    const money4 = (row) => ({ ...row, sales: fromCents(row.sales), tips: fromCents(row.tips), due: fromCents(row.due), delivered: fromCents(row.delivered), difference: fromCents(row.delivered - row.due) });
     res.json({
       ok: true,
       from,
       to,
-      totals: { tips: fromCents(sum('tips')), due: fromCents(sum('due')), delivered: fromCents(sum('delivered')), difference: fromCents(sum('delivered') - sum('due')) },
+      tipBase: tipBaseOf(location),
+      totals: { sales: fromCents(sum('sales')), tips: fromCents(sum('tips')), due: fromCents(sum('due')), delivered: fromCents(sum('delivered')), difference: fromCents(sum('delivered') - sum('due')) },
       byWaiter: [...byWaiter.values()].sort((a, b) => b.tips - a.tips).map(money4),
       rows: list.map(money4),
     });
@@ -5679,8 +5695,8 @@ posRouter.get(
       byHour: [...hours.values()].sort((a, b) => a.hour - b.hour).map((slot) => ({ hour: slot.hour, total: fromCents(slot.total), orders: slot.orders, lastWeek: fromCents(slot.before) })),
       byWaiter: [...waiters.values()]
         .sort((a, b) => b.sales - a.sales)
-        .map((row) => ({ name: row.name, sales: fromCents(row.sales), orders: row.orders, averageTicket: fromCents(row.orders ? Math.round(row.sales / row.orders) : 0), tips: fromCents(row.tips), tipsNotCash: fromCents(row.tipsNotCash), tipShare: fromCents(tipCut(row.tips, sharePct)), tipKeeps: fromCents(row.tips - tipCut(row.tips, sharePct)), tipDelivered: fromCents(handed.has(row.name) ? toCents(handed.get(row.name).amount) : 0), tipDeliveredBy: handed.has(row.name) ? handed.get(row.name).byName : null, discounts: fromCents(row.discounts), cancelled: row.cancelled, cancelledAmount: fromCents(row.cancelledAmount), deliveryMinutes: average(row.waits), delivered: row.waits.length })),
-      tipShare: { percent: sharePct, pool: fromCents([...waiters.values()].reduce((sum, row) => sum + tipCut(row.tips, sharePct), 0)) },
+        .map((row) => ({ name: row.name, sales: fromCents(row.sales), orders: row.orders, averageTicket: fromCents(row.orders ? Math.round(row.sales / row.orders) : 0), tips: fromCents(row.tips), tipsNotCash: fromCents(row.tipsNotCash), tipShare: fromCents(tipDueOf(location, row.sales, row.tips, sharePct)), tipKeeps: fromCents(row.tips - tipDueOf(location, row.sales, row.tips, sharePct)), tipDelivered: fromCents(handed.has(row.name) ? toCents(handed.get(row.name).amount) : 0), tipDeliveredBy: handed.has(row.name) ? handed.get(row.name).byName : null, discounts: fromCents(row.discounts), cancelled: row.cancelled, cancelledAmount: fromCents(row.cancelledAmount), deliveryMinutes: average(row.waits), delivered: row.waits.length })),
+      tipShare: { percent: sharePct, base: tipBaseOf(location), pool: fromCents([...waiters.values()].reduce((sum, row) => sum + tipDueOf(location, row.sales, row.tips, sharePct), 0)) },
       kitchen: { byStation, slowest, deliveryMinutes: average(allWaits), delivered: allWaits.length },
     });
   }),
@@ -5750,7 +5766,7 @@ posRouter.get(
       include: { table: { select: { name: true } }, items: { include: { modifiers: true } }, payments: true },
     });
 
-    const totals = { sales: 0, total: 0, tips: 0, open: 0, openTotal: 0 };
+    const totals = { sales: 0, total: 0, tips: 0, open: 0, openTotal: 0, counted: 0 };
     const rows = orders.map((order) => {
       const paid = order.status === 'PAGADA';
       const tips = order.payments.reduce((sum, payment) => sum + toCents(payment.tip), 0);
@@ -5759,6 +5775,8 @@ posRouter.get(
         totals.sales += 1;
         totals.total += total;
         totals.tips += tips;
+        // Para el reparto no cuentan las cuentas de empleados ni de la casa, igual que en los reportes.
+        if (!tabTypes.includes(order.type)) totals.counted += total;
       } else {
         totals.open += 1;
         totals.openTotal += total;
@@ -5774,7 +5792,9 @@ posRouter.get(
       tips: fromCents(totals.tips),
       // Lo que le toca entregar hoy a barra y cocina.
       tipSharePct: tipShareOf(location)[weekdayOf(mexicoToday())],
-      tipShare: fromCents(tipCut(totals.tips, tipShareOf(location)[weekdayOf(mexicoToday())])),
+      tipShareBase: tipBaseOf(location),
+      tipShareOn: fromCents(totals.counted),
+      tipShare: fromCents(tipDueOf(location, totals.counted, totals.tips, tipShareOf(location)[weekdayOf(mexicoToday())])),
       open: totals.open,
       openTotal: fromCents(totals.openTotal),
       orders: rows,

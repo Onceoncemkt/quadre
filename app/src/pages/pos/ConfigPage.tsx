@@ -573,6 +573,7 @@ function StaffDiscountCard({ token, locationId, initial }: { token: string; loca
 
 function TipShareCard({ token, locationId }: { token: string; locationId: string }) {
   const [days, setDays] = useState<string[] | null>(null)
+  const [base, setBase] = useState<'PROPINAS' | 'VENTA'>('PROPINAS')
   const [saved, setSaved] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -584,7 +585,8 @@ function TipShareCard({ token, locationId }: { token: string; locationId: string
       .then((data) => {
         if (cancelled) return
         setDays(data.days.map(String))
-        setSaved(data.days.join(','))
+        setBase(data.base || 'PROPINAS')
+        setSaved(`${data.base || 'PROPINAS'}:${data.days.join(',')}`)
       })
       .catch(() => undefined)
     return () => {
@@ -593,15 +595,32 @@ function TipShareCard({ token, locationId }: { token: string; locationId: string
   }, [token, locationId])
 
   if (!days) return null
-  const values = days.map((value) => Math.round(Number(value)))
-  const valid = values.every((value) => Number.isFinite(value) && value >= 0 && value <= 100)
-  const changed = values.join(',') !== saved
+  const values = days.map((value) => Math.round(Number(value) * 100) / 100)
+  const valid = days.every((value) => value.trim() !== '') && values.every((value) => Number.isFinite(value) && value >= 0 && value <= 100)
+  const changed = `${base}:${values.join(',')}` !== saved
+  const onSales = base === 'VENTA'
+  const highest = valid ? Math.max(...values) : 0
+  const pesos = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' })
 
   return (
     <section className="pos-card" aria-label="Reparto de propinas">
       <h3>Reparto de propinas</h3>
-      <p className="pos-hint">Cada mesero se queda sus propinas y entrega este porcentaje a barra y cocina. Lo ve en "Mis ventas" y tú en Ventas, en Reporte.</p>
+      <p className="pos-hint">Cada mesero se queda sus propinas y entrega una parte a barra y cocina. Lo ve en "Mis ventas" y tú en Ventas, en Reporte y en Por mesero.</p>
       {error && <p className="pos-alert pos-alert-error" role="alert">{error}</p>}
+      <label className="pos-field">
+        El porcentaje se calcula sobre
+        <select aria-label="Sobre qué se calcula el reparto" value={base} onChange={(event) => setBase(event.target.value === 'VENTA' ? 'VENTA' : 'PROPINAS')}>
+          <option value="PROPINAS">Las propinas del mesero</option>
+          <option value="VENTA">La venta del mesero</option>
+        </select>
+      </label>
+      {valid && (
+        <p className="pos-hint">
+          {onSales
+            ? `Con el porcentaje más alto, quien venda ${pesos.format(10000)} en el día entrega ${pesos.format((10000 * highest) / 100)}, tenga la propina que tenga. Acepta decimales, por ejemplo 2.5.`
+            : `Con el porcentaje más alto, quien reciba ${pesos.format(1000)} de propina en el día entrega ${pesos.format((1000 * highest) / 100)}.`}
+        </p>
+      )}
       <div className="pos-inline-form">
         {weekOrder.map((day) => (
           <label key={day} className="pos-field">
@@ -611,8 +630,8 @@ function TipShareCard({ token, locationId }: { token: string; locationId: string
               type="number"
               min={0}
               max={100}
-              step={1}
-              inputMode="numeric"
+              step={0.5}
+              inputMode="decimal"
               style={{ width: 72 }}
               value={days[day]}
               onChange={(event) => setDays(days.map((value, index) => (index === day ? event.target.value : value)))}
@@ -629,8 +648,8 @@ function TipShareCard({ token, locationId }: { token: string; locationId: string
           setBusy(true)
           setError('')
           try {
-            const data = await posApi.saveTipShare(token, locationId, values)
-            setSaved(data.days.join(','))
+            const data = await posApi.saveTipShare(token, locationId, values, base)
+            setSaved(`${data.base}:${data.days.join(',')}`)
           } catch (caught) {
             setError(caught instanceof Error ? caught.message : 'No se pudo guardar')
           } finally {
