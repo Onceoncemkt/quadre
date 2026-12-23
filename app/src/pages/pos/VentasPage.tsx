@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { posApi } from '../../lib/posApi'
+import { WaiterSalesView } from './WaiterSales'
 import type { ClosedTurn, DayAlert, DayReport, LogEntry, TipLog, Order, OrderStatus, PayMethod, SalesDay } from '../../lib/posApi'
 import { getPosStaff } from '../../lib/posStaff'
 import { useAuth } from '../../state/auth'
@@ -52,13 +53,13 @@ const alertLabels: Record<DayAlert['kind'], string> = {
   CORTESIA: 'Cortesía',
 }
 
-type SalesView = 'day' | 'cuts' | 'envelopes' | 'card' | 'report' | 'tips' | 'alerts' | 'log' | 'products' | 'history' | 'partners' | 'surveys'
+type SalesView = 'waiters' | 'day' | 'cuts' | 'envelopes' | 'card' | 'report' | 'tips' | 'alerts' | 'log' | 'products' | 'history' | 'partners' | 'surveys'
 
 // Las vistas van en tres grupos: lo del día, el dinero apartado y los reportes.
 const viewGroups: Array<{ id: string; label: string; views: Array<{ id: SalesView; label: string }> }> = [
   { id: 'hoy', label: 'Hoy', views: [{ id: 'day', label: 'Ventas del día' }, { id: 'alerts', label: 'Alertas' }, { id: 'cuts', label: 'Cortes' }] },
   { id: 'dinero', label: 'Dinero', views: [{ id: 'envelopes', label: 'Sobres' }, { id: 'card', label: 'Tarjeta' }, { id: 'partners', label: 'Socios' }, { id: 'tips', label: 'Propinas' }] },
-  { id: 'reportes', label: 'Reportes', views: [{ id: 'report', label: 'Reporte del día' }, { id: 'history', label: 'Histórico' }, { id: 'products', label: 'Por producto' }, { id: 'surveys', label: 'Encuestas' }, { id: 'log', label: 'Bitácora' }] },
+  { id: 'reportes', label: 'Reportes', views: [{ id: 'report', label: 'Reporte del día' }, { id: 'waiters', label: 'Por mesero' }, { id: 'history', label: 'Histórico' }, { id: 'products', label: 'Por producto' }, { id: 'surveys', label: 'Encuestas' }, { id: 'log', label: 'Bitácora' }] },
 ]
 
 export function VentasPage() {
@@ -196,6 +197,7 @@ export function VentasPage() {
 
       {view === 'history' && token && <PlanLock feature="historico" name="El histórico de ventas"><SalesHistoryView token={token} locationId={currentLocationId} /></PlanLock>}
       {view === 'report' && token && <DayReportView token={token} locationId={currentLocationId} date={date} />}
+      {view === 'waiters' && token && <WaiterSalesView token={token} locationId={currentLocationId} date={date} />}
 
       {cutNotice && <p className="pos-alert" role="status">{cutNotice}</p>}
       {cutOpen && token && (

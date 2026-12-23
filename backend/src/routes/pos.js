@@ -5439,6 +5439,71 @@ posRouter.put(
   }),
 );
 
+// Venta de cada mesero entre dos fechas: lo que cobró, sus cuentas, su ticket y sus propinas, con el detalle por día.
+// Cuenta las cuentas pagadas en el día en que se abrieron, igual que el reporte del día; no entran las cuentas de empleados ni de la casa.
+posRouter.get(
+  '/locations/:locationId/pos/waiter-sales',
+  posAuth,
+  handler(async (req, res) => {
+    const { location } = await requireLocationAccess(req.userId, req.params.locationId, managerRoles);
+    if (await staffFrom(req, location.businessId)) throw new HttpError(403, 'Las ventas por mesero se ven desde la cuenta de administración, sin PIN');
+    const pick = (value, fallback) => (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : fallback);
+    const to = pick(req.query.to, mexicoToday());
+    const from = pick(req.query.from, to);
+    const start = mexicoDayRange(from);
+    const end = mexicoDayRange(to);
+    if (!start || !end || end.start < start.start) throw new HttpError(400, 'Fechas inválidas');
+    if (end.end - start.start > 93 * 24 * 60 * 60 * 1000) throw new HttpError(400, 'Elige un periodo de hasta tres meses');
+    const [orders, notes] = await Promise.all([
+      prisma.posOrder.findMany({
+        where: { locationId: location.id, status: 'PAGADA', type: { notIn: tabTypes }, openedAt: { gte: start.start, lt: end.end } },
+        select: { openedAt: true, total: true, discount: true, staff: { select: { name: true } }, openedBy: { select: { name: true } }, payments: { select: { tip: true, method: true } } },
+      }),
+      prisma.posTipHandover.findMany({ where: { locationId: location.id, day: { gte: from, lte: to } } }),
+    ]);
+    const share = tipShareOf(location);
+    const empty = () => ({ sales: 0, orders: 0, tips: 0, tipsNotCash: 0, discounts: 0, due: 0, delivered: 0 });
+    const waiters = new Map();
+    const dayOf = (waiter, day) => {
+      if (!waiters.has(waiter)) waiters.set(waiter, { name: waiter, days: new Map() });
+      const days = waiters.get(waiter).days;
+      if (!days.has(day)) days.set(day, { day, ...empty() });
+      return days.get(day);
+    };
+    orders.forEach((order) => {
+      const day = new Date(new Date(order.openedAt).getTime() - 6 * 60 * 60 * 1000).toISOString().slice(0, 10);
+      const row = dayOf(order.staff ? order.staff.name : order.openedBy ? order.openedBy.name : 'Sin mesero', day);
+      row.sales += toCents(order.total);
+      row.orders += 1;
+      row.discounts += toCents(order.discount);
+      row.tips += order.payments.reduce((sum, payment) => sum + toCents(payment.tip), 0);
+      row.tipsNotCash += order.payments.filter((payment) => payment.method !== 'EFECTIVO').reduce((sum, payment) => sum + toCents(payment.tip), 0);
+    });
+    notes.forEach((note) => {
+      dayOf(note.waiter, note.day).delivered = toCents(note.amount);
+    });
+    const keys = ['sales', 'orders', 'tips', 'tipsNotCash', 'discounts', 'due', 'delivered'];
+    const add = (target, row) => keys.forEach((key) => { target[key] += row[key]; });
+    const shape = (row) => ({ sales: fromCents(row.sales), orders: row.orders, averageTicket: fromCents(row.orders ? Math.round(row.sales / row.orders) : 0), tips: fromCents(row.tips), tipsNotCash: fromCents(row.tipsNotCash), discounts: fromCents(row.discounts), tipDue: fromCents(row.due), tipDelivered: fromCents(row.delivered) });
+    const totals = empty();
+    const list = [...waiters.values()].map((waiter) => {
+      const sum = empty();
+      const days = [...waiter.days.values()].sort((a, b) => (a.day < b.day ? 1 : -1));
+      // Lo que toca entregar se calcula día por día, con el porcentaje de ese día de la semana.
+      days.forEach((row) => { row.due = tipCut(row.tips, share[weekdayOf(row.day)]); add(sum, row); });
+      add(totals, sum);
+      return { name: waiter.name, cents: sum.sales, worked: days.filter((row) => row.orders > 0).length, ...shape(sum), days: days.map((row) => ({ day: row.day, ...shape(row) })) };
+    });
+    res.json({
+      ok: true,
+      from,
+      to,
+      totals: shape(totals),
+      waiters: list.sort((a, b) => b.cents - a.cents).map(({ cents, ...row }) => ({ ...row, share: totals.sales > 0 ? Math.round((cents / totals.sales) * 1000) / 10 : 0 })),
+    });
+  }),
+);
+
 // Registro de propinas entre dos fechas: lo que tocaba entregar y lo anotado, por mesero.
 posRouter.get(
   '/locations/:locationId/pos/tip-log',
