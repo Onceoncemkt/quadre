@@ -190,6 +190,9 @@ export type TipLog = {
   rows: Array<{ day: string; waiter: string; percent: number; tips: string; due: string; delivered: string; difference: string; by: string | null }>
 }
 
+type WaiterFigures = { sales: string; orders: number; averageTicket: string; tips: string; tipsNotCash: string; discounts: string; tipDue: string; tipDelivered: string }
+export type WaiterSales = { from: string; to: string; totals: WaiterFigures; waiters: Array<WaiterFigures & { name: string; worked: number; share: number; days: Array<WaiterFigures & { day: string }> }> }
+
 // Reporte del día para la administración.
 export type DayReport = {
   date: string
@@ -947,6 +950,7 @@ export const posApi = {
   saveTipShare: (token: string, locationId: string, days: number[]) => request<{ days: number[] }>(token, 'PUT', `/locations/${locationId}/pos/tip-share`, { days }),
   tipHandover: (token: string, locationId: string, date: string, waiter: string, amount: number) =>
     request<{ waiter: string; delivered: string; by: string }>(token, 'PUT', `/locations/${locationId}/pos/tip-handover`, { date, waiter, amount }),
+  waiterSales: (token: string, locationId: string, from: string, to: string) => request<WaiterSales>(token, 'GET', `/locations/${locationId}/pos/waiter-sales?from=${from}&to=${to}`),
   tipLog: (token: string, locationId: string, from: string, to: string) => request<TipLog>(token, 'GET', `/locations/${locationId}/pos/tip-log?from=${from}&to=${to}`),
   report: (token: string, locationId: string, date: string) => request<DayReport>(token, 'GET', `/locations/${locationId}/pos/report?date=${date}`),
   log: (token: string, locationId: string, date: string) => request<{ entries: LogEntry[] }>(token, 'GET', `/locations/${locationId}/pos/log?date=${date}`),

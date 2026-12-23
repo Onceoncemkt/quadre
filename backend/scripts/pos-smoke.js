@@ -1337,12 +1337,18 @@ async function main() {
     staffToken = bossToken;
     const handSaved = await call('PUT', `/locations/${location.id}/pos/tip-handover`, { date: handDay, waiter: handWho?.name, amount: 7.5 });
     const handLogBoss = await call('GET', `/locations/${location.id}/pos/tip-log`);
+    const waiterSalesBoss = await call('GET', `/locations/${location.id}/pos/waiter-sales`);
     staffToken = '';
     const handFixed = await call('PUT', `/locations/${location.id}/pos/tip-handover`, { date: handDay, waiter: handWho?.name, amount: 12 });
     const handReport = await call('GET', `/locations/${location.id}/pos/report`);
     const handRow = (handReport.json.byWaiter || []).find((row) => row.name === handWho?.name);
     const handLog = await call('GET', `/locations/${location.id}/pos/tip-log?from=${handDay}&to=${handDay}`);
     const handLogRow = (handLog.json.rows || []).find((row) => row.waiter === handWho?.name);
+    const waiterSales = await call('GET', `/locations/${location.id}/pos/waiter-sales?from=${handDay}&to=${handDay}`);
+    const waiterRow = (waiterSales.json.waiters || []).find((row) => row.name === handWho?.name);
+    const centsOf = (value) => Math.round(Number(value || 0) * 100);
+    const waiterReportCents = (handReport.json.byWaiter || []).reduce((sum, row) => sum + centsOf(row.sales), 0);
+    const waiterSalesBad = await call('GET', `/locations/${location.id}/pos/waiter-sales?from=2026-01-01&to=2026-12-31`);
     staffToken = tokenForHand;
     check(
       'propinas entregadas: un gerente anota cuánto dejó cada mesero, se puede corregir, y el registro compara lo entregado con lo que tocaba',
@@ -1350,6 +1356,17 @@ async function main() {
         handLog.status === 200 && Number(handLogRow?.delivered) === 12 && Math.round(Number(handLogRow?.due) * 100) === Math.round(Number(handRow?.tipShare) * 100) &&
         Math.round(Number(handLogRow?.difference) * 100) === Math.round((12 - Number(handRow?.tipShare)) * 100) && Number(handLog.json.totals?.delivered) === 12 && (handLog.json.byWaiter || []).length > 0,
       JSON.stringify({ who: handWho?.name, waiter: handByWaiter.status, saved: handSaved.status, boss: handLogBoss.status, fixed: handFixed.status, row: [handRow?.tipDelivered, handRow?.tipShare], log: handLog.status, logRow: handLogRow, totals: handLog.json.totals }),
+    );
+
+    console.log('\nVentas por mesero');
+    check(
+      'ventas por mesero: entre dos fechas suma lo que vendió cada mesero, sus cuentas, su ticket promedio y sus propinas, con el detalle por día; cuadra con el reporte del día, lleva lo que tocaba entregar y lo entregado, no acepta más de tres meses y con PIN no se ve',
+      waiterSalesBoss.status === 403 && waiterSales.status === 200 && Boolean(waiterRow) && centsOf(waiterSales.json.totals?.sales) === waiterReportCents && waiterReportCents > 0 &&
+        (waiterSales.json.waiters || []).reduce((sum, row) => sum + centsOf(row.sales), 0) === waiterReportCents && centsOf(waiterRow.sales) === centsOf(handRow?.sales) && waiterRow.orders === handRow?.orders &&
+        centsOf(waiterRow.tips) === centsOf(handRow?.tips) && centsOf(waiterRow.tipDue) === centsOf(handRow?.tipShare) && centsOf(waiterRow.tipDelivered) === 1200 && waiterRow.days?.length === 1 && waiterRow.days[0].day === handDay &&
+        centsOf(waiterRow.averageTicket) === (waiterRow.orders ? Math.round(centsOf(waiterRow.sales) / waiterRow.orders) : 0) &&
+        Math.abs((waiterSales.json.waiters || []).reduce((sum, row) => sum + row.share, 0) - 100) < 0.5 && waiterSalesBad.status === 400,
+      JSON.stringify({ pin: waiterSalesBoss.status, st: waiterSales.status, total: waiterSales.json.totals, reporte: waiterReportCents, fila: waiterRow ? { ...waiterRow, days: waiterRow.days?.length } : null, dia: [handRow?.sales, handRow?.orders, handRow?.tips, handRow?.tipShare], largo: waiterSalesBad.status }),
     );
 
     console.log('\nResumen del turno');
