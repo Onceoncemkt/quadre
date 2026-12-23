@@ -1369,6 +1369,35 @@ async function main() {
       JSON.stringify({ pin: waiterSalesBoss.status, st: waiterSales.status, total: waiterSales.json.totals, reporte: waiterReportCents, fila: waiterRow ? { ...waiterRow, days: waiterRow.days?.length } : null, dia: [handRow?.sales, handRow?.orders, handRow?.tips, handRow?.tipShare], largo: waiterSalesBad.status }),
     );
 
+    console.log('\nPunto sobre la venta');
+    const savedToken = staffToken;
+    staffToken = '';
+    const puntoBad = await call('PUT', `/locations/${location.id}/pos/tip-share`, { days: [3, 3, 3, 3, 3, 3, 3], base: 'OTRA' });
+    const puntoSaved = await call('PUT', `/locations/${location.id}/pos/tip-share`, { days: [2.5, 2.5, 2.5, 2.5, 2.5, 2.5, 2.5], base: 'VENTA' });
+    const puntoRead = await call('GET', `/locations/${location.id}/pos/tip-share`);
+    const puntoReport = await call('GET', `/locations/${location.id}/pos/report`);
+    const puntoRows = puntoReport.json.byWaiter || [];
+    const puntoSales = await call('GET', `/locations/${location.id}/pos/waiter-sales?from=${handDay}&to=${handDay}`);
+    const puntoLog = await call('GET', `/locations/${location.id}/pos/tip-log?from=${handDay}&to=${handDay}`);
+    const puntoOf = (amount) => Math.round(Math.round(Number(amount) * 100) * 2.5 / 100);
+    staffToken = waiterToken;
+    const puntoMine = await call('GET', `/locations/${location.id}/pos/my-sales`);
+    staffToken = '';
+    const puntoBack = await call('PUT', `/locations/${location.id}/pos/tip-share`, { days: [20, 20, 20, 20, 20, 20, 20], base: 'PROPINAS' });
+    const puntoKeeps = await call('PUT', `/locations/${location.id}/pos/tip-share`, { days: [20, 20, 20, 20, 20, 20, 20] });
+    staffToken = savedToken;
+    check(
+      'punto sobre la venta: la administración elige si el porcentaje va sobre las propinas o sobre la venta de cada mesero y acepta decimales; sobre la venta, el reporte del día, la vista por mesero, el registro de propinas y el mesero calculan lo mismo, y al guardar sin decir la base se conserva la que estaba',
+      puntoBad.status === 400 && puntoSaved.status === 200 && puntoRead.json.base === 'VENTA' && puntoRead.json.days?.[0] === 2.5 &&
+        puntoReport.json.tipShare?.base === 'VENTA' && puntoRows.some((row) => Number(row.sales) > 0) && puntoRows.every((row) => centsOf(row.tipShare) === puntoOf(row.sales)) &&
+        puntoSales.json.tipBase === 'VENTA' && (puntoSales.json.waiters || []).length > 0 && (puntoSales.json.waiters || []).every((row) => centsOf(row.tipDue) === puntoOf(row.sales)) &&
+        centsOf(puntoSales.json.totals?.tipDue) === puntoRows.reduce((sum, row) => sum + centsOf(row.tipShare), 0) &&
+        puntoLog.json.tipBase === 'VENTA' && centsOf(puntoLog.json.totals?.due) === centsOf(puntoSales.json.totals?.tipDue) &&
+        puntoMine.json.tipShareBase === 'VENTA' && centsOf(puntoMine.json.tipShare) === puntoOf(puntoMine.json.tipShareOn) && centsOf(puntoMine.json.tipShareOn) > 0 &&
+        puntoBack.status === 200 && puntoBack.json.base === 'PROPINAS' && puntoKeeps.json.base === 'PROPINAS',
+      JSON.stringify({ bad: puntoBad.status, saved: puntoSaved.status, read: puntoRead.json, share: puntoReport.json.tipShare, filas: puntoRows.map((row) => [row.sales, row.tipShare]), mesero: puntoSales.json.totals, log: puntoLog.json.totals, mine: [puntoMine.json.total, puntoMine.json.tipShareOn, puntoMine.json.tipShare, puntoMine.json.tipShareBase], back: puntoBack.json, keeps: puntoKeeps.json }),
+    );
+
     console.log('\nResumen del turno');
     const tokenForDigest = staffToken;
     staffToken = '';

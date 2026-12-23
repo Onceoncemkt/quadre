@@ -74,13 +74,15 @@ export function WaiterSalesView({ token, locationId, date }: { token: string; lo
       {data && (
         <>
           <p className="pos-hint">
-            Del {dayText.format(new Date(`${data.from}T12:00:00-06:00`))} al {dayText.format(new Date(`${data.to}T12:00:00-06:00`))}. Cuenta las cuentas ya cobradas, sin propina, en el día en que se abrieron. No entran las cuentas de empleados ni de la casa.
+            Del {dayText.format(new Date(`${data.from}T12:00:00-06:00`))} al {dayText.format(new Date(`${data.to}T12:00:00-06:00`))}. Cuenta las cuentas ya cobradas, sin propina, en el día en que se abrieron. No entran las cuentas de empleados ni de la casa. Lo que toca entregar a barra y cocina se calcula día por día sobre {data.tipBase === 'VENTA' ? 'la venta' : 'las propinas'} de cada mesero, con el porcentaje de ese día.
           </p>
           <dl className="pos-report-figures">
             <div><dt>Venta del periodo</dt><dd className="q-mono">{cell(data.totals.sales)}</dd></div>
             <div><dt>Cuentas</dt><dd className="q-mono">{data.totals.orders}</dd></div>
             <div><dt>Ticket promedio</dt><dd className="q-mono">{cell(data.totals.averageTicket)}</dd></div>
             <div><dt>Propinas</dt><dd className="q-mono">{cell(data.totals.tips)}</dd></div>
+            <div><dt>Toca entregar</dt><dd className="q-mono">{cell(data.totals.tipDue)}</dd></div>
+            <div><dt>Entregado</dt><dd className="q-mono">{cell(data.totals.tipDelivered)}</dd></div>
           </dl>
           {data.waiters.length === 0 && <p className="pos-hint">No hay cuentas cobradas en este periodo.</p>}
           {data.waiters.length > 0 && (

@@ -1590,7 +1590,7 @@ export function PosPage({ session }: { session?: PosTerminalSession }) {
               <dd>{money.format(Number(mine.tips))}</dd>
               <small>
                 de las cuentas ya cobradas
-                {mine.tipSharePct ? `. Hoy entregas ${mine.tipSharePct}% a barra y cocina: ${money.format(Number(mine.tipShare || 0))}` : ''}
+                {mine.tipSharePct ? `. Hoy entregas ${mine.tipSharePct}% de ${mine.tipShareBase === 'VENTA' ? 'tu venta' : 'tus propinas'} a barra y cocina: ${money.format(Number(mine.tipShare || 0))}` : ''}
               </small>
             </div>
             <div>
