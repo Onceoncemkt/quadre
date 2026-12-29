@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { posApi } from '../../lib/posApi'
 import { Toast } from './Toast'
+import { NewSupplyForm } from './NewSupplyForm'
 import type { CountResult, Inventory, StockMove, StockRow, SupplyUnit } from '../../lib/posApi'
 
 const money = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' })
@@ -15,7 +16,7 @@ type Mode = 'stock' | 'count'
 type Action = { kind: 'entry' | 'adjust' | 'minimum' | 'moves'; itemId: string }
 
 // Inventario de la sucursal: existencias esperadas, entradas, mermas, conteo físico y mínimos.
-export function InventoryPanel({ token, locationId }: { token: string; locationId: string }) {
+export function InventoryPanel({ token, locationId, businessId }: { token: string; locationId: string; businessId?: string }) {
   const [data, setData] = useState<Inventory | null>(null)
   const [error, setError] = useState('')
   const [toast, setToast] = useState('')
@@ -226,6 +227,31 @@ export function InventoryPanel({ token, locationId }: { token: string; locationI
                   </div>
                 </form>
               )}
+            </div>
+          )}
+          {businessId && (
+            <div className="pos-stock-add">
+              <p className="pos-hint">¿Compras algo que todavía no está en la lista? Agrégalo aquí y registra lo que llegó. También queda disponible para las recetas.</p>
+              <NewSupplyForm
+                busy={busy}
+                onCreate={async (payload) => {
+                  setBusy(true)
+                  setError('')
+                  try {
+                    const reply = await posApi.createSupply(token, businessId, payload)
+                    await load()
+                    setFresh(reply.item.id)
+                    open({ kind: 'entry', itemId: reply.item.id })
+                    setToast('Insumo agregado')
+                    return reply.item
+                  } catch (caught) {
+                    setError(caught instanceof Error ? caught.message : 'No se pudo agregar el insumo')
+                    return null
+                  } finally {
+                    setBusy(false)
+                  }
+                }}
+              />
             </div>
           )}
         </>

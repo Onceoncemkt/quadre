@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { posApi } from '../../lib/posApi'
 import { Toast } from './Toast'
+import { NewSupplyForm } from './NewSupplyForm'
 import type { CostedProduct, Costing, RecipeLine, Supply, SupplyUnit } from '../../lib/posApi'
 
 const money = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' })
@@ -281,6 +282,7 @@ export function CostingPanel({ token, businessId, showCosts = true, costsPlan = 
         <div className="pos-cfg-card">
           <h3>Insumos</h3>
           <p className="pos-hint">{showCosts ? 'Al cambiar el costo de un insumo se actualiza el costo de todos los platillos que lo llevan.' : 'El costo es lo que pagas por cada unidad del insumo.'} Son los mismos insumos del inventario.</p>
+          <NewSupplyForm busy={busy} onCreate={async (payload) => (await act(() => posApi.createSupply(token, businessId, payload), 'Insumo agregado'))?.item || null} />
           <input aria-label="Buscar insumo" placeholder="Buscar insumo" value={query} onChange={(event) => setQuery(event.target.value)} />
           <ul className="pos-cfg-rows">
             {data.items.filter((item) => !needle || item.name.toLowerCase().includes(needle)).map((item) => (

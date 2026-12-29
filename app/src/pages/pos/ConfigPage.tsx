@@ -1216,7 +1216,7 @@ export function ConfigPage({ section = 'config' }: { section?: 'menu' | 'cliente
       )}
 
       {canSetup && tab === 'costing' && businessId && <CostingPanel token={token} businessId={businessId} showCosts={!costsPlan} costsPlan={costsPlan || ''} />}
-      {canSetup && tab === 'inventory' && token && location && <PlanLock feature="inventario" name="Inventario"><InventoryPanel token={token} locationId={location.id} /></PlanLock>}
+      {canSetup && tab === 'inventory' && token && location && <PlanLock feature="inventario" name="Inventario"><InventoryPanel token={token} locationId={location.id} businessId={businessId} /></PlanLock>}
 
       {tab === 'customers' && token && location && <PlanLock feature="clientes" name="El directorio de clientes"><CustomersPanel token={token} locationId={location.id} /></PlanLock>}
 
