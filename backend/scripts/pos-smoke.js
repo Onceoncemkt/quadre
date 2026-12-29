@@ -2513,16 +2513,19 @@ async function main() {
         const basicBooking = await call('POST', `/locations/${location.id}/pos/reservations`, {});
         const basicFloor = await call('GET', `/locations/${location.id}/pos/floor`);
         const basicBilling = await call('GET', `/businesses/${business.id}/billing`);
+        const basicStock = await call('GET', `/locations/${location.id}/pos/inventory`);
+        const basicRecipes = await call('GET', `/businesses/${business.id}/pos/costing`);
         await prisma.business.update({ where: { id: business.id }, data: { plan: 'PRO' } });
+        const proBilling = await call('GET', `/businesses/${business.id}/billing`);
         const proPartners = await call('GET', `/locations/${location.id}/pos/partners`);
         const proBooking = await call('POST', `/locations/${location.id}/pos/reservations`, {});
         await prisma.business.update({ where: { id: business.id }, data: { status: 'TRIAL', plan: 'BASICO', trialEndsAt: new Date(Date.now() + 5 * 86400000) } });
         const trialPartners = await call('GET', `/locations/${location.id}/pos/partners`);
         check(
-          'candados por plan: apagados no frenan nada; encendidos, Comanda no entra a socios ni reservaciones pero sigue operando la sala con su enlace de meseros, el costeo va desde Salón, Salón sí reserva y no ve socios, durante la prueba se usa todo, y el precio anual son 10 meses; los módulos de Comanda abren monitor y facturación con 50 folios, los folios extra suman 100, y un módulo no se agrega sin plan contratado',
+          'candados por plan: apagados no frenan nada; encendidos, Comanda no entra a socios ni reservaciones pero sigue operando la sala con su enlace de meseros, lleva inventario con sus insumos y recetas, el costo y el margen de cada platillo van desde Salón, Salón sí reserva y no ve socios, durante la prueba se usa todo, y el precio anual son 10 meses; los módulos de Comanda abren monitor y facturación con 50 folios, los folios extra suman 100, y un módulo no se agrega sin plan contratado',
           offPartners.status === 200 && Object.keys(offBilling.json.locked || {}).length === 0 &&
             basicPartners.status === 402 && basicPartners.json.code === 'PLAN' && basicPartners.json.plan === 'Dueño' && basicBooking.status === 402 && basicBooking.json.plan === 'Salón' && basicFloor.status === 200 &&
-            basicBilling.json.locked?.sobres === 'Dueño' && basicBilling.json.locked?.monitor === 'Salón' && basicBilling.json.locked?.costeo === 'Salón' && basicBilling.json.locked?.inventario === 'Salón' && !basicBilling.json.locked?.enlaceMeseros &&
+            basicBilling.json.locked?.sobres === 'Dueño' && basicBilling.json.locked?.monitor === 'Salón' && basicBilling.json.locked?.costeo === 'Salón' && !basicBilling.json.locked?.inventario && basicStock.status === 200 && basicRecipes.status === 200 && !proBilling.json.locked?.costeo && !basicBilling.json.locked?.enlaceMeseros &&
             basicBilling.json.plans?.length === 3 && basicBilling.json.plans.every((plan) => plan.yearly === plan.price * 10) &&
             proPartners.status === 402 && proBooking.status !== 402 && trialPartners.status === 200 &&
             !plansLib.allows(plain, 'monitor') && plansLib.allows(withAddons, 'monitor') && plansLib.allows(withAddons, 'facturacion') && !plansLib.allows(withAddons, 'socios') &&

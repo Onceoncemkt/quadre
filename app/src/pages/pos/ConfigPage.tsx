@@ -7,6 +7,7 @@ import type { AdminCategory, AdminConfig, AdminProduct, AdminStation, ModifierGr
 import { TicketFooter, TicketHeader, TicketStyle } from './ticket'
 import { PrintersPanel } from './PrintersPanel'
 import { PlanLock } from './PlanLock'
+import { usePlanLock } from '../../lib/plan'
 import { FiscalPanel } from './FiscalPanel'
 import { CustomersPanel } from './CustomersPanel'
 import { PosNav } from './PosNav'
@@ -880,6 +881,8 @@ export function ConfigPage({ section = 'config' }: { section?: 'menu' | 'cliente
   const [config, setConfig] = useState<AdminConfig | null>(null)
   // La gerencia opera el equipo de piso; menú, estaciones, impresoras y reglas son de dueños y administradores.
   const canSetup = canSetupRole(location?.role)
+  // Nombre del plan que muestra costo y margen, o null si este negocio ya lo tiene.
+  const costsPlan = usePlanLock()('costeo')
   const [tab, setTab] = useState<'menu' | 'options' | 'costing' | 'inventory' | 'stations' | 'team' | 'customers' | 'print' | 'fiscal'>(section === 'menu' ? 'menu' : section === 'clientes' ? 'customers' : 'team')
   const [print, setPrint] = useState<PrintSettings | null>(null)
   const [tipsText, setTipsText] = useState('')
@@ -962,7 +965,7 @@ export function ConfigPage({ section = 'config' }: { section?: 'menu' | 'cliente
           <div className="pos-tabs">
             <button type="button" className={`pos-tab${tab === 'menu' ? ' is-active' : ''}`} onClick={() => setTab('menu')}>Productos</button>
             <button type="button" className={`pos-tab${tab === 'options' ? ' is-active' : ''}`} onClick={() => setTab('options')}>Opciones</button>
-            <button type="button" className={`pos-tab${tab === 'costing' ? ' is-active' : ''}`} onClick={() => setTab('costing')}>Recetas y costeo</button>
+            <button type="button" className={`pos-tab${tab === 'costing' ? ' is-active' : ''}`} onClick={() => setTab('costing')}>{costsPlan ? 'Recetas' : 'Recetas y costeo'}</button>
             <button type="button" className={`pos-tab${tab === 'inventory' ? ' is-active' : ''}`} onClick={() => setTab('inventory')}>Inventario</button>
           </div>
         )}
@@ -1212,7 +1215,7 @@ export function ConfigPage({ section = 'config' }: { section?: 'menu' | 'cliente
         <ModifiersPanel token={token} businessId={businessId} groups={config?.modifierGroups || []} categories={categories} busy={busy} save={save} />
       )}
 
-      {canSetup && tab === 'costing' && businessId && <PlanLock feature="costeo" name="Recetas y costeo"><CostingPanel token={token} businessId={businessId} /></PlanLock>}
+      {canSetup && tab === 'costing' && businessId && <CostingPanel token={token} businessId={businessId} showCosts={!costsPlan} costsPlan={costsPlan || ''} />}
       {canSetup && tab === 'inventory' && token && location && <PlanLock feature="inventario" name="Inventario"><InventoryPanel token={token} locationId={location.id} /></PlanLock>}
 
       {tab === 'customers' && token && location && <PlanLock feature="clientes" name="El directorio de clientes"><CustomersPanel token={token} locationId={location.id} /></PlanLock>}
