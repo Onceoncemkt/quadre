@@ -12,7 +12,8 @@ const RULES = [
   { re: /^\/locations\/([^/]+)\/pos\/log$/, feature: 'bitacora', by: 'location' },
   { re: /^\/locations\/([^/]+)\/pos\/payroll\//, feature: 'nomina', by: 'location' },
   { re: /^\/businesses\/([^/]+)\/payroll-periods$/, feature: 'nomina', by: 'business' },
-  { re: /^\/businesses\/([^/]+)\/pos\/(costing|recipes|supplies)(\/|$)/, feature: 'costeo', by: 'business' },
+  // Insumos y recetas van en todos los planes porque el inventario los necesita.
+  // El costo y el margen de cada platillo (costeo) se muestran desde Salón.
   { re: /^\/locations\/([^/]+)\/pos\/inventory(\/|$)/, feature: 'inventario', by: 'location' },
   { re: /^\/locations\/([^/]+)\/pos\/(envelopes|envelopes-fund)(\/|$)/, feature: 'sobres', by: 'location', methods: WRITE },
   { re: /^\/locations\/([^/]+)\/pos\/reservations$/, feature: 'reservaciones', by: 'location', methods: WRITE },

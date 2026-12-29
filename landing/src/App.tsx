@@ -326,7 +326,7 @@ const plans = [
     para: 'Mostrador, cafetería y local pequeño',
     price: 249,
     list: 390,
-    features: [{ name: 'Corte de caja guiado', text: 'Te dice cuánto efectivo debe haber y si la caja cuadró, turno por turno.' }, { name: 'Tu salón en pantalla', text: 'Ves qué mesa está libre, cuál sigue abierta y cuál ya pidió la cuenta.' }, { name: 'Meseros desde su celular', text: 'Toman la orden en la mesa con su PIN y llega sola a cocina y barra.' }, { name: 'Comandas por estación', text: 'Cada platillo se imprime donde se prepara: cocina, barra o parrilla.' }, { name: 'Cuentas por persona', text: 'Cada quien paga lo suyo, con abonos, pago mixto y propina.' }, { name: 'Para llevar y a domicilio', text: 'Los pedidos de mostrador y de reparto entran a la misma caja.' }, { name: 'Descuentos con autorización', text: 'Solo quien tú decides puede dar un descuento o una cortesía.' }, { name: 'Encuestas en el ticket', text: 'Tu cliente califica desde su celular y ves cómo atiende cada mesero.' }],
+    features: [{ name: 'Corte de caja guiado', text: 'Te dice cuánto efectivo debe haber y si la caja cuadró, turno por turno.' }, { name: 'Tu salón en pantalla', text: 'Ves qué mesa está libre, cuál sigue abierta y cuál ya pidió la cuenta.' }, { name: 'Meseros desde su celular', text: 'Toman la orden en la mesa con su PIN y llega sola a cocina y barra.' }, { name: 'Comandas por estación', text: 'Cada platillo se imprime donde se prepara: cocina, barra o parrilla.' }, { name: 'Cuentas por persona', text: 'Cada quien paga lo suyo, con abonos, pago mixto y propina.' }, { name: 'Para llevar y a domicilio', text: 'Los pedidos de mostrador y de reparto entran a la misma caja.' }, { name: 'Descuentos con autorización', text: 'Solo quien tú decides puede dar un descuento o una cortesía.' }, { name: 'Inventario que se descuenta solo', text: 'Cada venta baja tus insumos según la receta y te avisa cuando algo está por acabarse.' }, { name: 'Encuestas en el ticket', text: 'Tu cliente califica desde su celular y ves cómo atiende cada mesero.' }],
   },
   {
     tier: 'PRO',
@@ -335,7 +335,7 @@ const plans = [
     price: 449,
     list: 690,
     top: true,
-    features: [{ name: 'Todo lo de Comanda', text: 'Y además:' }, { name: 'Pantalla de cocina y barra', text: 'Los pedidos aparecen al momento y se marcan listos, sin gritos ni papelitos.' }, { name: 'Reservaciones y pedidos programados', text: 'Apartas la mesa y dejas listo el pedido de otro día.' }, { name: 'Carta en línea con pedidos', text: 'Tu menú en una página con tu nombre: tu cliente pide desde su celular y el pedido cae en tu caja.' }, { name: 'Costo y margen de cada platillo', text: 'Con la receta sabes cuánto te cuesta y cuánto te deja lo que vendes.' }, { name: 'Inventario que se descuenta solo', text: 'Cada venta baja tus insumos y te avisa cuando algo está por acabarse.' }, { name: 'Clientes y proveedores', text: 'Los datos de tus clientes a la mano y cada gasto ligado a su proveedor.' }, { name: 'Facturación electrónica', text: 'Tu cliente se factura solo con el QR de su ticket. 100 folios al mes.' }],
+    features: [{ name: 'Todo lo de Comanda', text: 'Y además:' }, { name: 'Pantalla de cocina y barra', text: 'Los pedidos aparecen al momento y se marcan listos, sin gritos ni papelitos.' }, { name: 'Reservaciones y pedidos programados', text: 'Apartas la mesa y dejas listo el pedido de otro día.' }, { name: 'Carta en línea con pedidos', text: 'Tu menú en una página con tu nombre: tu cliente pide desde su celular y el pedido cae en tu caja.' }, { name: 'Costo y margen de cada platillo', text: 'Con la receta sabes cuánto te cuesta y cuánto te deja lo que vendes.' }, { name: 'Clientes y proveedores', text: 'Los datos de tus clientes a la mano y cada gasto ligado a su proveedor.' }, { name: 'Facturación electrónica', text: 'Tu cliente se factura solo con el QR de su ticket. 100 folios al mes.' }],
   },
   {
     tier: 'TOTAL',
@@ -385,8 +385,8 @@ const compare: Array<{ group: string; rows: Array<[string, Cell, Cell, Cell]> }>
       ['Usuarios y dispositivos ilimitados', true, true, true],
       ['Varias sucursales: ventas juntas y copia de menú', true, true, true],
       ['Clientes y proveedores', false, true, true],
-      ['Recetas y costeo', false, true, true],
-      ['Inventario con conteo y alertas de mínimo', false, true, true],
+      ['Inventario con recetas, conteo y alertas de mínimo', true, true, true],
+      ['Costo y margen de cada platillo', false, true, true],
       ['Facturación electrónica', 'Módulo, $99: 50 folios', '100 folios', '300 folios'],
     ],
   },

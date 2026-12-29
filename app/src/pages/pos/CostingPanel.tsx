@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { posApi } from '../../lib/posApi'
 import { Toast } from './Toast'
 import type { CostedProduct, Costing, RecipeLine, Supply, SupplyUnit } from '../../lib/posApi'
@@ -18,7 +19,8 @@ const idealPrice = (cost: number) => (cost / (TARGET / 100)) * VAT
 
 type DraftLine = { itemId: string; quantity: string }
 
-function RecipeEditor({ product, items, busy, onSave, onNewSupply }: {
+function RecipeEditor({ product, items, busy, showCosts, onSave, onNewSupply }: {
+  showCosts: boolean
   product: CostedProduct
   items: Supply[]
   busy: boolean
@@ -75,7 +77,7 @@ function RecipeEditor({ product, items, busy, onSave, onNewSupply }: {
                 <input type="number" min={0} step="0.001" inputMode="decimal" placeholder="0" value={line.quantity} onChange={(event) => setLine(index, { quantity: event.target.value })} />
                 {item ? unitLabels[item.unit] : ''}
               </label>
-              <strong className="q-mono">{fmt(Number(line.quantity || 0) * (item?.cost || 0))}</strong>
+              {showCosts && <strong className="q-mono">{fmt(Number(line.quantity || 0) * (item?.cost || 0))}</strong>}
               <button type="button" className="pos-link" onClick={() => setLines(lines.filter((_, i) => i !== index))}>Quitar</button>
             </li>
           )
@@ -108,13 +110,13 @@ function RecipeEditor({ product, items, busy, onSave, onNewSupply }: {
         <button type="submit" className="pos-btn" disabled={busy || !fresh.name.trim() || !(Number(fresh.cost) >= 0) || fresh.cost === ''}>Crear insumo</button>
       </form>
 
-      <dl className="pos-mine-nums">
+      {showCosts && <dl className="pos-mine-nums">
         <div><dt>Costo</dt><dd>{fmt(cost)}</dd><small>materia prima</small></div>
         <div><dt>Precio</dt><dd>{fmt(price)}</dd><small>con IVA{option ? `, con ${option.name}` : ''}</small></div>
         <div><dt>Food cost</dt><dd>{cost > 0 ? `${percent.toFixed(1)}%` : 'Sin receta'}</dd><small>{cost > 0 ? health(percent) : `meta ${TARGET}%`}</small></div>
         <div><dt>Utilidad</dt><dd>{fmt(price / VAT - cost)}</dd><small>por platillo, sin IVA</small></div>
         {cost > 0 && <div><dt>Precio ideal</dt><dd>{fmt(idealPrice(cost))}</dd><small>para llegar a {TARGET}%</small></div>}
-      </dl>
+      </dl>}
       <div className="pos-inline-form">
         <button
           type="button"
@@ -154,10 +156,11 @@ function SupplyRow({ item, busy, onSave }: { item: Supply; busy: boolean; onSave
   )
 }
 
-export function CostingPanel({ token, businessId }: { token: string; businessId: string }) {
+// Con showCosts apagado quedan los insumos y las recetas, que usa el inventario; el costo y el margen son del plan Salón.
+export function CostingPanel({ token, businessId, showCosts = true, costsPlan = '' }: { token: string; businessId: string; showCosts?: boolean; costsPlan?: string }) {
   const [data, setData] = useState<Costing | null>(null)
   const [view, setView] = useState<'products' | 'supplies'>('products')
-  const [filter, setFilter] = useState<'all' | 'with' | 'without' | 'bad'>('with')
+  const [filter, setFilter] = useState<'all' | 'with' | 'without' | 'bad'>(showCosts ? 'with' : 'all')
   const [query, setQuery] = useState('')
   const [openId, setOpenId] = useState('')
   const [busy, setBusy] = useState(false)
@@ -225,16 +228,17 @@ export function CostingPanel({ token, businessId }: { token: string; businessId:
 
       {view === 'products' && (
         <>
-          <dl className="pos-mine-nums">
+          {!showCosts && <p className="pos-hint">Con la receta de cada platillo, el inventario baja solo con cada venta. Llevas {costed.length} de {data.products.length} productos con receta. El costo y el margen de cada platillo se ven desde el plan {costsPlan || 'Salón'}. <Link to="/pos/plan">Ver planes</Link></p>}
+          {showCosts && <dl className="pos-mine-nums">
             <div><dt>Con receta</dt><dd>{costed.length}</dd><small>de {data.products.length} productos</small></div>
             <div><dt>Food cost promedio</dt><dd>{costed.length ? `${average.toFixed(1)}%` : 'Sin datos'}</dd><small>meta {TARGET}%, sobre precio sin IVA</small></div>
             <div><dt>Saludables</dt><dd>{count((percent) => percent <= TARGET)}</dd><small>hasta {TARGET}%</small></div>
             <div><dt>A revisar</dt><dd>{count((percent) => percent > TARGET && percent <= TARGET + 5)}</dd><small>de {TARGET} a {TARGET + 5}%</small></div>
             <div><dt>Deficitarios</dt><dd>{count((percent) => percent > TARGET + 5)}</dd><small>más de {TARGET + 5}%</small></div>
-          </dl>
+          </dl>}
           <div className="pos-inline-form">
             <input aria-label="Buscar platillo" placeholder="Buscar platillo o categoría" value={query} onChange={(event) => setQuery(event.target.value)} />
-            {([['with', 'Con receta'], ['bad', 'Deficitarios'], ['without', 'Sin receta'], ['all', 'Todos']] as const).map(([value, label]) => (
+            {([['with', 'Con receta'], ['bad', 'Deficitarios'], ['without', 'Sin receta'], ['all', 'Todos']] as const).filter(([value]) => showCosts || value !== 'bad').map(([value, label]) => (
               <button key={value} type="button" className={`pos-btn${filter === value ? ' is-active' : ''}`} aria-pressed={filter === value} onClick={() => setFilter(value)}>{label}</button>
             ))}
           </div>
@@ -251,8 +255,8 @@ export function CostingPanel({ token, businessId }: { token: string; businessId:
                       <span className="pos-hint">{product.category}{product.active ? '' : ', oculto'}{product.variants.length ? `, ${product.variants.length} variante con receta` : ''}</span>
                     </span>
                     <span className="q-mono">{fmt(product.price)}</span>
-                    <span className="q-mono">{cost === null ? 'Sin receta' : fmt(cost)}</span>
-                    <span>{percent === null ? '' : <span className={`pos-chip ${healthClass(percent)}`}>{percent.toFixed(1)}% {health(percent)}</span>}</span>
+                    <span className="q-mono">{cost === null ? 'Sin receta' : showCosts ? fmt(cost) : 'Con receta'}</span>
+                    <span>{percent === null || !showCosts ? '' : <span className={`pos-chip ${healthClass(percent)}`}>{percent.toFixed(1)}% {health(percent)}</span>}</span>
                     <button type="button" className="pos-btn" onClick={() => setOpenId(openId === product.id ? '' : product.id)}>{openId === product.id ? 'Cerrar' : cost === null ? 'Crear receta' : 'Ver receta'}</button>
                   </div>
                   {openId === product.id && (
@@ -260,6 +264,7 @@ export function CostingPanel({ token, businessId }: { token: string; businessId:
                       key={`${product.id}-${product.lines.length}-${product.variants.length}`}
                       product={product}
                       items={data.items}
+                      showCosts={showCosts}
                       busy={busy}
                       onSave={(optionId, lines) => act(() => posApi.saveRecipe(token, businessId, product.id, { optionId, lines }), 'Receta guardada')}
                       onNewSupply={async (payload) => (await act(() => posApi.createSupply(token, businessId, payload), 'Insumo creado'))?.item || null}
@@ -275,7 +280,7 @@ export function CostingPanel({ token, businessId }: { token: string; businessId:
       {view === 'supplies' && (
         <div className="pos-cfg-card">
           <h3>Insumos</h3>
-          <p className="pos-hint">Al cambiar el costo de un insumo se actualiza el costo de todos los platillos que lo llevan. Es el mismo catálogo de Requisiciones.</p>
+          <p className="pos-hint">{showCosts ? 'Al cambiar el costo de un insumo se actualiza el costo de todos los platillos que lo llevan.' : 'El costo es lo que pagas por cada unidad del insumo.'} Son los mismos insumos del inventario.</p>
           <input aria-label="Buscar insumo" placeholder="Buscar insumo" value={query} onChange={(event) => setQuery(event.target.value)} />
           <ul className="pos-cfg-rows">
             {data.items.filter((item) => !needle || item.name.toLowerCase().includes(needle)).map((item) => (
